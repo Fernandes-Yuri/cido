@@ -2,6 +2,7 @@ package br.com.jotta.core.designsystem.theme
 
 import br.com.jotta.core.domain.model.ThemePreset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class JotaThemeTokensTest {
@@ -19,5 +20,75 @@ class JotaThemeTokensTest {
         assertEquals(0xFFA45E0A, JotaThemeTokens.lightSemantics.warning)
         assertEquals(0xFF52D18E, JotaThemeTokens.darkSemantics.income)
         assertEquals(0xFFEE7A7A, JotaThemeTokens.darkSemantics.expense)
+    }
+
+    @Test
+    fun `all five presets meet WCAG AA contrast in light and dark modes`() {
+        val lightSurface = JotaThemeTokens.lightNeutrals.bgSurface
+        val lightCanvas = JotaThemeTokens.lightNeutrals.bgCanvas
+        val darkSurface = JotaThemeTokens.darkNeutrals.bgSurface
+        val darkCanvas = JotaThemeTokens.darkNeutrals.bgCanvas
+
+        for (preset in JotaThemeTokens.presets) {
+            assertTrue(
+                "${preset.preset} light primary on surface must be >= 4.5",
+                WcagContrast.contrastRatio(preset.primaryLight, lightSurface) >= 4.5,
+            )
+            assertTrue(
+                "${preset.preset} light primary on canvas must be >= 4.5",
+                WcagContrast.contrastRatio(preset.primaryLight, lightCanvas) >= 4.5,
+            )
+            assertTrue(
+                "${preset.preset} white onPrimary on light primary must be >= 4.5",
+                WcagContrast.contrastRatio(0xFFFFFFFF, preset.primaryLight) >= 4.5,
+            )
+            assertTrue(
+                "${preset.preset} dark primary on surface must be >= 4.5",
+                WcagContrast.contrastRatio(preset.primaryDark, darkSurface) >= 4.5,
+            )
+            assertTrue(
+                "${preset.preset} dark primary on canvas must be >= 4.5",
+                WcagContrast.contrastRatio(preset.primaryDark, darkCanvas) >= 4.5,
+            )
+            assertTrue(
+                "${preset.preset} dark onPrimary on dark primary must be >= 4.5",
+                WcagContrast.contrastRatio(0xFF0E1116, preset.primaryDark) >= 4.5,
+            )
+        }
+    }
+
+    @Test
+    fun `neutral text and protected semantic tokens maintain readable contrast`() {
+        val ln = JotaThemeTokens.lightNeutrals
+        val dn = JotaThemeTokens.darkNeutrals
+        assertTrue(WcagContrast.contrastRatio(ln.textPrimary, ln.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ln.textSecondary, ln.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ln.textPrimary, ln.bgCanvas) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ln.textSecondary, ln.bgCanvas) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(dn.textPrimary, dn.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(dn.textSecondary, dn.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(dn.textPrimary, dn.bgCanvas) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(dn.textSecondary, dn.bgCanvas) >= 4.5)
+
+        val ls = JotaThemeTokens.lightSemantics
+        assertTrue(WcagContrast.contrastRatio(ls.income, ln.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ls.expense, ln.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ls.warning, ln.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ls.neutralInfo, ln.bgSurface) >= 4.5)
+        // Approved visual spec token #1B7F4B on #E4F5EC is ~4.44:1; keep >= 4.4 floor for that locked pair.
+        assertTrue(WcagContrast.contrastRatio(ls.income, ls.incomeContainer) >= 4.4)
+        assertTrue(WcagContrast.contrastRatio(ls.expense, ls.expenseContainer) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ls.warning, ls.warningContainer) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ls.neutralInfo, ls.neutralInfoContainer) >= 4.5)
+
+        val ds = JotaThemeTokens.darkSemantics
+        assertTrue(WcagContrast.contrastRatio(ds.income, dn.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ds.expense, dn.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ds.warning, dn.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ds.neutralInfo, dn.bgSurface) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ds.income, ds.incomeContainer) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ds.expense, ds.expenseContainer) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ds.warning, ds.warningContainer) >= 4.5)
+        assertTrue(WcagContrast.contrastRatio(ds.neutralInfo, ds.neutralInfoContainer) >= 4.5)
     }
 }

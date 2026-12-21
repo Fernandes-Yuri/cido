@@ -89,3 +89,32 @@ object JotaThemeTokens {
     fun accentFor(preset: ThemePreset): PresetAccentSpec =
         presets.first { it.preset == preset }
 }
+
+/**
+ * Pure-Kotlin WCAG 2.1 contrast calculation for ARGB colors (never used for money/quantities).
+ */
+object WcagContrast {
+    fun relativeLuminance(argb: Long): Double {
+        val r = channelToLinear(((argb shr 16) and 0xFFL).toInt())
+        val g = channelToLinear(((argb shr 8) and 0xFFL).toInt())
+        val b = channelToLinear((argb and 0xFFL).toInt())
+        return (0.2126 * r) + (0.7152 * g) + (0.0722 * b)
+    }
+
+    fun contrastRatio(foregroundArgb: Long, backgroundArgb: Long): Double {
+        val l1 = relativeLuminance(foregroundArgb)
+        val l2 = relativeLuminance(backgroundArgb)
+        val lighter = maxOf(l1, l2)
+        val darker = minOf(l1, l2)
+        return (lighter + 0.05) / (darker + 0.05)
+    }
+
+    private fun channelToLinear(channel: Int): Double {
+        val normalized = channel / 255.0
+        return if (normalized <= 0.03928) {
+            normalized / 12.92
+        } else {
+            Math.pow((normalized + 0.055) / 1.055, 2.4)
+        }
+    }
+}
