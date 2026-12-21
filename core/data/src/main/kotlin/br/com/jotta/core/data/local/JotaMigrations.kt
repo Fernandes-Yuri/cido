@@ -121,7 +121,6 @@ object JotaMigrations {
             )
             db.execSQL("CREATE INDEX IF NOT EXISTS `idx_tx_sources_transaction` ON `transaction_sources` (`transaction_id`)")
             db.execSQL("CREATE INDEX IF NOT EXISTS `idx_tx_sources_payload_hash` ON `transaction_sources` (`payload_hash`)")
-            db.execSQL(PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
 
             db.execSQL(
                 "CREATE TABLE IF NOT EXISTS `duplicate_candidates` (" +

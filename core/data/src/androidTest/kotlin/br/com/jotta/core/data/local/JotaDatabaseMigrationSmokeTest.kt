@@ -173,8 +173,12 @@ class JotaDatabaseMigrationSmokeTest {
                         ingestedAt = baseTime + 4_000_000L,
                     ),
                 )
-            } catch (_: SQLiteConstraintException) {
-                constraintRejected = true
+            } catch (e: RuntimeException) {
+                constraintRejected = e is SQLiteConstraintException ||
+                    e.javaClass.simpleName == "SQLiteConstraintException" ||
+                    e.cause is SQLiteConstraintException ||
+                    (e.message?.contains("UNIQUE constraint failed", ignoreCase = true) == true)
+                if (!constraintRejected) throw e
             }
             assertTrue("Partial unique index must reject duplicate (OFX, FITID)", constraintRejected)
 
