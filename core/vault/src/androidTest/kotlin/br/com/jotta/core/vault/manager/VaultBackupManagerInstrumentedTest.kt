@@ -319,7 +319,7 @@ class VaultBackupManagerInstrumentedTest {
                 maxSupportedSchemaVersion = JotaDatabase.CURRENT_SCHEMA_VERSION,
             )
         }
-        assertEquals(2, prepared.header.schemaVersion)
+        assertEquals(2, prepared.preview.header.schemaVersion)
         assertEquals(2, prepared.preview.transactionCount)
         assertEquals(1, prepared.preview.accountCount)
         assertFalse(prepared.preview.requiresSchemaMigration)
