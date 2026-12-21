@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Jota</string>
-    <string name="foundation_title">Jota</string>
-    <string name="foundation_subtitle">Finanças pessoais 100% no aparelho, sem servidor.</string>
-    <string name="foundation_version">Versão %1$s</string>
-    <string name="foundation_schema">Schema Room v%1$d (SQLCipher)</string>
-    <string name="foundation_backup_policy">Auto Backup desativado • FLAG_SECURE ativo</string>
-    <string name="foundation_biometric_grace">Bloqueio biométrico: grace period padrão de %1$ds</string>
+    <string name="nls_service_label">Jota — Captura opcional de notificações</string>
 </resources>

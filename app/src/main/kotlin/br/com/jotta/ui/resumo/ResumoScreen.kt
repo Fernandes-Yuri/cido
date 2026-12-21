@@ -1,0 +1,536 @@
+package br.com.jotta.ui.resumo
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import br.com.jotta.core.data.local.entity.BudgetEntity
+import br.com.jotta.core.data.local.entity.CategoryEntity
+import br.com.jotta.core.data.local.entity.GoalEntity
+import br.com.jotta.core.data.local.entity.TransactionEntity
+import br.com.jotta.core.designsystem.components.BudgetProgressBar
+import br.com.jotta.core.designsystem.components.MoneyText
+import br.com.jotta.core.designsystem.theme.JotaShapes
+import br.com.jotta.core.designsystem.theme.JotaSpacing
+import br.com.jotta.core.designsystem.theme.JotaTextStyles
+import br.com.jotta.core.designsystem.theme.JotaTheme
+import br.com.jotta.core.domain.model.CategoryKind
+import br.com.jotta.core.domain.model.TransactionDirection
+import br.com.jotta.core.domain.model.TransactionStatus
+import br.com.jotta.core.domain.normalize.PtBrNormalizer
+import br.com.jotta.ui.state.JotaAppState
+import java.time.YearMonth
+
+@Composable
+fun ResumoScreen(
+    yearMonth: String,
+    hideBalances: Boolean,
+    flagSecureEnabled: Boolean,
+    categories: List<CategoryEntity>,
+    transactions: List<TransactionEntity>,
+    budgets: List<BudgetEntity>,
+    goals: List<GoalEntity>,
+    openDuplicatesCount: Int,
+    onPreviousMonth: () -> Unit,
+    onNextMonth: () -> Unit,
+    onToggleHideBalances: () -> Unit,
+    onOpenDuplicates: () -> Unit,
+    onSaveBudget: (String, Long) -> Unit,
+    onCreateGoal: (String, Long) -> Unit,
+    onContributeGoal: (GoalEntity, Long) -> Unit,
+) {
+    val neutrals = JotaTheme.neutrals
+    val semantics = JotaTheme.semantics
+    val (monthStart, monthEnd) = remember(yearMonth) { JotaAppState.monthBoundsUtc(YearMonth.parse(yearMonth)) }
+    val monthTxs = remember(transactions, monthStart, monthEnd) {
+        transactions.filter {
+            it.status != TransactionStatus.MERGED.name &&
+                it.status != TransactionStatus.IGNORED.name &&
+                it.occurredAtEpochMs in monthStart..monthEnd
+        }
+    }
+    val confirmedTxs = remember(monthTxs) { monthTxs.filter { it.status == TransactionStatus.CONFIRMED.name } }
+    val totalIncome = remember(confirmedTxs) {
+        confirmedTxs.filter { it.direction == TransactionDirection.INCOME.name }.sumOf { it.amountCents }
+    }
+    val totalExpense = remember(confirmedTxs) {
+        confirmedTxs.filter { it.direction == TransactionDirection.EXPENSE.name }.sumOf { it.amountCents }
+    }
+    val netBalance = totalIncome - totalExpense
+    val spentByCategory = remember(confirmedTxs) {
+        confirmedTxs.filter { it.direction == TransactionDirection.EXPENSE.name }
+            .groupBy { it.categoryId }
+            .mapValues { (_, list) -> list.sumOf { it.amountCents } }
+    }
+    val categoryMap = remember(categories) { categories.associateBy { it.id } }
+    val expenseParents = remember(categories) {
+        categories.filter { it.parentId == null && it.kind == CategoryKind.EXPENSE.name }
+    }
+
+    var showBudgetDialog by remember { mutableStateOf(false) }
+    var showGoalDialog by remember { mutableStateOf(false) }
+    var contributeTarget by remember { mutableStateOf<GoalEntity?>(null) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(neutrals.bgCanvas),
+        contentPadding = PaddingValues(
+            start = JotaSpacing.lg,
+            end = JotaSpacing.lg,
+            top = JotaSpacing.md,
+            bottom = 96.dp,
+        ),
+        verticalArrangement = Arrangement.spacedBy(JotaSpacing.md),
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onPreviousMonth) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Mês anterior")
+                    }
+                    Text(
+                        text = yearMonth,
+                        style = JotaTextStyles.title.copy(fontFeatureSettings = "tnum"),
+                        color = neutrals.textPrimary,
+                    )
+                    IconButton(onClick = onNextMonth) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Próximo mês")
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onToggleHideBalances) {
+                        Text(if (hideBalances) "Mostrar" else "Ocultar")
+                    }
+                    if (flagSecureEnabled) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = "Proteção de tela ativa",
+                            tint = semantics.neutralInfo,
+                            modifier = Modifier.padding(end = JotaSpacing.xs),
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Surface(
+                shape = JotaShapes.card,
+                color = neutrals.bgSurface,
+                border = BorderStroke(1.dp, neutrals.borderHairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(JotaSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.md),
+                ) {
+                    Text("Saldo mensal", style = JotaTextStyles.label, color = neutrals.textSecondary)
+                    MoneyText(
+                        amountCents = netBalance,
+                        masked = hideBalances,
+                        style = JotaTextStyles.moneyHero,
+                        color = if (netBalance >= 0L) neutrals.textPrimary else semantics.expense,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("↑ Receitas", style = JotaTextStyles.label, color = semantics.income)
+                            MoneyText(
+                                amountCents = totalIncome,
+                                masked = hideBalances,
+                                style = JotaTextStyles.moneyRow,
+                                color = semantics.income,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("↓ Despesas", style = JotaTextStyles.label, color = semantics.expense)
+                            MoneyText(
+                                amountCents = totalExpense,
+                                masked = hideBalances,
+                                style = JotaTextStyles.moneyRow,
+                                color = semantics.expense,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (openDuplicatesCount > 0) {
+            item {
+                Surface(
+                    shape = JotaShapes.card,
+                    color = semantics.warningContainer,
+                    border = BorderStroke(1.dp, semantics.warning),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = JotaSpacing.minTouchTarget)
+                        .clickable(onClick = onOpenDuplicates),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(JotaSpacing.md),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (openDuplicatesCount == 1) {
+                                "1 par de lançamentos parece igual. Toque para revisar."
+                            } else {
+                                "$openDuplicatesCount lançamentos parecem iguais. Toque para revisar."
+                            },
+                            style = JotaTextStyles.body,
+                            color = semantics.warning,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Limites do mês", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                TextButton(onClick = { showBudgetDialog = true }) { Text("Definir limite") }
+            }
+        }
+
+        if (budgets.isEmpty()) {
+            item {
+                Text(
+                    "Nenhum limite mensal definido para $yearMonth.",
+                    style = JotaTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+            }
+        } else {
+            items(budgets, key = { it.id }) { budget ->
+                Surface(
+                    shape = JotaShapes.card,
+                    color = neutrals.bgSurface,
+                    border = BorderStroke(1.dp, neutrals.borderHairline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    BudgetProgressBar(
+                        categoryName = categoryMap[budget.categoryId]?.name ?: "Categoria",
+                        spentCents = spentByCategory[budget.categoryId] ?: 0L,
+                        limitCents = budget.limitCents,
+                        warnPercent = budget.warnPercent,
+                        alertPercent = budget.alertPercent,
+                        masked = hideBalances,
+                        modifier = Modifier.padding(JotaSpacing.lg),
+                    )
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Metas", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                TextButton(onClick = { showGoalDialog = true }) { Text("Nova meta") }
+            }
+        }
+
+        if (goals.isEmpty()) {
+            item {
+                Text(
+                    "Nenhuma meta ativa. Crie uma reserva ou objetivo pessoal.",
+                    style = JotaTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+            }
+        } else {
+            items(goals, key = { it.id }) { goal ->
+                val pct = if (goal.targetCents <= 0L) 0f else (goal.currentCents.toFloat() / goal.targetCents.toFloat()).coerceIn(0f, 1f)
+                Surface(
+                    shape = JotaShapes.card,
+                    color = neutrals.bgSurface,
+                    border = BorderStroke(1.dp, neutrals.borderHairline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { contributeTarget = goal },
+                ) {
+                    Column(
+                        modifier = Modifier.padding(JotaSpacing.lg),
+                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(goal.name, style = JotaTextStyles.body, color = neutrals.textPrimary)
+                            Text("${(pct * 100).toInt()}%", style = JotaTextStyles.label.copy(fontFeatureSettings = "tnum"), color = semantics.income)
+                        }
+                        LinearProgressIndicator(
+                            progress = { pct },
+                            color = semantics.income,
+                            trackColor = neutrals.bgSurfaceMuted,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(6.dp),
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            MoneyText(goal.currentCents, hideBalances, style = JotaTextStyles.label, color = neutrals.textSecondary)
+                            MoneyText(goal.targetCents, hideBalances, style = JotaTextStyles.label, color = neutrals.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Text("Últimos lançamentos", style = JotaTextStyles.title, color = neutrals.textPrimary)
+        }
+
+        if (monthTxs.isEmpty()) {
+            item {
+                Text(
+                    "Nenhum lançamento neste mês. Use o botão + para registrar, escanear ou importar um extrato.",
+                    style = JotaTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+            }
+        } else {
+            items(monthTxs.take(8), key = { it.id }) { tx ->
+                val isIncome = tx.direction == TransactionDirection.INCOME.name
+                val isTransfer = tx.direction == TransactionDirection.TRANSFER.name
+                val color = when {
+                    isIncome -> semantics.income
+                    isTransfer -> semantics.neutralInfo
+                    else -> semantics.expense
+                }
+                val sign = when {
+                    isIncome -> "+"
+                    isTransfer -> ""
+                    else -> "−"
+                }
+                Surface(
+                    shape = JotaShapes.card,
+                    color = neutrals.bgSurface,
+                    border = BorderStroke(1.dp, neutrals.borderHairline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(JotaSpacing.md),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(tx.counterpartyRaw, style = JotaTextStyles.body, color = neutrals.textPrimary)
+                            Text(
+                                "${categoryMap[tx.categoryId]?.name ?: "Outros"} • ${JotaAppState.formatShortDatePtBr(tx.occurredAtEpochMs)}",
+                                style = JotaTextStyles.label,
+                                color = neutrals.textSecondary,
+                            )
+                        }
+                        MoneyText(tx.amountCents, hideBalances, signPrefix = sign, color = color)
+                    }
+                }
+            }
+        }
+    }
+
+    if (showBudgetDialog && expenseParents.isNotEmpty()) {
+        BudgetDialog(
+            categories = expenseParents,
+            onDismiss = { showBudgetDialog = false },
+            onSave = { catId, cents ->
+                onSaveBudget(catId, cents)
+                showBudgetDialog = false
+            },
+        )
+    }
+
+    if (showGoalDialog) {
+        NewGoalDialog(
+            onDismiss = { showGoalDialog = false },
+            onSave = { name, targetCents ->
+                onCreateGoal(name, targetCents)
+                showGoalDialog = false
+            },
+        )
+    }
+
+    contributeTarget?.let { target ->
+        ContributeGoalDialog(
+            goal = target,
+            onDismiss = { contributeTarget = null },
+            onContribute = { addCents ->
+                onContributeGoal(target, addCents)
+                contributeTarget = null
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BudgetDialog(
+    categories: List<CategoryEntity>,
+    onDismiss: () -> Unit,
+    onSave: (String, Long) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(categories.first()) }
+    var amountText by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Definir limite mensal") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.md)) {
+                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                    OutlinedTextField(
+                        value = selected.name,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Categoria") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                    )
+                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        categories.forEach { cat ->
+                            DropdownMenuItem(
+                                text = { Text(cat.name) },
+                                onClick = {
+                                    selected = cat
+                                    expanded = false
+                                },
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Limite (ex.: 800,00)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val cents = PtBrNormalizer.parsePositiveMoneyCents(amountText) ?: return@TextButton
+                    onSave(selected.id, cents)
+                },
+            ) { Text("Salvar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun NewGoalDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, Long) -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var targetText by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nova meta") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.md)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome da meta") }, singleLine = true)
+                OutlinedTextField(value = targetText, onValueChange = { targetText = it }, label = { Text("Valor-alvo (ex.: 5.000,00)") }, singleLine = true)
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val cents = PtBrNormalizer.parsePositiveMoneyCents(targetText) ?: return@TextButton
+                    if (name.isBlank()) return@TextButton
+                    onSave(name.trim(), cents)
+                },
+            ) { Text("Criar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+@Composable
+private fun ContributeGoalDialog(
+    goal: GoalEntity,
+    onDismiss: () -> Unit,
+    onContribute: (Long) -> Unit,
+) {
+    var amountText by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Aportar em ${goal.name}") },
+        text = {
+            OutlinedTextField(
+                value = amountText,
+                onValueChange = { amountText = it },
+                label = { Text("Valor do aporte (ex.: 250,00)") },
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val cents = PtBrNormalizer.parsePositiveMoneyCents(amountText) ?: return@TextButton
+                    onContribute(cents)
+                },
+            ) { Text("Registrar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
