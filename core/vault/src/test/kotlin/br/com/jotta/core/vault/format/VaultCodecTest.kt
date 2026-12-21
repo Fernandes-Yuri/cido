@@ -5,6 +5,7 @@ import br.com.jotta.core.vault.kdf.PasswordKdf
 import br.com.jotta.core.vault.provider.DirectoryBackupProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.security.MessageDigest
@@ -211,5 +212,24 @@ class VaultCodecTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `frozen v2 vault fixture exposes valid canonical header with production Argon2id params`() {
+        val dir = listOf(File("fixtures/vault"), File("../../fixtures/vault")).firstOrNull { it.isDirectory }
+            ?: error("Could not locate fixtures/vault directory from ${File(".").absolutePath}")
+        val vaultBytes = File(dir, "v2.vault").readBytes()
+
+        val header = VaultCodec(kdf = CountingFakeKdf()).inspectHeader(vaultBytes)
+        assertEquals(1, header.formatVersion)
+        assertEquals("1.0.0", header.appVersion)
+        assertEquals(10_000, header.appVersionCode)
+        assertEquals(2, header.schemaVersion)
+        assertEquals(VaultHeader.CIPHER_AES_256_GCM, header.cipher)
+        assertEquals(VaultHeader.PAYLOAD_ENCODING_SQLITE3_RAW, header.payloadEncoding)
+        assertEquals(65_536, header.kdf.memoryKiB)
+        assertEquals(3, header.kdf.iterations)
+        assertEquals(1, header.kdf.parallelism)
+        assertEquals("99ca3f4389096ecc8be46e289d78f7e048977fe531af27fac0a652c430db7118", header.payloadSha256Hex)
     }
 }
