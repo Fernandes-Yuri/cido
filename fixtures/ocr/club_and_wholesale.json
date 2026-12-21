@@ -1,0 +1,12 @@
+{
+  "name": "club_and_wholesale",
+  "blocks": [
+    {"text": "LEITE INTEGRAL 1L", "left": 0.05, "top": 0.05, "right": 0.80, "bottom": 0.12},
+    {"text": "REGULAR", "left": 0.05, "top": 0.20, "right": 0.30, "bottom": 0.28},
+    {"text": "R$ 6,49", "left": 0.35, "top": 0.20, "right": 0.72, "bottom": 0.28},
+    {"text": "CLUBE APP", "left": 0.05, "top": 0.40, "right": 0.32, "bottom": 0.48},
+    {"text": "R$ 5,79", "left": 0.35, "top": 0.40, "right": 0.72, "bottom": 0.48},
+    {"text": "ATACADO A PARTIR DE 12 UN", "left": 0.05, "top": 0.62, "right": 0.65, "bottom": 0.70},
+    {"text": "R$ 5,29", "left": 0.68, "top": 0.62, "right": 0.95, "bottom": 0.70}
+  ]
+}

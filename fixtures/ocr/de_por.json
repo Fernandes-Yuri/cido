@@ -1,0 +1,7 @@
+{
+  "name": "de_por",
+  "blocks": [
+    {"text": "AZEITE EXTRA VIRGEM 500ML", "left": 0.05, "top": 0.10, "right": 0.90, "bottom": 0.18},
+    {"text": "DE R$ 44,90 POR R$ 37,90", "left": 0.05, "top": 0.34, "right": 0.95, "bottom": 0.48}
+  ]
+}
