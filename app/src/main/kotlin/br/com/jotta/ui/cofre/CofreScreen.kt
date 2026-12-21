@@ -1,0 +1,593 @@
+package br.com.jotta.ui.cofre
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import br.com.jotta.core.data.local.JotaDatabase
+import br.com.jotta.core.data.local.entity.BackupHistoryEntity
+import br.com.jotta.core.data.local.entity.LocalProfileEntity
+import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
+import br.com.jotta.core.designsystem.components.VaultStatusCard
+import br.com.jotta.core.designsystem.theme.JotaShapes
+import br.com.jotta.core.designsystem.theme.JotaSpacing
+import br.com.jotta.core.designsystem.theme.JotaTextStyles
+import br.com.jotta.core.designsystem.theme.JotaTheme
+import br.com.jotta.core.designsystem.theme.JotaThemeTokens
+import br.com.jotta.core.domain.model.OcrPricePreference
+import br.com.jotta.core.domain.model.ThemeMode
+import br.com.jotta.core.domain.model.ThemePreset
+import br.com.jotta.core.vault.format.VaultCodec
+import br.com.jotta.core.vault.format.VaultPasswordPolicy
+import br.com.jotta.core.vault.manager.PreparedVaultRestore
+import br.com.jotta.ui.state.JotaAppState
+import kotlinx.coroutines.launch
+
+@Composable
+fun CofreScreen(
+    appState: JotaAppState,
+    profile: LocalProfileEntity,
+    backupHistory: List<BackupHistoryEntity>,
+    allowlist: List<NotificationAllowlistEntity>,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val neutrals = JotaTheme.neutrals
+    val semantics = JotaTheme.semantics
+    val latestBackup = backupHistory.firstOrNull()
+
+    var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+    var preparedRestore by remember { mutableStateOf<PreparedVaultRestore?>(null) }
+    var showAddAppDialog by remember { mutableStateOf(false) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri -> pendingExportUri = uri }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri -> pendingRestoreUri = uri }
+
+    val currentPreset = remember(profile.themePreset) {
+        runCatching { ThemePreset.valueOf(profile.themePreset) }.getOrDefault(JotaThemeTokens.defaultPreset)
+    }
+    val currentMode = remember(profile.themeMode) {
+        runCatching { ThemeMode.valueOf(profile.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
+    }
+    val currentOcrPref = remember(profile.ocrPricePreference) {
+        runCatching { OcrPricePreference.valueOf(profile.ocrPricePreference) }.getOrDefault(OcrPricePreference.ASK)
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(neutrals.bgCanvas),
+        contentPadding = PaddingValues(JotaSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(JotaSpacing.md),
+    ) {
+        item {
+            Text("Cofre", style = JotaTextStyles.headline, color = neutrals.textPrimary)
+        }
+
+        item {
+            VaultStatusCard(
+                lastBackupLabel = latestBackup?.let {
+                    "Última operação (${it.operation}): ${JotaAppState.formatShortDatePtBr(it.createdAt)} • ${it.fileName}"
+                },
+                sha256Hex = latestBackup?.sha256Hex,
+                schemaVersion = JotaDatabase.CURRENT_SCHEMA_VERSION,
+                sqlCipherActive = true,
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+            ) {
+                Button(
+                    onClick = {
+                        exportLauncher.launch(VaultCodec.suggestedVaultFileName(JotaDatabase.CURRENT_SCHEMA_VERSION))
+                    },
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Exportar .vault") }
+
+                OutlinedButton(
+                    onClick = { restoreLauncher.launch(arrayOf("*/*")) },
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Restaurar .vault") }
+            }
+        }
+
+        item {
+            Surface(
+                shape = JotaShapes.card,
+                color = neutrals.bgSurfaceMuted,
+                border = BorderStroke(1.dp, neutrals.borderHairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(JotaSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
+                    Text("Google Drive (em breve na v1.1)", style = JotaTextStyles.title, color = neutrals.textSecondary)
+                    Text(
+                        "Backup opcional zero-knowledge em pasta privada do app (drive.appdata). Hoje seus backups ficam 100% locais via SAF.",
+                        style = JotaTextStyles.label,
+                        color = neutrals.textSecondary,
+                    )
+                }
+            }
+        }
+
+        item {
+            Text("Privacidade e segurança", style = JotaTextStyles.title, color = neutrals.textPrimary)
+        }
+
+        item {
+            SettingsToggleCard(
+                title = "Proteção de tela (FLAG_SECURE)",
+                subtitle = "Bloqueia capturas de tela e oculta no seletor de apps.",
+                checked = profile.flagSecureEnabled,
+                onCheckedChange = { enabled ->
+                    scope.launch { appState.updateProfile { it.copy(flagSecureEnabled = enabled) } }
+                },
+            )
+        }
+
+        item {
+            SettingsToggleCard(
+                title = "Bloqueio biométrico",
+                subtitle = "Requer biometria após ${profile.biometricGraceSeconds}s em segundo plano.",
+                checked = profile.biometricLockEnabled,
+                onCheckedChange = { enabled ->
+                    scope.launch { appState.updateProfile { it.copy(biometricLockEnabled = enabled) } }
+                },
+            )
+        }
+
+        item {
+            Surface(
+                shape = JotaShapes.card,
+                color = neutrals.bgSurface,
+                border = BorderStroke(1.dp, neutrals.borderHairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(JotaSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                ) {
+                    Text("Preferência OCR multi-preço", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                    Row(horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                        listOf(
+                            OcrPricePreference.ASK to "Perguntar",
+                            OcrPricePreference.REGULAR to "Regular",
+                            OcrPricePreference.LOWEST to "Menor",
+                        ).forEach { (pref, label) ->
+                            FilterChip(
+                                selected = currentOcrPref == pref,
+                                onClick = {
+                                    scope.launch { appState.updateProfile { it.copy(ocrPricePreference = pref.name) } }
+                                },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Surface(
+                shape = JotaShapes.card,
+                color = neutrals.bgSurface,
+                border = BorderStroke(1.dp, neutrals.borderHairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(JotaSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                ) {
+                    Text("Aparência", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                    ) {
+                        JotaThemeTokens.presets.forEach { spec ->
+                            FilterChip(
+                                selected = currentPreset == spec.preset,
+                                onClick = {
+                                    scope.launch { appState.updateProfile { it.copy(themePreset = spec.preset.name) } }
+                                },
+                                label = { Text(spec.labelPtBr) },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                        listOf(
+                            ThemeMode.LIGHT to "Claro",
+                            ThemeMode.DARK to "Escuro",
+                            ThemeMode.SYSTEM to "Sistema",
+                        ).forEach { (mode, label) ->
+                            FilterChip(
+                                selected = currentMode == mode,
+                                onClick = {
+                                    scope.launch { appState.updateProfile { it.copy(themeMode = mode.name) } }
+                                },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Cores dinâmicas", style = JotaTextStyles.body, color = neutrals.textPrimary)
+                            Switch(
+                                checked = profile.dynamicColorEnabled,
+                                onCheckedChange = { enabled ->
+                                    scope.launch { appState.updateProfile { it.copy(dynamicColorEnabled = enabled) } }
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Apps monitorados (NLS)", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                Row {
+                    TextButton(onClick = { showAddAppDialog = true }) { Text("Adicionar") }
+                    TextButton(
+                        onClick = {
+                            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        },
+                    ) { Text("Permissão") }
+                }
+            }
+        }
+
+        if (allowlist.isEmpty()) {
+            item {
+                Text(
+                    "Nenhum app autorizado. A leitura de notificações é estritamente opt-in.",
+                    style = JotaTextStyles.label,
+                    color = neutrals.textSecondary,
+                )
+            }
+        } else {
+            items(allowlist, key = { it.packageName }) { entry ->
+                Surface(
+                    shape = JotaShapes.card,
+                    color = neutrals.bgSurface,
+                    border = BorderStroke(1.dp, neutrals.borderHairline),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(JotaSpacing.md),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(entry.appLabel, style = JotaTextStyles.body, color = neutrals.textPrimary)
+                            Text(entry.packageName, style = JotaTextStyles.monoMeta, color = neutrals.textSecondary)
+                            Text(
+                                "Confirmados: ${entry.acceptedCount} • Revisão: ${entry.reviewCount}",
+                                style = JotaTextStyles.label,
+                                color = semantics.neutralInfo,
+                            )
+                        }
+                        Switch(
+                            checked = entry.isEnabled,
+                            onCheckedChange = { enabled ->
+                                scope.launch { appState.toggleNotificationPackage(entry, enabled) }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    pendingExportUri?.let { uri ->
+        VaultPasswordDialog(
+            title = "Senha-mestre para exportar .vault",
+            confirmLabel = "Exportar",
+            enforceMinimum = true,
+            onDismiss = { pendingExportUri = null },
+            onConfirm = { password ->
+                pendingExportUri = null
+                scope.launch {
+                    try {
+                        appState.exportVaultToUri(uri, password)
+                    } catch (e: Throwable) {
+                        appState.showMessage(e.message ?: "Falha ao exportar .vault.")
+                    } finally {
+                        password.fill('\u0000')
+                    }
+                }
+            },
+        )
+    }
+
+    pendingRestoreUri?.let { uri ->
+        VaultPasswordDialog(
+            title = "Senha-mestre do backup .vault",
+            confirmLabel = "Verificar",
+            enforceMinimum = false,
+            onDismiss = { pendingRestoreUri = null },
+            onConfirm = { password ->
+                pendingRestoreUri = null
+                scope.launch {
+                    try {
+                        preparedRestore = appState.prepareVaultRestore(uri, password)
+                    } catch (e: Throwable) {
+                        appState.showMessage(e.message ?: "Falha ao abrir .vault.")
+                    } finally {
+                        password.fill('\u0000')
+                    }
+                }
+            },
+        )
+    }
+
+    preparedRestore?.let { prepared ->
+        AlertDialog(
+            onDismissRequest = {
+                prepared.close()
+                preparedRestore = null
+            },
+            title = { Text("Confirmar restauração") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs)) {
+                    Text("Backup validado com sucesso (SHA-256 + integridade SQLite).")
+                    Text("Transações: ${prepared.preview.transactionCount}")
+                    Text("Contas: ${prepared.preview.accountCount}")
+                    Text("Categorias: ${prepared.preview.categoryCount}")
+                    Text("schemaVersion=${prepared.preview.header.schemaVersion}", style = JotaTextStyles.monoMeta)
+                    if (prepared.preview.requiresSchemaMigration) {
+                        Text(
+                            "O backup será migrado automaticamente em staging antes da troca.",
+                            style = JotaTextStyles.label,
+                            color = semantics.warning,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        preparedRestore = null
+                        scope.launch {
+                            try {
+                                appState.commitVaultRestore(prepared, "backup-restaurado.vault")
+                            } catch (e: Throwable) {
+                                appState.showMessage(e.message ?: "Falha ao restaurar .vault.")
+                            }
+                        }
+                    },
+                ) { Text("Restaurar agora") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        prepared.close()
+                        preparedRestore = null
+                    },
+                ) { Text("Cancelar") }
+            },
+        )
+    }
+
+    if (showAddAppDialog) {
+        AddAllowlistAppDialog(
+            onDismiss = { showAddAppDialog = false },
+            onSave = { pkg, label ->
+                showAddAppDialog = false
+                scope.launch { appState.saveNotificationPackage(pkg, label, true) }
+            },
+        )
+    }
+}
+
+@Composable
+private fun SettingsToggleCard(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val neutrals = JotaTheme.neutrals
+    Surface(
+        shape = JotaShapes.card,
+        color = neutrals.bgSurface,
+        border = BorderStroke(1.dp, neutrals.borderHairline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(JotaSpacing.lg),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = JotaTextStyles.body, color = neutrals.textPrimary)
+                Text(subtitle, style = JotaTextStyles.label, color = neutrals.textSecondary)
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+    }
+}
+
+@Composable
+private fun VaultPasswordDialog(
+    title: String,
+    confirmLabel: String,
+    enforceMinimum: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (CharArray) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    var confirmText by remember { mutableStateOf("") }
+    val strength = remember(text) { VaultPasswordPolicy.evaluateStrength(text.toCharArray()) }
+    val strengthLabel = when (strength) {
+        VaultPasswordPolicy.PasswordStrength.TOO_SHORT -> "Mínimo de ${VaultPasswordPolicy.MIN_LENGTH} caracteres"
+        VaultPasswordPolicy.PasswordStrength.WEAK -> "Força: fraca"
+        VaultPasswordPolicy.PasswordStrength.FAIR -> "Força: média"
+        VaultPasswordPolicy.PasswordStrength.STRONG -> "Força: forte"
+    }
+    val canSubmit = if (enforceMinimum) {
+        text.length >= VaultPasswordPolicy.MIN_LENGTH && text == confirmText
+    } else {
+        text.isNotEmpty()
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            text = ""
+            confirmText = ""
+            onDismiss()
+        },
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                if (enforceMinimum) {
+                    Text(
+                        "A senha-mestre não é armazenada. Se perdê-la, não será possível recuperar o backup.",
+                        style = JotaTextStyles.label,
+                        color = JotaTheme.semantics.warning,
+                    )
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text("Senha-mestre") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (enforceMinimum) {
+                    OutlinedTextField(
+                        value = confirmText,
+                        onValueChange = { confirmText = it },
+                        label = { Text("Confirmar senha") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(strengthLabel, style = JotaTextStyles.label, color = JotaTheme.neutrals.textSecondary)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canSubmit,
+                onClick = {
+                    val chars = text.toCharArray()
+                    text = ""
+                    confirmText = ""
+                    onConfirm(chars)
+                },
+            ) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    text = ""
+                    confirmText = ""
+                    onDismiss()
+                },
+            ) { Text("Cancelar") }
+        },
+    )
+}
+
+@Composable
+private fun AddAllowlistAppDialog(
+    onDismiss: () -> Unit,
+    onSave: (String, String) -> Unit,
+) {
+    var packageName by remember { mutableStateOf("") }
+    var label by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Adicionar app bancário") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("Nome (ex.: Meu Banco)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = packageName,
+                    onValueChange = { packageName = it },
+                    label = { Text("Pacote (ex.: br.com.banco.app)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = packageName.isNotBlank() && label.isNotBlank(),
+                onClick = { onSave(packageName.trim(), label.trim()) },
+            ) { Text("Salvar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
