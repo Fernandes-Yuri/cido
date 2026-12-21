@@ -31,6 +31,11 @@ dependencies {
     implementation(project(":core:data"))
 
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.sqlite)
+    implementation(libs.androidx.sqlite.framework)
+    implementation(libs.sqlcipher.android)
     // OPEN-03: Argon2id encapsulated strictly inside :core:vault.
     implementation(libs.argon2kt)
 
