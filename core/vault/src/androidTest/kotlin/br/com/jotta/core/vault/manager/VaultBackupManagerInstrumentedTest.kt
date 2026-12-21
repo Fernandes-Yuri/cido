@@ -1,0 +1,305 @@
+package br.com.jotta.core.vault.manager
+
+import android.database.sqlite.SQLiteDatabase
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import br.com.jotta.core.data.local.JotaDatabase
+import br.com.jotta.core.data.local.JotaDatabaseFactory
+import br.com.jotta.core.data.local.JotaInitialSeeder
+import br.com.jotta.core.data.local.entity.LocalProfileEntity
+import br.com.jotta.core.data.repository.IngestTransactionRequest
+import br.com.jotta.core.data.repository.JotaRepository
+import br.com.jotta.core.domain.model.BackupOperation
+import br.com.jotta.core.domain.model.SourceType
+import br.com.jotta.core.domain.model.TransactionDirection
+import br.com.jotta.core.vault.format.VaultCodec
+import br.com.jotta.core.vault.format.VaultException
+import br.com.jotta.core.vault.kdf.Argon2IdPasswordKdf
+import br.com.jotta.core.vault.kdf.KdfParams
+import br.com.jotta.core.vault.provider.DirectoryBackupProvider
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.charset.StandardCharsets
+import java.security.SecureRandom
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class VaultBackupManagerInstrumentedTest {
+    private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val fastKdfParams = KdfParams(memoryKiB = 8_192, iterations = 1, parallelism = 1)
+    private val codec = VaultCodec(kdf = Argon2IdPasswordKdf())
+    private val random = SecureRandom()
+
+    private val createdDbNames = mutableListOf<String>()
+    private val tempDirs = mutableListOf<File>()
+
+    @After
+    fun cleanup() {
+        createdDbNames.forEach { context.deleteDatabase(it) }
+        createdDbNames.clear()
+        tempDirs.forEach { it.deleteRecursively() }
+        tempDirs.clear()
+    }
+
+    private fun newDek(): ByteArray = ByteArray(32).also(random::nextBytes)
+
+    private fun newTempDir(prefix: String): File {
+        return File(context.noBackupFilesDir, "${prefix}_${System.nanoTime()}").also {
+            it.mkdirs()
+            tempDirs.add(it)
+        }
+    }
+
+    @Test
+    fun exportAndRestore_crossDeviceWithDifferentDeks_preservesDataAndEncryptsTarget() = runBlocking {
+        val sourceDbName = "vault-source-v2.db".also(createdDbNames::add)
+        val restoredDbName = "vault-restored-v2.db".also(createdDbNames::add)
+        val dekSource = newDek()
+        val dekTarget = newDek()
+        val backupDir = newTempDir("vault_export_dir")
+        val stagingRoot = newTempDir("vault_staging")
+        val provider = DirectoryBackupProvider(backupDir)
+        val manager = VaultBackupManager(context = context, codec = codec, stagingRootDir = stagingRoot)
+        val password = "SenhaCofreTeste#2026".toCharArray()
+        val now = 1_766_335_000_000L
+
+        val sourceDb = JotaDatabaseFactory.open(context, dekSource.copyOf(), sourceDbName)
+        val exportResult = try {
+            JotaInitialSeeder.seedIfNeeded(sourceDb, nowEpochMs = now)
+            val existingProfile = sourceDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)!!
+            sourceDb.localProfileDao().upsert(existingProfile.copy(displayName = "Cofre Yuri", themePreset = "DEEP_EMERALD"))
+
+            val repo = JotaRepository(sourceDb)
+            repo.ingestTransaction(
+                IngestTransactionRequest(
+                    accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    amountCents = 4_990L,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = now,
+                    counterpartyRaw = "Padaria Teste",
+                    sourceType = SourceType.MANUAL,
+                    payloadHash = JotaRepository.sha256Hex("manual-test-1"),
+                ),
+                nowEpochMs = now,
+            )
+
+            val result = manager.export(
+                db = sourceDb,
+                password = password,
+                provider = provider,
+                appVersion = "1.0.0",
+                appVersionCode = 10_000,
+                kdfParams = fastKdfParams,
+                nowEpochMs = now,
+            )
+            val exportAudit = sourceDb.backupHistoryDao().getLatest()
+            assertNotNull(exportAudit)
+            assertEquals(BackupOperation.EXPORT.name, exportAudit?.operation)
+            assertEquals(result.vaultSha256Hex, exportAudit?.sha256Hex)
+            result
+        } finally {
+            sourceDb.close()
+        }
+
+        // Confirm staging dir is empty after export
+        assertTrue(stagingRoot.listFiles().isNullOrEmpty())
+
+        val refs = provider.listAvailable()
+        assertEquals(1, refs.size)
+        val vaultBytesOut = ByteArrayOutputStream()
+        provider.read(refs.first(), vaultBytesOut)
+
+        val prepared = manager.prepareRestore(
+            vaultStream = ByteArrayInputStream(vaultBytesOut.toByteArray()),
+            password = password,
+            maxSupportedSchemaVersion = JotaDatabase.CURRENT_SCHEMA_VERSION,
+        )
+        assertEquals(1, prepared.preview.transactionCount)
+        assertEquals(1, prepared.preview.accountCount)
+        assertFalse(prepared.preview.requiresSchemaMigration)
+
+        val restoreResult = manager.commitRestore(
+            prepared = prepared,
+            localDek = dekTarget.copyOf(),
+            targetDatabaseName = restoredDbName,
+            activeDatabase = null,
+            appVersion = "1.0.0",
+            fileName = exportResult.writeResult.fileName,
+            nowEpochMs = now + 10_000L,
+        )
+        assertEquals(JotaDatabase.CURRENT_SCHEMA_VERSION, restoreResult.restoredSchemaVersion)
+
+        // Confirm restored file is encrypted by SQLCipher (not plaintext SQLite)
+        val restoredFile = context.getDatabasePath(restoredDbName)
+        val header = restoredFile.inputStream().use { stream ->
+            val buf = ByteArray(16)
+            stream.read(buf)
+            String(buf, StandardCharsets.US_ASCII)
+        }
+        assertFalse(
+            "Restored database must be re-encrypted with local SQLCipher DEK",
+            header.startsWith("SQLite format 3"),
+        )
+
+        val restoredDb = JotaDatabaseFactory.open(context, dekTarget.copyOf(), restoredDbName)
+        try {
+            val profile = restoredDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
+            assertEquals("Cofre Yuri", profile?.displayName)
+            assertEquals("DEEP_EMERALD", profile?.themePreset)
+            assertEquals(1, restoredDb.transactionDao().listAll().size)
+            assertEquals(4_990L, restoredDb.transactionDao().listAll().first().amountCents)
+            val latestAudit = restoredDb.backupHistoryDao().getLatest()
+            assertEquals(BackupOperation.RESTORE.name, latestAudit?.operation)
+            assertEquals(exportResult.vaultSha256Hex, latestAudit?.sha256Hex)
+        } finally {
+            restoredDb.close()
+        }
+
+        // Confirm staging dir is empty after restore
+        assertTrue(stagingRoot.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun prepareRestore_rejectsWrongPasswordFutureSchemaAndNonSqlitePayload() = runBlocking {
+        val stagingRoot = newTempDir("vault_reject_staging")
+        val manager = VaultBackupManager(context = context, codec = codec, stagingRootDir = stagingRoot)
+        val validPassword = "SenhaValida#2026".toCharArray()
+
+        // Non-SQLite payload
+        val fakeVault = codec.encode(
+            payloadPlainBytes = "this is not a sqlite file".toByteArray(StandardCharsets.UTF_8),
+            password = validPassword,
+            schemaVersion = 2,
+            appVersion = "1.0.0",
+            appVersionCode = 10_000,
+            kdfParams = fastKdfParams,
+        )
+
+        try {
+            manager.prepareRestore(ByteArrayInputStream(fakeVault.vaultBytes), validPassword, maxSupportedSchemaVersion = 2)
+            fail("Expected IntegrityCheckFailed for non-SQLite payload")
+        } catch (_: VaultException.IntegrityCheckFailed) {
+            // expected
+        }
+
+        // Wrong password
+        try {
+            manager.prepareRestore(ByteArrayInputStream(fakeVault.vaultBytes), "OutraSenha#2026".toCharArray(), maxSupportedSchemaVersion = 2)
+            fail("Expected InvalidPasswordOrTampered for wrong password")
+        } catch (_: VaultException.InvalidPasswordOrTampered) {
+            // expected
+        }
+
+        // Future schema version
+        val futureVault = codec.encode(
+            payloadPlainBytes = "SQLite format 3\u0000future".toByteArray(StandardCharsets.ISO_8859_1),
+            password = validPassword,
+            schemaVersion = 99,
+            appVersion = "1.9.0",
+            appVersionCode = 19_000,
+            kdfParams = fastKdfParams,
+        )
+        try {
+            manager.prepareRestore(ByteArrayInputStream(futureVault.vaultBytes), validPassword, maxSupportedSchemaVersion = 2)
+            fail("Expected UnsupportedFutureSchema for schema v99")
+        } catch (e: VaultException.UnsupportedFutureSchema) {
+            assertEquals(99, e.vaultSchemaVersion)
+        }
+
+        assertTrue(stagingRoot.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun restoreV1Vault_migratesToV2InStaging_andPreservesProfile() = runBlocking {
+        val stagingRoot = newTempDir("vault_v1_mig_staging")
+        val targetDbName = "vault-migrated-v1-to-v2.db".also(createdDbNames::add)
+        val localDek = newDek()
+        val password = "SenhaMigracao#2026".toCharArray()
+        val manager = VaultBackupManager(context = context, codec = codec, stagingRootDir = stagingRoot)
+
+        // Build an authentic plaintext SQLite v1 matching core/data/schemas/.../1.json
+        val v1Dir = newTempDir("vault_v1_plain")
+        val v1File = File(v1Dir, "v1.sqlite")
+        SQLiteDatabase.openOrCreateDatabase(v1File, null).use { db ->
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `local_profile` (" +
+                    "`id` TEXT NOT NULL, `device_uuid` TEXT NOT NULL, `display_name` TEXT, " +
+                    "`theme_preset` TEXT NOT NULL DEFAULT 'SLATE_INDIGO', " +
+                    "`theme_mode` TEXT NOT NULL DEFAULT 'SYSTEM', " +
+                    "`dynamic_color_enabled` INTEGER NOT NULL DEFAULT 0, " +
+                    "`flag_secure_enabled` INTEGER NOT NULL DEFAULT 1, " +
+                    "`biometric_lock_enabled` INTEGER NOT NULL DEFAULT 0, " +
+                    "`biometric_grace_seconds` INTEGER NOT NULL DEFAULT 60, " +
+                    "`ocr_price_preference` TEXT NOT NULL DEFAULT 'ASK', " +
+                    "`hide_balances_default` INTEGER NOT NULL DEFAULT 0, " +
+                    "`onboarding_completed_at` INTEGER, `created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+            )
+            db.execSQL("CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)")
+            db.execSQL("INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '21b281a7a149aecde4b1e8e2c28101c4')")
+            db.execSQL(
+                """
+                INSERT INTO local_profile (
+                    id, device_uuid, display_name, theme_preset, theme_mode,
+                    dynamic_color_enabled, flag_secure_enabled, biometric_lock_enabled,
+                    biometric_grace_seconds, ocr_price_preference, hide_balances_default,
+                    onboarding_completed_at, created_at, updated_at
+                ) VALUES (
+                    'local', '00000000-0000-4000-8000-000000000001', 'Perfil v1', 'SOBER_PLUM', 'LIGHT',
+                    0, 1, 0,
+                    60, 'ASK', 0,
+                    NULL, 1766335000000, 1766335000000
+                )
+                """.trimIndent(),
+            )
+            db.version = 1
+        }
+
+        val v1Vault = codec.encode(
+            payloadPlainBytes = v1File.readBytes(),
+            password = password,
+            schemaVersion = 1,
+            appVersion = "1.0.0",
+            appVersionCode = 10_000,
+            kdfParams = fastKdfParams,
+        )
+
+        val prepared = manager.prepareRestore(
+            vaultStream = ByteArrayInputStream(v1Vault.vaultBytes),
+            password = password,
+            maxSupportedSchemaVersion = JotaDatabase.CURRENT_SCHEMA_VERSION,
+        )
+        assertTrue(prepared.preview.requiresSchemaMigration)
+        assertEquals(0, prepared.preview.transactionCount)
+
+        manager.commitRestore(
+            prepared = prepared,
+            localDek = localDek.copyOf(),
+            targetDatabaseName = targetDbName,
+            activeDatabase = null,
+            appVersion = "1.0.0",
+            fileName = "legacy-v1.vault",
+        )
+
+        val migratedDb = JotaDatabaseFactory.open(context, localDek.copyOf(), targetDbName)
+        try {
+            val profile = migratedDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
+            assertEquals("Perfil v1", profile?.displayName)
+            assertEquals("SOBER_PLUM", profile?.themePreset)
+            // Confirm v2 tables exist and initial seeding succeeds cleanly
+            JotaInitialSeeder.seedIfNeeded(migratedDb)
+            assertEquals(1, migratedDb.accountDao().listActive().size)
+        } finally {
+            migratedDb.close()
+        }
+    }
+}
