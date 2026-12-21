@@ -194,6 +194,14 @@ fun JotaAppRoot(
         }
     }
 
+    val receiptLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch { appState.importReceiptFromUri(uri) }
+        }
+    }
+
     JotaTheme(
         preset = activePreset,
         mode = activeMode,
@@ -256,6 +264,7 @@ fun JotaAppRoot(
                     onShowOcrScannerChange = { showOcrScanner = it },
                     onLaunchOfx = { ofxLauncher.launch(arrayOf("*/*")) },
                     onLaunchCsv = { csvLauncher.launch(arrayOf("text/*", "*/*")) },
+                    onLaunchReceipt = { receiptLauncher.launch(arrayOf("application/pdf", "image/*")) },
                 )
             }
         }
@@ -280,6 +289,7 @@ private fun JotaMainScaffold(
     onShowOcrScannerChange: (Boolean) -> Unit,
     onLaunchOfx: () -> Unit,
     onLaunchCsv: () -> Unit,
+    onLaunchReceipt: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val categories by appState.categories.collectAsState(initial = emptyList())
@@ -455,6 +465,16 @@ private fun JotaMainScaffold(
                             .fillMaxWidth()
                             .heightIn(min = JotaSpacing.minTouchTarget),
                     ) { Text("Importar extrato .CSV (;)") }
+                    OutlinedButton(
+                        onClick = {
+                            onShowFabMenuChange(false)
+                            onLaunchReceipt()
+                        },
+                        shape = JotaShapes.control,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = JotaSpacing.minTouchTarget),
+                    ) { Text("Importar comprovante (.PDF / foto)") }
                 }
             },
             confirmButton = {

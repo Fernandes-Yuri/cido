@@ -45,6 +45,7 @@ enum class TransactionStatus {
 enum class SourceType {
     MANUAL,
     OCR_SESSION,
+    RECEIPT_OCR,
     NOTIFICATION,
     OFX,
     CSV,
@@ -220,6 +221,24 @@ data class ParsedNotificationResult(
     val confidenceMilli: Int,
     val status: TransactionStatus,
     val matchedKeywords: List<String>,
+) {
+    init {
+        require(amountCents > 0L) { "amountCents must be positive" }
+        require(confidenceMilli in 0..1_000) { "confidenceMilli must be in 0..1000" }
+    }
+}
+
+data class ParsedReceiptResult(
+    val amountCents: Long,
+    val direction: TransactionDirection,
+    val occurredAtEpochMs: Long?,
+    val zoneOffsetMinutes: Int = -180,
+    val counterpartyRaw: String,
+    val counterpartyNorm: String,
+    val confidenceMilli: Int,
+    val status: TransactionStatus,
+    val matchedHints: List<String>,
+    val rawTextSnippet: String,
 ) {
     init {
         require(amountCents > 0L) { "amountCents must be positive" }

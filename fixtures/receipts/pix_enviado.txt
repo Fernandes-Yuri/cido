@@ -1,0 +1,6 @@
+Comprovante de Pix enviado
+Data: 21/12/2026 14:35
+Valor pago: R$ 149,90
+Para: Padaria Pao Quente LTDA
+Instituicao: Banco Sintetico SA
+ID transacao: E00000000202612211435SYNTH01

@@ -140,4 +140,35 @@ class DeduplicatorTest {
         assertEquals(DuplicateReasonCode.PROBABLE_OCR_BANK_PAIR, match.reasonCode)
         assertTrue(match.scoreMilli >= 700)
     }
+
+    @Test
+    fun `RECEIPT_OCR paired with OFX flags probable match even with different names`() {
+        val existing = listOf(
+            ExistingTransactionRecord(
+                transactionId = "tx-ofx",
+                accountId = "acc-1",
+                amountCents = 14_990L,
+                direction = TransactionDirection.EXPENSE,
+                occurredAtEpochMs = baseEpoch,
+                counterpartyNorm = "pag padaria matriz",
+                status = TransactionStatus.CONFIRMED,
+                sources = listOf(ExistingSourceRef(SourceType.OFX, "FITID-77", "hash-ofx")),
+            ),
+        )
+        val incomingReceipt = IncomingTransactionRecord(
+            sourceType = SourceType.RECEIPT_OCR,
+            externalId = null,
+            payloadHash = "hash-pdf",
+            accountId = "acc-1",
+            amountCents = 14_990L,
+            direction = TransactionDirection.EXPENSE,
+            occurredAtEpochMs = baseEpoch + (4L * hourMs),
+            counterpartyNorm = "comprovante pix",
+        )
+
+        val decision = Deduplicator.evaluate(incomingReceipt, existing)
+        assertTrue(decision is DeduplicationDecision.ProbableDuplicate)
+        val match = (decision as DeduplicationDecision.ProbableDuplicate).candidates.first()
+        assertEquals(DuplicateReasonCode.PROBABLE_OCR_BANK_PAIR, match.reasonCode)
+    }
 }

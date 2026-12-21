@@ -1,0 +1,5 @@
+Comprovante de Pix recebido
+Data: 19/12/2026 09:12
+Valor: R$ 1.250,00
+Pagador: Cliente Sintetico ME
+Origem: Banco Exemplo
