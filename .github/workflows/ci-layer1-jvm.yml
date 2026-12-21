@@ -1,0 +1,125 @@
+name: CI Layer 1 - Guardrails, Lint & JVM
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-layer1-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  guardrails-and-jvm:
+    name: Guardrails, Unit Tests, Lint & Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Static guardrails
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "1. Checking for forbidden fallbackToDestructiveMigration..."
+          if grep -rnE 'fallbackToDestructiveMigration(OnDowngrade)?' app/src core/*/src; then
+            echo "::error::fallbackToDestructiveMigration is strictly forbidden in production/test code."
+            exit 1
+          fi
+
+          echo "2. Checking for forbidden package names (com.example / br.com.jota single-t)..."
+          if grep -rnE '\bcom\.example\b|\bbr\.com\.jota\b' app/ core/ gradle/ settings.gradle.kts 2>/dev/null; then
+            echo "::error::Forbidden package name detected. Official reserved namespace is br.com.jotta (double t)."
+            exit 1
+          fi
+
+          echo "3. Checking argon2kt isolation inside :core:vault..."
+          if grep -rnE 'lambdapioneer\.argon2kt|libs\.argon2kt' app/ core/domain/ core/data/ core/designsystem/ 2>/dev/null; then
+            echo "::error::argon2kt must stay encapsulated inside :core:vault."
+            exit 1
+          fi
+
+          echo "4. Checking DI guardrails (no Hilt/Koin in v1.0)..."
+          if grep -rnE 'dagger\.hilt|io\.insert-koin|org\.koin' gradle/libs.versions.toml app/ core/ 2>/dev/null; then
+            echo "::error::Manual AppContainer is locked for v1.0 (no Hilt/Koin)."
+            exit 1
+          fi
+
+          echo "5. Checking android:allowBackup=\"false\" in AndroidManifest.xml..."
+          if ! grep -q 'android:allowBackup="false"' app/src/main/AndroidManifest.xml; then
+            echo "::error::app/src/main/AndroidManifest.xml must declare android:allowBackup=\"false\"."
+            exit 1
+          fi
+
+          echo "6. Checking no internal docs or secrets are tracked..."
+          if git ls-files | grep -E '^(AGENTS\.md|CONSOLIDADO\.md|PENDENTE\.md|START-PAUSE\.md|docs/|adr/|notes/)|(\.(jks|keystore|pem|p12)$)|(^|/)(\.env|google-services\.json)$'; then
+            echo "::error::Forbidden private doc or secret file is tracked in the public repository."
+            exit 1
+          fi
+
+          echo "7. Checking whitespace/conflict markers (git diff --check)..."
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git diff --check "origin/${{ github.base_ref }}...HEAD"
+          else
+            git diff-tree --check "$(git hash-object -t tree /dev/null)" HEAD -- ':!LICENSE' ':!gradlew' ':!gradlew.bat' ':!*.jar'
+          fi
+
+          echo "All static guardrails passed."
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure gradlew is executable
+        run: chmod +x ./gradlew
+
+      - name: Run JVM unit tests, Room KSP export, Lint & Debug build
+        run: |
+          ./gradlew \
+            :core:domain:test \
+            :core:data:testDebugUnitTest \
+            :core:vault:testDebugUnitTest \
+            :core:designsystem:testDebugUnitTest \
+            :app:lintDebug \
+            :app:assembleDebug \
+            --no-daemon --stacktrace
+
+      - name: Upload Room exported schemas artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: room-schemas
+          path: core/data/schemas/
+          if-no-files-found: warn
+
+      - name: Verify committed Room schemas match KSP export
+        shell: bash
+        run: |
+          set -euo pipefail
+          SCHEMA_FILE="core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/1.json"
+          if [ ! -f "$SCHEMA_FILE" ]; then
+            echo "::error::Missing versioned Room schema file: $SCHEMA_FILE"
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain core/data/schemas)" ]; then
+            echo "::error::Room exported schema differs from committed core/data/schemas/:"
+            git status --short core/data/schemas
+            git diff core/data/schemas
+            exit 1
+          fi
+          echo "Room schema check passed: $SCHEMA_FILE is up to date."
