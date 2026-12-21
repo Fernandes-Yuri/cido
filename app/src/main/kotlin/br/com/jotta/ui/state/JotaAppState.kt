@@ -40,11 +40,13 @@ import br.com.jotta.core.domain.model.ThemePreset
 import br.com.jotta.core.domain.model.TransactionDirection
 import br.com.jotta.core.domain.model.TransactionStatus
 import br.com.jotta.core.domain.model.TransactionSummaryItem
+import br.com.jotta.core.domain.receipt.ReceiptDocumentParser
 import br.com.jotta.core.vault.manager.PreparedVaultRestore
 import br.com.jotta.core.vault.manager.VaultExportResult
 import br.com.jotta.core.vault.manager.VaultRestoreResult
 import br.com.jotta.core.vault.provider.LocalSafBackupProvider
 import br.com.jotta.di.AppContainer
+import br.com.jotta.importing.OfflineReceiptExtractor
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -478,6 +480,52 @@ class JotaAppState(
         val summary = ImportSummary(inserted, discarded, probables, parsed.skippedRows)
         _statusMessage.value = "CSV importado: $inserted novos, $discarded já existentes, $probables para revisar."
         summary
+    }
+
+    suspend fun importReceiptFromUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val extracted = runCatching { OfflineReceiptExtractor.extract(container.applicationContext, uri) }
+            .getOrElse { err ->
+                _statusMessage.value = err.message ?: "Não foi possível ler o comprovante."
+                return@withContext false
+            }
+
+        val parsed = ReceiptDocumentParser.parse(extracted.text)
+        if (parsed == null) {
+            _statusMessage.value = "Nenhum valor encontrado no comprovante."
+            return@withContext false
+        }
+
+        val now = System.currentTimeMillis()
+        val result = container.repository.ingestTransaction(
+            IngestTransactionRequest(
+                accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                amountCents = parsed.amountCents,
+                direction = parsed.direction,
+                occurredAtEpochMs = parsed.occurredAtEpochMs ?: now,
+                zoneOffsetMinutes = parsed.zoneOffsetMinutes,
+                counterpartyRaw = parsed.counterpartyRaw,
+                notes = "Comprovante importado (${extracted.pageCount} ${if (extracted.pageCount == 1) "pág." else "págs."})",
+                sourceType = SourceType.RECEIPT_OCR,
+                payloadHash = extracted.fileSha256Hex,
+                confidenceMilli = parsed.confidenceMilli,
+                initialStatus = parsed.status,
+            ),
+            nowEpochMs = now,
+        )
+
+        _statusMessage.value = when (result) {
+            is IngestResult.DiscardedExactDuplicate ->
+                "Este comprovante já foi importado anteriormente."
+            is IngestResult.Inserted -> when {
+                result.duplicateCandidatesCreated > 0 ->
+                    "Comprovante salvo com ${result.duplicateCandidatesCreated} possível(is) duplicata(s) para revisar."
+                parsed.status == TransactionStatus.PENDING_REVIEW ->
+                    "Comprovante salvo para revisão (confiança baixa)."
+                else ->
+                    "Comprovante importado com sucesso."
+            }
+        }
+        true
     }
 
     suspend fun saveNotificationPackage(packageName: String, appLabel: String, enabled: Boolean = true) =

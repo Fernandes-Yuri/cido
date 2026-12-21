@@ -66,6 +66,7 @@ object Deduplicator {
     const val MIN_SIMILARITY_MILLI: Int = 700
 
     private val BANKING_SOURCES = setOf(SourceType.NOTIFICATION, SourceType.OFX, SourceType.CSV)
+    private val OCR_SOURCES = setOf(SourceType.OCR_SESSION, SourceType.RECEIPT_OCR)
 
     fun evaluate(
         incoming: IncomingTransactionRecord,
@@ -161,9 +162,9 @@ object Deduplicator {
         incomingSource: SourceType,
         existingSources: List<ExistingSourceRef>,
     ): Boolean {
-        val incomingIsOcr = incomingSource == SourceType.OCR_SESSION
+        val incomingIsOcr = incomingSource in OCR_SOURCES
         val incomingIsBank = incomingSource in BANKING_SOURCES
-        val existingHasOcr = existingSources.any { it.sourceType == SourceType.OCR_SESSION }
+        val existingHasOcr = existingSources.any { it.sourceType in OCR_SOURCES }
         val existingHasBank = existingSources.any { it.sourceType in BANKING_SOURCES }
         return (incomingIsOcr && existingHasBank) || (incomingIsBank && existingHasOcr)
     }

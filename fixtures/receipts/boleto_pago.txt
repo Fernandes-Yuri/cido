@@ -1,0 +1,5 @@
+Comprovante de pagamento de boleto
+Data do pagamento: 20/12/2026
+Valor do documento: R$ 325,50
+Beneficiario: Energia Solar Sintetica
+Codigo de barras: 00190.00009 01234.567890 12345.678901 1 99990000032550
