@@ -26,7 +26,7 @@ object PtBrNormalizer {
     )
     private val CNPJ_REGEX = Regex("\\b\\d{2}\\.?\\d{3}\\.?\\d{3}/?\\d{4}-?\\d{2}\\b")
     private val CPF_REGEX = Regex("\\b\\d{3}\\.?\\d{3}\\.?\\d{3}-?\\d{2}\\b")
-    private val LEGAL_SUFFIX_REGEX = Regex("\\b(?:ltda|s/a|s\\.a\\.|sa|eireli|mei|epp)\\b")
+    private val LEGAL_SUFFIX_REGEX = Regex("\\b(?:ltda|s/a|s\\.a\\.|sa|eireli|mei|me|epp)\\b")
     private val POS_SUFFIX_REGEX = Regex("(?:\\s+(?:pos|term|terminal|loj|loja|fil|filial)\\s*#?\\d+|\\s+#?\\d{4,})$")
     private val NON_ALNUM_REGEX = Regex("[^a-z0-9\\s]")
     private val MULTI_SPACE_REGEX = Regex("\\s+")

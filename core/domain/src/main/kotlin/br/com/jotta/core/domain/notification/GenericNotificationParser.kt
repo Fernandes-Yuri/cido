@@ -27,7 +27,7 @@ object GenericNotificationParser {
     private val COUNTERPARTY_PATTERNS = listOf(
         Regex("(?:compra\\s+(?:aprovada|realizada)?\\s*(?:no\\s+debito|no\\s+credito)?\\s*(?:em|no|na)|pago\\s+para|pix\\s+enviado\\s+para|enviado\\s+para|recebido\\s+de|transferencia\\s+recebida\\s+de|reembolso\\s+de|estorno\\s+de)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
         Regex("(?:voce\\s+recebeu|voce\\s+pagou|transferencia\\s+de|pix\\s+de)\\s+r\\$\\s*[\\d.,]+\\s+(?:de|para)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
-        Regex("\\bem\\s+([^.,;\\n\\r]+?)(?:\\s+(?:no\\s+dia|as|em|\\d{2}/\\d{2})|$)", RegexOption.IGNORE_CASE),
+        Regex("\\bem\\s+([^.,;\\n\\r]+?)(?:\\s+(?:no\\s+dia|as|em|\\d{2}/\\d{2})|$)", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)),
     )
     private val TRAILING_NOISE_REGEX = Regex("\\s+(?:no\\s+cartao|final\\s+\\d+|no\\s+valor|pelo\\s+app|em\\s+\\d{2}/\\d{2}|as\\s+\\d{2}:\\d{2}).*$", RegexOption.IGNORE_CASE)
 
