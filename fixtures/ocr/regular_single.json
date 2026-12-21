@@ -1,0 +1,7 @@
+{
+  "name": "regular_single",
+  "blocks": [
+    {"text": "ARROZ TIPO 1 5KG", "left": 0.05, "top": 0.10, "right": 0.85, "bottom": 0.18},
+    {"text": "R$ 26,90", "left": 0.25, "top": 0.35, "right": 0.78, "bottom": 0.55}
+  ]
+}

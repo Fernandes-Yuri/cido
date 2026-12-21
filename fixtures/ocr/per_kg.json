@@ -1,0 +1,7 @@
+{
+  "name": "per_kg",
+  "blocks": [
+    {"text": "MUSSARELA FATIADA /kg", "left": 0.05, "top": 0.18, "right": 0.75, "bottom": 0.28},
+    {"text": "49,90", "left": 0.22, "top": 0.19, "right": 0.50, "bottom": 0.27}
+  ]
+}
