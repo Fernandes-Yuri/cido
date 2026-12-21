@@ -1,4 +1,4 @@
-# Cofre PF
+# Jota
 
 Aplicativo Android nativo de **Finanças Pessoais 100% on-device (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, login remoto ou servidores próprios.
 
