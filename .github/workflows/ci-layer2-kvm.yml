@@ -60,8 +60,4 @@ jobs:
           heap-size: 512M
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            ./gradlew \
-              :core:data:connectedDebugAndroidTest \
-              :core:vault:connectedDebugAndroidTest \
-              --no-daemon --stacktrace
+          script: ./gradlew :core:data:connectedDebugAndroidTest :core:vault:connectedDebugAndroidTest --no-daemon --stacktrace

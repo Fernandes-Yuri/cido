@@ -2,7 +2,6 @@ package br.com.jotta.core.data.local
 
 import android.content.Context
 import androidx.room.Room
-import androidx.room.migration.Migration
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
@@ -27,7 +26,6 @@ object JotaDatabaseFactory {
         context: Context,
         passphrase: ByteArray,
         databaseName: String = JotaDatabase.DATABASE_NAME,
-        migrations: Array<Migration> = emptyArray(),
     ): JotaDatabase {
         ensureSqlCipherLoaded()
         val factory = SupportOpenHelperFactory(passphrase.copyOf())
@@ -37,11 +35,6 @@ object JotaDatabaseFactory {
             databaseName,
         )
             .openHelperFactory(factory)
-            .apply {
-                if (migrations.isNotEmpty()) {
-                    addMigrations(*migrations)
-                }
-            }
             .build()
     }
 }
