@@ -7,6 +7,7 @@ adr/
 notes/
 consolidado.md
 pendente.md
+start-pause.md
 *.draft.md
 
 # Gradle / Android build artifacts
