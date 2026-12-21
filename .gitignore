@@ -1,0 +1,52 @@
+# Local agent instructions (NEVER commit)
+AGENTS.md
+
+# Internal private documentation (lives outside this public repo!)
+docs/
+adr/
+notes/
+consolidado.md
+pendente.md
+*.draft.md
+
+# Gradle / Android build artifacts
+.gradle/
+build/
+**/build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# Keystores, signing & secrets (NEVER commit)
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+*.pem
+*.p12
+.env
+.env.*
+
+# Real personal vault/financial exports (only synthetic fixtures under fixtures/ are allowed)
+*.vault
+!fixtures/vault/*.vault
+*.ofx
+!fixtures/ofx/*.ofx
+*.db
+*.db-wal
+*.db-shm
+
+# Logs, temp & OS junk
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
