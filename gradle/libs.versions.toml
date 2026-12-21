@@ -6,8 +6,8 @@ compileSdk = "36"
 minSdk = "26"
 targetSdk = "36"
 
-# App versioning (strictly incremental v1.0 -> v1.1 -> v1.2...)
-appVersionName = "1.0.0"
+# App versioning (two-segment rule: 1.0 -> ... -> 1.9 -> 2.0 -> ... -> 2.9 -> 3.0)
+appVersionName = "1.0"
 appVersionCode = "10000"
 
 # Toolchain

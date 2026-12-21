@@ -3,7 +3,7 @@ name: CI Layer 3 - Firebase Test Lab (Pre-Release / Manual)
 on:
   push:
     tags:
-      - 'v*.*.*'
+      - 'v*.*'
   workflow_dispatch:
     inputs:
       virtual_device:

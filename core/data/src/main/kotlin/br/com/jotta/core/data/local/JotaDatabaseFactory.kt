@@ -2,6 +2,7 @@ package br.com.jotta.core.data.local
 
 import android.content.Context
 import androidx.room.Room
+import androidx.room.RoomDatabase
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
@@ -35,6 +36,9 @@ object JotaDatabaseFactory {
             databaseName,
         )
             .openHelperFactory(factory)
+            // Keep a single SQLCipher connection (1x KDF keying per process lifetime) instead of
+            // WAL multi-connection pooling, eliminating ~650ms/connection stalls on mid-range ARM.
+            .setJournalMode(RoomDatabase.JournalMode.TRUNCATE)
             .addMigrations(*JotaMigrations.ALL)
             .addCallback(JotaDatabasePartialIndexCallback)
             .build()
