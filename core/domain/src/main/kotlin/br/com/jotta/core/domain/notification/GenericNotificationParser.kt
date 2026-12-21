@@ -85,12 +85,18 @@ object GenericNotificationParser {
         for (pattern in COUNTERPARTY_PATTERNS) {
             val match = pattern.find(normalized) ?: continue
             val groupRange = match.groups[1]?.range ?: continue
+            val normCandidate = match.groupValues[1].trim()
+            val noiseMatch = TRAILING_NOISE_REGEX.find(normCandidate)
             val candidate = if (normalized.length == original.length && groupRange.last < original.length) {
-                original.substring(groupRange)
+                original.substring(groupRange).trim()
             } else {
-                match.groupValues[1]
+                normCandidate
             }
-            val cleaned = TRAILING_NOISE_REGEX.replace(candidate.trim(), "").trim()
+            val cleaned = when {
+                noiseMatch == null -> candidate
+                candidate.length == normCandidate.length -> candidate.substring(0, noiseMatch.range.first).trim()
+                else -> normCandidate.substring(0, noiseMatch.range.first).trim()
+            }
             if (cleaned.length >= 2) return cleaned
         }
         return ""
