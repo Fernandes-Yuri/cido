@@ -1,0 +1,255 @@
+package br.com.jotta.core.data.local
+
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+/**
+ * Explicit Room migrations for [JotaDatabase]. Destructive fallbacks are forbidden.
+ */
+object JotaMigrations {
+    const val PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL =
+        "CREATE UNIQUE INDEX IF NOT EXISTS `idx_tx_sources_source_external_unique` " +
+            "ON `transaction_sources` (`source_type`, `external_id`) " +
+            "WHERE `external_id` IS NOT NULL"
+
+    val MIGRATION_1_2: Migration = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `accounts` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`account_type` TEXT NOT NULL, " +
+                    "`currency` TEXT NOT NULL DEFAULT 'BRL', " +
+                    "`is_archived` INTEGER NOT NULL DEFAULT 0, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`))",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_accounts_name` ON `accounts` (`name`)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `categories` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`parent_id` TEXT, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`kind` TEXT NOT NULL, " +
+                    "`icon_key` TEXT NOT NULL, " +
+                    "`sort_order` INTEGER NOT NULL, " +
+                    "`is_system` INTEGER NOT NULL DEFAULT 0, " +
+                    "`is_archived` INTEGER NOT NULL DEFAULT 0, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`parent_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_categories_parent_kind_sort` ON `categories` (`parent_id`, `kind`, `sort_order`)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `budgets` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`category_id` TEXT NOT NULL, " +
+                    "`year_month` TEXT NOT NULL, " +
+                    "`limit_cents` INTEGER NOT NULL, " +
+                    "`warn_percent` INTEGER NOT NULL DEFAULT 80, " +
+                    "`alert_percent` INTEGER NOT NULL DEFAULT 100, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `idx_budgets_category_month` ON `budgets` (`category_id`, `year_month`)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `goals` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`target_cents` INTEGER NOT NULL, " +
+                    "`current_cents` INTEGER NOT NULL DEFAULT 0, " +
+                    "`target_date_iso` TEXT, " +
+                    "`status` TEXT NOT NULL DEFAULT 'ACTIVE', " +
+                    "`notes` TEXT, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`))",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_goals_status` ON `goals` (`status`)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `transactions` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`account_id` TEXT NOT NULL, " +
+                    "`category_id` TEXT NOT NULL, " +
+                    "`subcategory_id` TEXT, " +
+                    "`amount_cents` INTEGER NOT NULL, " +
+                    "`direction` TEXT NOT NULL, " +
+                    "`status` TEXT NOT NULL DEFAULT 'CONFIRMED', " +
+                    "`occurred_at_epoch_ms` INTEGER NOT NULL, " +
+                    "`zone_offset_minutes` INTEGER NOT NULL, " +
+                    "`counterparty_raw` TEXT NOT NULL, " +
+                    "`counterparty_norm` TEXT NOT NULL, " +
+                    "`notes` TEXT, " +
+                    "`dedupe_fingerprint` TEXT NOT NULL, " +
+                    "`explanation_json` TEXT, " +
+                    "`merged_into_id` TEXT, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                    "FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                    "FOREIGN KEY(`subcategory_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL , " +
+                    "FOREIGN KEY(`merged_into_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_transactions_account` ON `transactions` (`account_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_transactions_subcategory` ON `transactions` (`subcategory_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_transactions_merged_into` ON `transactions` (`merged_into_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_transactions_occurred_desc` ON `transactions` (`occurred_at_epoch_ms` DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_transactions_status_occurred_desc` ON `transactions` (`status` ASC, `occurred_at_epoch_ms` DESC)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_transactions_category_occurred` ON `transactions` (`category_id`, `occurred_at_epoch_ms`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_transactions_amount_dir_occurred` ON `transactions` (`amount_cents`, `direction`, `occurred_at_epoch_ms`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_transactions_dedupe_fp` ON `transactions` (`dedupe_fingerprint`)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `transaction_sources` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`transaction_id` TEXT NOT NULL, " +
+                    "`source_type` TEXT NOT NULL, " +
+                    "`external_id` TEXT, " +
+                    "`payload_hash` TEXT NOT NULL, " +
+                    "`confidence_milli` INTEGER NOT NULL DEFAULT 1000, " +
+                    "`raw_metadata_json` TEXT, " +
+                    "`ingested_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_tx_sources_transaction` ON `transaction_sources` (`transaction_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_tx_sources_payload_hash` ON `transaction_sources` (`payload_hash`)")
+            db.execSQL(PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `duplicate_candidates` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`primary_tx_id` TEXT NOT NULL, " +
+                    "`candidate_tx_id` TEXT NOT NULL, " +
+                    "`score_milli` INTEGER NOT NULL, " +
+                    "`reason_code` TEXT NOT NULL, " +
+                    "`status` TEXT NOT NULL DEFAULT 'OPEN', " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`resolved_at` INTEGER, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`primary_tx_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                    "FOREIGN KEY(`candidate_tx_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `idx_dup_pair_unique` ON `duplicate_candidates` (`primary_tx_id`, `candidate_tx_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_dup_candidate_tx` ON `duplicate_candidates` (`candidate_tx_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_dup_status` ON `duplicate_candidates` (`status`)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `shopping_sessions` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`transaction_id` TEXT, " +
+                    "`store_name` TEXT, " +
+                    "`status` TEXT NOT NULL DEFAULT 'OPEN', " +
+                    "`total_cents` INTEGER NOT NULL DEFAULT 0, " +
+                    "`started_at` INTEGER NOT NULL, " +
+                    "`finished_at` INTEGER, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_shopping_sessions_tx` ON `shopping_sessions` (`transaction_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_shopping_sessions_status_started` ON `shopping_sessions` (`status` ASC, `started_at` DESC)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `shopping_session_items` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`session_id` TEXT NOT NULL, " +
+                    "`label` TEXT NOT NULL, " +
+                    "`unit_price_cents` INTEGER NOT NULL, " +
+                    "`quantity_milli` INTEGER NOT NULL, " +
+                    "`line_total_cents` INTEGER NOT NULL, " +
+                    "`price_kind` TEXT NOT NULL, " +
+                    "`min_qty_milli` INTEGER NOT NULL DEFAULT 1000, " +
+                    "`ocr_candidates_json` TEXT, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`session_id`) REFERENCES `shopping_sessions`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_shopping_items_session` ON `shopping_session_items` (`session_id`)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `merchant_rules` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`pattern` TEXT NOT NULL, " +
+                    "`match_type` TEXT NOT NULL, " +
+                    "`category_id` TEXT NOT NULL, " +
+                    "`subcategory_id` TEXT, " +
+                    "`source` TEXT NOT NULL, " +
+                    "`priority` INTEGER NOT NULL DEFAULT 0, " +
+                    "`hit_count` INTEGER NOT NULL DEFAULT 0, " +
+                    "`is_enabled` INTEGER NOT NULL DEFAULT 1, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                    "FOREIGN KEY(`subcategory_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_merchant_rules_category` ON `merchant_rules` (`category_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_merchant_rules_subcategory` ON `merchant_rules` (`subcategory_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_merchant_rules_lookup` ON `merchant_rules` (`is_enabled` ASC, `source` ASC, `priority` DESC)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `import_profiles` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`file_type` TEXT NOT NULL, " +
+                    "`column_mapping_json` TEXT NOT NULL, " +
+                    "`date_format` TEXT NOT NULL, " +
+                    "`decimal_separator` TEXT NOT NULL, " +
+                    "`delimiter` TEXT NOT NULL, " +
+                    "`last_used_at` INTEGER, " +
+                    "PRIMARY KEY(`id`))",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_import_profiles_file_type` ON `import_profiles` (`file_type`)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `notification_allowlist` (" +
+                    "`package_name` TEXT NOT NULL, " +
+                    "`app_label` TEXT NOT NULL, " +
+                    "`is_enabled` INTEGER NOT NULL DEFAULT 1, " +
+                    "`accepted_count` INTEGER NOT NULL DEFAULT 0, " +
+                    "`review_count` INTEGER NOT NULL DEFAULT 0, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`package_name`))",
+            )
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `backup_history` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`operation` TEXT NOT NULL, " +
+                    "`destination` TEXT NOT NULL, " +
+                    "`file_name` TEXT NOT NULL, " +
+                    "`sha256_hex` TEXT NOT NULL, " +
+                    "`schema_version` INTEGER NOT NULL, " +
+                    "`app_version` TEXT NOT NULL, " +
+                    "`byte_size` INTEGER NOT NULL, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`))",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_backup_history_created_desc` ON `backup_history` (`created_at` DESC)")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+}
+
+/**
+ * Ensures SQLite partial unique indices not representable directly via Room `@Index` exist on
+ * both fresh creates and subsequent opens.
+ */
+object JotaDatabasePartialIndexCallback : RoomDatabase.Callback() {
+    override fun onCreate(db: SupportSQLiteDatabase) {
+        super.onCreate(db)
+        db.execSQL(JotaMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+    }
+
+    override fun onOpen(db: SupportSQLiteDatabase) {
+        super.onOpen(db)
+        db.execSQL(JotaMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+    }
+}

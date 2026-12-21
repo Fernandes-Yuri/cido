@@ -35,6 +35,8 @@ object JotaDatabaseFactory {
             databaseName,
         )
             .openHelperFactory(factory)
+            .addMigrations(*JotaMigrations.ALL)
+            .addCallback(JotaDatabasePartialIndexCallback)
             .build()
     }
 }
