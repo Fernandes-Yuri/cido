@@ -409,7 +409,8 @@ class JotaAppState(
 
     suspend fun commitVaultRestore(prepared: PreparedVaultRestore, fileName: String): VaultRestoreResult =
         withContext(Dispatchers.IO) {
-            val result = container.keyManager.useDek { dek ->
+            val dek = container.keyManager.useDek { it.copyOf() }
+            val result = try {
                 container.vaultBackupManager.commitRestore(
                     prepared = prepared,
                     localDek = dek,
@@ -419,6 +420,8 @@ class JotaAppState(
                     destination = BackupDestination.LOCAL_SAF,
                     fileName = fileName,
                 )
+            } finally {
+                dek.fill(0)
             }
             container.reopenDatabase()
             _statusMessage.value = "Cofre restaurado com sucesso."
