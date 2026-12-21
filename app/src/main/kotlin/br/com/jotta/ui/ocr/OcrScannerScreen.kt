@@ -1,0 +1,919 @@
+package br.com.jotta.ui.ocr
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.ShoppingCart
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import br.com.jotta.core.data.local.entity.CategoryEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.jotta.core.designsystem.components.MoneyText
+import br.com.jotta.core.designsystem.components.PriceCandidateChip
+import br.com.jotta.core.designsystem.components.QuantityStepper
+import br.com.jotta.core.designsystem.theme.JotaShapes
+import br.com.jotta.core.designsystem.theme.JotaSpacing
+import br.com.jotta.core.designsystem.theme.JotaTextStyles
+import br.com.jotta.core.designsystem.theme.JotaTheme
+import br.com.jotta.core.domain.catalog.DefaultPfCategories
+import br.com.jotta.core.domain.model.CategoryKind
+import br.com.jotta.core.domain.model.ExactMoneyMath
+import br.com.jotta.core.domain.model.NormalizedBounds
+import br.com.jotta.core.domain.model.OcrPriceCandidate
+import br.com.jotta.core.domain.model.OcrPriceParseResult
+import br.com.jotta.core.domain.model.OcrPricePreference
+import br.com.jotta.core.domain.model.OcrTextBlock
+import br.com.jotta.core.domain.model.PriceKind
+import br.com.jotta.core.domain.normalize.PtBrNormalizer
+import br.com.jotta.core.domain.ocr.OcrPriceCandidateParser
+import br.com.jotta.ui.state.JotaAppState
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+private const val GRAM_STEP_MILLI = 100L
+
+/**
+ * Fullscreen on-device CameraX + ML Kit shelf-label OCR scanner integrated with a real Room
+ * [br.com.jotta.core.data.local.entity.ShoppingSessionEntity].
+ */
+@Composable
+fun OcrScannerScreen(
+    appState: JotaAppState,
+    categories: List<CategoryEntity>,
+    ocrPreference: OcrPricePreference,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+
+    var hasCameraPermission by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    var permissionRequestedOnce by remember { mutableStateOf(false) }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        hasCameraPermission = granted
+        permissionRequestedOnce = true
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasCameraPermission && !permissionRequestedOnce) {
+            permissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    val openSession by appState.openShoppingSession.collectAsState(initial = null)
+    val sessionItemsFlow = remember(openSession?.id) {
+        openSession?.id?.let { appState.observeShoppingItems(it) } ?: flowOf(emptyList())
+    }
+    val sessionItems by sessionItemsFlow.collectAsState(initial = emptyList())
+
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    val textRecognizer = remember {
+        TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    }
+    var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    var isProcessing by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var parseResult by remember { mutableStateOf<OcrPriceParseResult?>(null) }
+    var showConfirmationSheet by remember { mutableStateOf(false) }
+    var showCartDialog by remember { mutableStateOf(false) }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { cameraProviderRef?.unbindAll() }
+            textRecognizer.close()
+            cameraExecutor.shutdown()
+        }
+    }
+
+    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
+
+    fun captureAndAnalyze() {
+        val capture = imageCapture ?: run {
+            errorMessage = "Câmera ainda inicializando. Tente novamente."
+            return
+        }
+        if (isProcessing) return
+        isProcessing = true
+        errorMessage = null
+
+        capture.takePicture(
+            cameraExecutor,
+            object : ImageCapture.OnImageCapturedCallback() {
+                override fun onCaptureSuccess(imageProxy: ImageProxy) {
+                    val rotation = imageProxy.imageInfo.rotationDegrees
+                    val bitmap = try {
+                        imageProxy.toBitmap()
+                    } catch (e: Exception) {
+                        null
+                    } finally {
+                        imageProxy.close()
+                    }
+
+                    if (bitmap == null) {
+                        mainExecutor.execute {
+                            isProcessing = false
+                            errorMessage = "Não foi possível ler o quadro da câmera."
+                        }
+                        return
+                    }
+
+                    val uprightWidth = if (rotation == 90 || rotation == 270) {
+                        bitmap.height.toDouble()
+                    } else {
+                        bitmap.width.toDouble()
+                    }
+                    val uprightHeight = if (rotation == 90 || rotation == 270) {
+                        bitmap.width.toDouble()
+                    } else {
+                        bitmap.height.toDouble()
+                    }
+                    val inputImage = InputImage.fromBitmap(bitmap, rotation)
+
+                    textRecognizer.process(inputImage)
+                        .addOnSuccessListener(mainExecutor) { visionText ->
+                            val blocks = visionText.toOcrTextBlocks(uprightWidth, uprightHeight)
+                            val parsed = OcrPriceCandidateParser.parse(blocks, ocrPreference)
+                            parseResult = parsed
+                            showConfirmationSheet = true
+                            if (parsed.candidates.isEmpty()) {
+                                errorMessage = "Nenhum preço detectado. Digite o valor ou refaça a foto."
+                            }
+                        }
+                        .addOnFailureListener(mainExecutor) {
+                            errorMessage = "Falha no OCR local. Tente aproximar a etiqueta."
+                        }
+                        .addOnCompleteListener(mainExecutor) {
+                            isProcessing = false
+                        }
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    mainExecutor.execute {
+                        isProcessing = false
+                        errorMessage = "Falha ao capturar foto. Tente novamente."
+                    }
+                }
+            },
+        )
+    }
+
+    val totalCents = remember(sessionItems) { sessionItems.sumOf { it.lineTotalCents } }
+
+    Surface(
+        color = JotaTheme.neutrals.bgCanvas,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .systemBarsPadding(),
+        ) {
+            // Top bar
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(JotaTheme.neutrals.bgSurface)
+                    .padding(horizontal = JotaSpacing.sm, vertical = JotaSpacing.xs),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .heightIn(min = JotaSpacing.minTouchTarget)
+                        .widthIn(min = JotaSpacing.minTouchTarget),
+                ) {
+                    Icon(Icons.Filled.Close, contentDescription = "Fechar scanner")
+                }
+                Text(
+                    text = "Scanner de Etiquetas",
+                    style = JotaTextStyles.title,
+                    color = JotaTheme.neutrals.textPrimary,
+                )
+                IconButton(
+                    onClick = {
+                        parseResult = OcrPriceParseResult(
+                            candidates = emptyList(),
+                            suggestedCandidate = null,
+                            requiresUserSelection = false,
+                        )
+                        showConfirmationSheet = true
+                    },
+                    modifier = Modifier
+                        .heightIn(min = JotaSpacing.minTouchTarget)
+                        .widthIn(min = JotaSpacing.minTouchTarget),
+                ) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Digitar preço manualmente")
+                }
+            }
+
+            // Camera viewport or permission rationale
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                if (hasCameraPermission) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { ctx ->
+                            val previewView = PreviewView(ctx).apply {
+                                scaleType = PreviewView.ScaleType.FILL_CENTER
+                            }
+                            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
+                            cameraProviderFuture.addListener(
+                                {
+                                    runCatching {
+                                        val cameraProvider = cameraProviderFuture.get()
+                                        cameraProviderRef = cameraProvider
+                                        val preview = Preview.Builder().build().also {
+                                            it.surfaceProvider = previewView.surfaceProvider
+                                        }
+                                        val capture = ImageCapture.Builder()
+                                            .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                                            .build()
+                                        imageCapture = capture
+                                        cameraProvider.unbindAll()
+                                        cameraProvider.bindToLifecycle(
+                                            lifecycleOwner,
+                                            CameraSelector.DEFAULT_BACK_CAMERA,
+                                            preview,
+                                            capture,
+                                        )
+                                    }.onFailure {
+                                        errorMessage = "Não foi possível iniciar a câmera traseira."
+                                    }
+                                },
+                                mainExecutor,
+                            )
+                            previewView
+                        },
+                    )
+
+                    // Subtle alignment guide & status banner
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(JotaSpacing.md),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    ) {
+                        Surface(
+                            shape = JotaShapes.pill,
+                            color = JotaTheme.neutrals.bgSurface.copy(alpha = 0.9f),
+                        ) {
+                            Text(
+                                text = "Enquadre a etiqueta com o preço e toque em capturar",
+                                style = JotaTextStyles.label,
+                                color = JotaTheme.neutrals.textPrimary,
+                                modifier = Modifier.padding(horizontal = JotaSpacing.md, vertical = JotaSpacing.xs),
+                            )
+                        }
+                        errorMessage?.let { msg ->
+                            Surface(
+                                shape = JotaShapes.control,
+                                color = JotaTheme.semantics.warningContainer,
+                            ) {
+                                Text(
+                                    text = msg,
+                                    style = JotaTextStyles.label,
+                                    color = JotaTheme.semantics.warning,
+                                    modifier = Modifier.padding(horizontal = JotaSpacing.md, vertical = JotaSpacing.xs),
+                                )
+                            }
+                        }
+                    }
+
+                    // Capture button overlay
+                    Button(
+                        onClick = ::captureAndAnalyze,
+                        enabled = !isProcessing,
+                        shape = JotaShapes.pill,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = JotaSpacing.lg)
+                            .heightIn(min = 56.dp),
+                    ) {
+                        if (isProcessing) {
+                            CircularProgressIndicator(
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier
+                                    .padding(end = JotaSpacing.sm)
+                                    .size(18.dp),
+                            )
+                            Text("Lendo etiqueta...")
+                        } else {
+                            Text("Capturar etiqueta")
+                        }
+                    }
+                } else {
+                    CameraPermissionRationale(
+                        onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                        onManualEntry = {
+                            parseResult = OcrPriceParseResult(emptyList(), null, false)
+                            showConfirmationSheet = true
+                        },
+                    )
+                }
+            }
+
+            // Persistent bottom cart bar bound to real Room ShoppingSession
+            Surface(
+                color = JotaTheme.neutrals.bgSurface,
+                border = BorderStroke(1.dp, JotaTheme.neutrals.borderHairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = JotaSpacing.lg, vertical = JotaSpacing.md)
+                        .clickable { showCartDialog = true },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.ShoppingCart,
+                            contentDescription = "Carrinho da sessão",
+                            tint = MaterialTheme.colorScheme.primary,
+                        )
+                        Column {
+                            Text(
+                                text = "${sessionItems.size} ${if (sessionItems.size == 1) "item" else "itens"} no carrinho",
+                                style = JotaTextStyles.label,
+                                color = JotaTheme.neutrals.textSecondary,
+                            )
+                            MoneyText(
+                                amountCents = totalCents,
+                                masked = false,
+                                style = JotaTextStyles.moneyRow,
+                                color = JotaTheme.neutrals.textPrimary,
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { showCartDialog = true },
+                        enabled = sessionItems.isNotEmpty(),
+                        shape = JotaShapes.control,
+                        modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                    ) {
+                        Text("Revisar")
+                    }
+                }
+            }
+        }
+    }
+
+    if (showConfirmationSheet && parseResult != null) {
+        OcrConfirmationDialog(
+            parseResult = parseResult!!,
+            onDismiss = { showConfirmationSheet = false },
+            onRetake = {
+                showConfirmationSheet = false
+                errorMessage = null
+            },
+            onAddToCart = { label, unitPriceCents, quantityMilli, priceKind, minQtyMilli ->
+                showConfirmationSheet = false
+                scope.launch {
+                    val sessionId = appState.getOrCreateOpenShoppingSession(openSession?.storeName)
+                    appState.addShoppingSessionItem(
+                        sessionId = sessionId,
+                        label = label,
+                        unitPriceCents = unitPriceCents,
+                        quantityMilli = quantityMilli,
+                        priceKind = priceKind,
+                        minQtyMilli = minQtyMilli,
+                        candidates = parseResult?.candidates.orEmpty(),
+                    )
+                }
+            },
+        )
+    }
+
+    if (showCartDialog) {
+        ShoppingCartDialog(
+            initialStoreName = openSession?.storeName.orEmpty(),
+            items = sessionItems,
+            categories = categories,
+            onDismiss = { showCartDialog = false },
+            onRemoveItem = { itemId ->
+                val sessionId = openSession?.id ?: return@ShoppingCartDialog
+                scope.launch { appState.removeShoppingSessionItem(sessionId, itemId) }
+            },
+            onCancelSession = {
+                val sessionId = openSession?.id ?: run {
+                    showCartDialog = false
+                    return@ShoppingCartDialog
+                }
+                showCartDialog = false
+                scope.launch { appState.cancelShoppingSession(sessionId) }
+            },
+            onFinalize = { storeName, categoryId, subcategoryId ->
+                val sessionId = openSession?.id ?: return@ShoppingCartDialog
+                showCartDialog = false
+                scope.launch {
+                    if (storeName.isNotBlank()) {
+                        appState.updateShoppingSessionStoreName(sessionId, storeName)
+                    }
+                    val txId = appState.finalizeShoppingSession(sessionId, categoryId, subcategoryId)
+                    if (txId != null) {
+                        onDismiss()
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CameraPermissionRationale(
+    onRequestPermission: () -> Unit,
+    onManualEntry: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(JotaSpacing.xl),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.ShoppingCart,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = "Permissão de câmera necessária",
+            style = JotaTextStyles.headline,
+            color = JotaTheme.neutrals.textPrimary,
+            modifier = Modifier.padding(top = JotaSpacing.md),
+        )
+        Text(
+            text = "As fotos são processadas localmente no seu aparelho (ML Kit offline). Nenhuma imagem é enviada ou salva na nuvem.",
+            style = JotaTextStyles.body,
+            color = JotaTheme.neutrals.textSecondary,
+            modifier = Modifier.padding(top = JotaSpacing.sm),
+        )
+        Button(
+            onClick = onRequestPermission,
+            shape = JotaShapes.control,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = JotaSpacing.lg)
+                .heightIn(min = JotaSpacing.minTouchTarget),
+        ) {
+            Text("Permitir câmera")
+        }
+        OutlinedButton(
+            onClick = onManualEntry,
+            shape = JotaShapes.control,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = JotaSpacing.sm)
+                .heightIn(min = JotaSpacing.minTouchTarget),
+        ) {
+            Text("Adicionar item manualmente")
+        }
+    }
+}
+
+@Composable
+private fun OcrConfirmationDialog(
+    parseResult: OcrPriceParseResult,
+    onDismiss: () -> Unit,
+    onRetake: () -> Unit,
+    onAddToCart: (String, Long, Long, PriceKind, Long) -> Unit,
+) {
+    val initialCandidate = parseResult.suggestedCandidate
+        ?: parseResult.candidates.firstOrNull { it.priceKind != PriceKind.STRIKETHROUGH_OLD }
+        ?: parseResult.candidates.firstOrNull()
+
+    var selectedCandidate by remember(parseResult) { mutableStateOf(initialCandidate) }
+    var priceText by remember(parseResult) {
+        mutableStateOf(
+            initialCandidate?.let { PtBrNormalizer.formatMoneyCents(it.priceCents, includeSymbol = false) }.orEmpty(),
+        )
+    }
+    var labelText by remember(parseResult) { mutableStateOf("") }
+    var isWeightMode by remember(parseResult) {
+        mutableStateOf(initialCandidate?.priceKind == PriceKind.PER_KG)
+    }
+    var quantityMilli by remember(parseResult) {
+        mutableLongStateOf(
+            initialCandidate?.takeIf { it.priceKind == PriceKind.WHOLESALE }?.minQuantityMilli
+                ?: ExactMoneyMath.MILLI_SCALE,
+        )
+    }
+
+    val parsedPriceCents = PtBrNormalizer.parsePositiveMoneyCents(priceText)
+    val effectiveKind = selectedCandidate?.priceKind
+        ?: if (isWeightMode) PriceKind.PER_KG else PriceKind.REGULAR
+    val effectiveMinQty = selectedCandidate?.minQuantityMilli ?: ExactMoneyMath.MILLI_SCALE
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = if (parseResult.requiresUserSelection) {
+                    "Escolha o preço correto"
+                } else {
+                    "Confirmar item"
+                },
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.md),
+            ) {
+                if (parseResult.candidates.isNotEmpty()) {
+                    Text(
+                        text = if (parseResult.requiresUserSelection) {
+                            "Detectamos mais de um preço na etiqueta. Toque no correto:"
+                        } else {
+                            "Preços detectados:"
+                        },
+                        style = JotaTextStyles.label,
+                        color = JotaTheme.neutrals.textSecondary,
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                    ) {
+                        parseResult.candidates.forEach { candidate ->
+                            PriceCandidateChip(
+                                candidate = candidate,
+                                selected = selectedCandidate == candidate,
+                                onClick = {
+                                    selectedCandidate = candidate
+                                    priceText = PtBrNormalizer.formatMoneyCents(
+                                        candidate.priceCents,
+                                        includeSymbol = false,
+                                    )
+                                    isWeightMode = candidate.priceKind == PriceKind.PER_KG
+                                    quantityMilli = if (candidate.priceKind == PriceKind.WHOLESALE) {
+                                        candidate.minQuantityMilli
+                                    } else {
+                                        ExactMoneyMath.MILLI_SCALE
+                                    }
+                                },
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "Nenhum preço identificado automaticamente. Digite o valor abaixo.",
+                        style = JotaTextStyles.label,
+                        color = JotaTheme.semantics.warning,
+                    )
+                }
+
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = {
+                        priceText = it
+                        selectedCandidate = null
+                    },
+                    label = { Text("Preço unitário (R$)") },
+                    placeholder = { Text("Ex.: 12,99") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                OutlinedTextField(
+                    value = labelText,
+                    onValueChange = { labelText = it },
+                    label = { Text("Descrição (opcional)") },
+                    placeholder = { Text("Ex.: Arroz 5kg") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                    FilterChip(
+                        selected = !isWeightMode,
+                        onClick = {
+                            isWeightMode = false
+                            quantityMilli = ExactMoneyMath.MILLI_SCALE
+                        },
+                        label = { Text("Unidade (un)") },
+                    )
+                    FilterChip(
+                        selected = isWeightMode,
+                        onClick = {
+                            isWeightMode = true
+                            if (quantityMilli < GRAM_STEP_MILLI) quantityMilli = GRAM_STEP_MILLI
+                        },
+                        label = { Text("Peso (kg)") },
+                    )
+                }
+
+                QuantityStepper(
+                    quantityMilli = quantityMilli,
+                    unitPriceCents = parsedPriceCents ?: 0L,
+                    stepMilli = if (isWeightMode) GRAM_STEP_MILLI else ExactMoneyMath.MILLI_SCALE,
+                    unitLabel = if (isWeightMode) "kg" else "un",
+                    onQuantityChange = { quantityMilli = it },
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onRetake) {
+                Icon(
+                    imageVector = Icons.Filled.Refresh,
+                    contentDescription = null,
+                    modifier = Modifier.padding(end = JotaSpacing.xs),
+                )
+                Text("Refazer foto")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val cents = parsedPriceCents ?: return@Button
+                    onAddToCart(
+                        labelText.trim().ifEmpty { "Item" },
+                        cents,
+                        quantityMilli,
+                        effectiveKind,
+                        effectiveMinQty,
+                    )
+                },
+                enabled = parsedPriceCents != null && quantityMilli > 0L,
+                shape = JotaShapes.control,
+                modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+            ) {
+                Text("Adicionar ao carrinho")
+            }
+        },
+    )
+}
+
+@Composable
+private fun ShoppingCartDialog(
+    initialStoreName: String,
+    items: List<ShoppingSessionItemEntity>,
+    categories: List<CategoryEntity>,
+    onDismiss: () -> Unit,
+    onRemoveItem: (String) -> Unit,
+    onCancelSession: () -> Unit,
+    onFinalize: (String, String, String?) -> Unit,
+) {
+    var storeName by remember(initialStoreName) { mutableStateOf(initialStoreName) }
+    val expenseCategories = remember(categories) {
+        categories.filter { it.parentId == null && it.kind == CategoryKind.EXPENSE.name }
+    }
+    val defaultCatId = remember(expenseCategories) {
+        expenseCategories.firstOrNull { it.id == DefaultPfCategories.ALIMENTACAO.id }?.id
+            ?: expenseCategories.firstOrNull()?.id
+            ?: DefaultPfCategories.ALIMENTACAO.id
+    }
+    var selectedCategoryId by remember(defaultCatId) { mutableStateOf(defaultCatId) }
+    val totalCents = remember(items) { items.sumOf { it.lineTotalCents } }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Carrinho da compra") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.md),
+            ) {
+                OutlinedTextField(
+                    value = storeName,
+                    onValueChange = { storeName = it },
+                    label = { Text("Estabelecimento (opcional)") },
+                    placeholder = { Text("Ex.: Mercado Bairro") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                if (expenseCategories.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    ) {
+                        expenseCategories.forEach { cat ->
+                            FilterChip(
+                                selected = selectedCategoryId == cat.id,
+                                onClick = { selectedCategoryId = cat.id },
+                                label = { Text(cat.name) },
+                            )
+                        }
+                    }
+                }
+
+                if (items.isEmpty()) {
+                    Text(
+                        text = "Nenhum item adicionado ainda.",
+                        style = JotaTextStyles.body,
+                        color = JotaTheme.neutrals.textSecondary,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 220.dp),
+                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    ) {
+                        items(items, key = { it.id }) { item ->
+                            val qtyLabel = formatQuantityMilli(item.quantityMilli, item.priceKind == PriceKind.PER_KG.name)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.label,
+                                        style = JotaTextStyles.body,
+                                        color = JotaTheme.neutrals.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "$qtyLabel × ${PtBrNormalizer.formatMoneyCents(item.unitPriceCents)}",
+                                        style = JotaTextStyles.label.copy(fontFeatureSettings = "tnum"),
+                                        color = JotaTheme.neutrals.textSecondary,
+                                    )
+                                }
+                                MoneyText(
+                                    amountCents = item.lineTotalCents,
+                                    masked = false,
+                                    style = JotaTextStyles.moneyRow,
+                                    color = JotaTheme.neutrals.textPrimary,
+                                )
+                                IconButton(
+                                    onClick = { onRemoveItem(item.id) },
+                                    modifier = Modifier
+                                        .heightIn(min = JotaSpacing.minTouchTarget)
+                                        .widthIn(min = JotaSpacing.minTouchTarget),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Delete,
+                                        contentDescription = "Remover ${item.label}",
+                                        tint = JotaTheme.semantics.expense,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Total da sessão", style = JotaTextStyles.title, color = JotaTheme.neutrals.textPrimary)
+                    MoneyText(
+                        amountCents = totalCents,
+                        masked = false,
+                        style = JotaTextStyles.title,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            Row {
+                if (items.isNotEmpty()) {
+                    TextButton(onClick = onCancelSession) {
+                        Text("Cancelar", color = JotaTheme.semantics.expense)
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Voltar") }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val subId = if (selectedCategoryId == DefaultPfCategories.ALIMENTACAO.id) {
+                        DefaultPfCategories.ALIMENTACAO_MERCADO.id
+                    } else {
+                        null
+                    }
+                    onFinalize(storeName, selectedCategoryId, subId)
+                },
+                enabled = items.isNotEmpty() && totalCents > 0L,
+                shape = JotaShapes.control,
+                modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+            ) {
+                Text("Finalizar compra")
+            }
+        },
+    )
+}
+
+private fun formatQuantityMilli(quantityMilli: Long, isWeight: Boolean): String {
+    return if (!isWeight && quantityMilli % ExactMoneyMath.MILLI_SCALE == 0L) {
+        "${quantityMilli / ExactMoneyMath.MILLI_SCALE} un"
+    } else {
+        val whole = quantityMilli / ExactMoneyMath.MILLI_SCALE
+        val frac = (quantityMilli % ExactMoneyMath.MILLI_SCALE).toString().padStart(3, '0')
+        "$whole,$frac ${if (isWeight) "kg" else "un"}"
+    }
+}
+
+private fun Text.toOcrTextBlocks(imageWidth: Double, imageHeight: Double): List<OcrTextBlock> {
+    if (imageWidth <= 0.0 || imageHeight <= 0.0) return emptyList()
+    return textBlocks.mapNotNull { block ->
+        val box = block.boundingBox ?: return@mapNotNull null
+        val left = (box.left.toDouble() / imageWidth).coerceIn(0.0, 1.0)
+        val top = (box.top.toDouble() / imageHeight).coerceIn(0.0, 1.0)
+        val right = (box.right.toDouble() / imageWidth).coerceIn(left, 1.0)
+        val bottom = (box.bottom.toDouble() / imageHeight).coerceIn(top, 1.0)
+        OcrTextBlock(
+            text = block.text,
+            bounds = NormalizedBounds(left = left, top = top, right = right, bottom = bottom),
+        )
+    }
+}

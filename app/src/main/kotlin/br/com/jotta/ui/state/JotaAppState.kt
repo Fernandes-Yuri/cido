@@ -14,6 +14,8 @@ import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
 import br.com.jotta.core.data.local.entity.TransactionSourceEntity
 import br.com.jotta.core.data.repository.IngestResult
@@ -23,11 +25,15 @@ import br.com.jotta.core.domain.model.BackupDestination
 import br.com.jotta.core.domain.model.CategoryBudgetSnapshot
 import br.com.jotta.core.domain.model.DuplicateStatus
 import br.com.jotta.core.domain.model.EntityId
+import br.com.jotta.core.domain.model.ExactMoneyMath
 import br.com.jotta.core.domain.model.FinancialSnapshot
 import br.com.jotta.core.domain.model.GoalStatus
+import br.com.jotta.core.domain.model.OcrPriceCandidate
 import br.com.jotta.core.domain.model.OcrPricePreference
+import br.com.jotta.core.domain.model.PriceKind
 import br.com.jotta.core.domain.model.RuleExplanation
 import br.com.jotta.core.domain.model.RuleSource
+import br.com.jotta.core.domain.model.ShoppingSessionStatus
 import br.com.jotta.core.domain.model.SourceType
 import br.com.jotta.core.domain.model.ThemeMode
 import br.com.jotta.core.domain.model.ThemePreset
@@ -49,6 +55,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withContext
 
@@ -103,6 +110,14 @@ class JotaAppState(
     val notificationAllowlist: Flow<List<NotificationAllowlistEntity>> = container.databaseGeneration.flatMapLatest {
         container.database.notificationAllowlistDao().observeAll()
     }
+    val openShoppingSession: Flow<ShoppingSessionEntity?> = container.databaseGeneration.flatMapLatest {
+        container.database.shoppingSessionDao().observeCurrentOpen()
+    }
+
+    fun observeShoppingItems(sessionId: String): Flow<List<ShoppingSessionItemEntity>> =
+        container.databaseGeneration.flatMapLatest {
+            container.database.shoppingSessionDao().observeItems(sessionId)
+        }
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         JotaInitialSeeder.seedIfNeeded(container.database)
@@ -280,6 +295,107 @@ class JotaAppState(
             updatedAt = System.currentTimeMillis(),
         )
         _statusMessage.value = "Aporte registrado na meta."
+    }
+
+    suspend fun getOrCreateOpenShoppingSession(storeName: String? = null): String = withContext(Dispatchers.IO) {
+        val dao = container.database.shoppingSessionDao()
+        val now = System.currentTimeMillis()
+        val existing = dao.observeCurrentOpen().firstOrNull()
+        if (existing != null) {
+            if (!storeName.isNullOrBlank() && existing.storeName != storeName.trim()) {
+                dao.upsertSession(existing.copy(storeName = storeName.trim()))
+            }
+            return@withContext existing.id
+        }
+        val id = EntityId.newUuidV4()
+        dao.upsertSession(
+            ShoppingSessionEntity(
+                id = id,
+                storeName = storeName?.trim()?.takeIf { it.isNotEmpty() },
+                status = ShoppingSessionStatus.OPEN.name,
+                totalCents = 0L,
+                startedAt = now,
+            ),
+        )
+        id
+    }
+
+    suspend fun updateShoppingSessionStoreName(sessionId: String, storeName: String) = withContext(Dispatchers.IO) {
+        val dao = container.database.shoppingSessionDao()
+        val session = dao.getById(sessionId) ?: return@withContext
+        dao.upsertSession(session.copy(storeName = storeName.trim().takeIf { it.isNotEmpty() }))
+    }
+
+    suspend fun addShoppingSessionItem(
+        sessionId: String,
+        label: String,
+        unitPriceCents: Long,
+        quantityMilli: Long,
+        priceKind: PriceKind,
+        minQtyMilli: Long = ExactMoneyMath.MILLI_SCALE,
+        candidates: List<OcrPriceCandidate> = emptyList(),
+    ) = withContext(Dispatchers.IO) {
+        require(unitPriceCents > 0L) { "unitPriceCents must be positive" }
+        require(quantityMilli > 0L) { "quantityMilli must be positive" }
+        val dao = container.database.shoppingSessionDao()
+        val session = dao.getById(sessionId) ?: return@withContext
+        val lineTotalCents = ExactMoneyMath.lineTotalCents(unitPriceCents, quantityMilli)
+        val item = ShoppingSessionItemEntity(
+            id = EntityId.newUuidV4(),
+            sessionId = sessionId,
+            label = label.trim().ifEmpty { "Item" },
+            unitPriceCents = unitPriceCents,
+            quantityMilli = quantityMilli,
+            lineTotalCents = lineTotalCents,
+            priceKind = priceKind.name,
+            minQtyMilli = minQtyMilli,
+            ocrCandidatesJson = encodeOcrCandidatesJson(candidates),
+            createdAt = System.currentTimeMillis(),
+        )
+        dao.upsertItem(item)
+        val total = dao.listItems(sessionId).sumOf { it.lineTotalCents }
+        dao.upsertSession(session.copy(totalCents = total))
+        _statusMessage.value = "Item adicionado ao carrinho."
+    }
+
+    suspend fun removeShoppingSessionItem(sessionId: String, itemId: String) = withContext(Dispatchers.IO) {
+        val dao = container.database.shoppingSessionDao()
+        dao.deleteItem(itemId)
+        val session = dao.getById(sessionId) ?: return@withContext
+        val total = dao.listItems(sessionId).sumOf { it.lineTotalCents }
+        dao.upsertSession(session.copy(totalCents = total))
+    }
+
+    suspend fun cancelShoppingSession(sessionId: String) = withContext(Dispatchers.IO) {
+        val dao = container.database.shoppingSessionDao()
+        val session = dao.getById(sessionId) ?: return@withContext
+        dao.finalizeSession(
+            id = session.id,
+            totalCents = 0L,
+            status = ShoppingSessionStatus.CANCELLED.name,
+            transactionId = null,
+            finishedAt = System.currentTimeMillis(),
+        )
+        _statusMessage.value = "Sessão de compras cancelada."
+    }
+
+    suspend fun finalizeShoppingSession(
+        sessionId: String,
+        categoryId: String,
+        subcategoryId: String?,
+    ): String? = withContext(Dispatchers.IO) {
+        val txId = container.repository.finalizeShoppingSession(
+            sessionId = sessionId,
+            accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+            categoryId = categoryId,
+            subcategoryId = subcategoryId,
+        )
+        if (txId != null) {
+            _statusMessage.value = "Compra registrada no extrato."
+        } else {
+            _statusMessage.value = "Adicione ao menos um item antes de finalizar."
+        }
+        txId
     }
 
     suspend fun importOfxFromUri(uri: Uri): ImportSummary = withContext(Dispatchers.IO) {
@@ -530,6 +646,15 @@ class JotaAppState(
             val source = sourceStr?.let { runCatching { RuleSource.valueOf(it) }.getOrNull() }
                 ?: RuleSource.FALLBACK
             return RuleExplanation(ruleId = null, source = source, matchedToken = null, reasonText = reason)
+        }
+
+        private fun encodeOcrCandidatesJson(candidates: List<OcrPriceCandidate>): String? {
+            if (candidates.isEmpty()) return null
+            return candidates.joinToString(prefix = "[", postfix = "]") { c ->
+                val rawEscaped = c.rawText.replace("\\", "\\\\").replace("\"", "\\\"")
+                "{\"priceCents\":${c.priceCents},\"priceKind\":\"${c.priceKind.name}\"," +
+                    "\"minQtyMilli\":${c.minQuantityMilli},\"rawText\":\"$rawEscaped\"}"
+            }
         }
     }
 }
