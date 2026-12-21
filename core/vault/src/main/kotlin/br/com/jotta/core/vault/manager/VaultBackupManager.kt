@@ -405,41 +405,47 @@ class VaultBackupManager(
         if (encryptedTargetFile.exists()) {
             encryptedTargetFile.delete()
         }
+        val userVersion = PlatformSQLiteDatabase.openDatabase(
+            plainFile.absolutePath,
+            null,
+            PlatformSQLiteDatabase.OPEN_READONLY,
+        ).use { plainDb ->
+            plainDb.rawQuery("PRAGMA user_version", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+        }.takeIf { it > 0 } ?: fallbackVersion
+
         val dekCopy = localDek.copyOf()
-        val emptyKey = ByteArray(0)
         return try {
-            val plainDb = CipherSQLiteDatabase.openDatabase(
-                plainFile.absolutePath,
-                emptyKey,
+            // Open the new target DB directly with the binary ByteArray DEK so key derivation
+            // matches SupportOpenHelperFactory(localDek) byte-for-byte (including null bytes).
+            val encryptedDb = CipherSQLiteDatabase.openOrCreateDatabase(
+                encryptedTargetFile,
+                dekCopy,
                 null,
-                CipherSQLiteDatabase.OPEN_READWRITE,
                 null,
             )
             try {
-                val userVersion = plainDb.rawQuery("PRAGMA user_version", null).use { cursor ->
-                    if (cursor.moveToFirst()) cursor.getInt(0) else 0
-                }.takeIf { it > 0 } ?: fallbackVersion
-
+                encryptedDb.disableWriteAheadLogging()
                 var attached = false
                 try {
-                    plainDb.rawExecSQL(
-                        "ATTACH DATABASE ? AS encrypted KEY ?",
-                        arrayOf<Any>(encryptedTargetFile.absolutePath, dekCopy),
+                    encryptedDb.rawExecSQL(
+                        "ATTACH DATABASE '${escapeSqlLiteral(plainFile.absolutePath)}' AS plaintext KEY ''",
                     )
                     attached = true
-                    plainDb.rawQuery("SELECT sqlcipher_export('encrypted')", null).use { cursor ->
+                    encryptedDb.rawQuery("SELECT sqlcipher_export('main', 'plaintext')", null).use { cursor ->
                         while (cursor.moveToNext()) { /* drain */ }
                     }
-                    // sqlcipher_export does not copy PRAGMA user_version.
-                    plainDb.rawExecSQL("PRAGMA encrypted.user_version = $userVersion")
                 } finally {
                     if (attached) {
-                        runCatching { plainDb.rawExecSQL("DETACH DATABASE encrypted") }
+                        runCatching { encryptedDb.rawExecSQL("DETACH DATABASE plaintext") }
                     }
                 }
+                // sqlcipher_export does not copy PRAGMA user_version.
+                encryptedDb.version = userVersion
                 userVersion
             } finally {
-                plainDb.close()
+                encryptedDb.close()
             }
         } finally {
             dekCopy.fill(0)
