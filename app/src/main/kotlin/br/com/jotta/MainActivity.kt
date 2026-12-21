@@ -28,7 +28,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun applyFlagSecure(enabled: Boolean) {
-        if (enabled) {
+        if (enabled && !BuildConfig.ALLOW_SCREENSHOT_CAPTURE) {
             window.setFlags(
                 WindowManager.LayoutParams.FLAG_SECURE,
                 WindowManager.LayoutParams.FLAG_SECURE,

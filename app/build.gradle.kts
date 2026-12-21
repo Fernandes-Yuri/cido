@@ -17,6 +17,21 @@ android {
         versionCode = libs.versions.appVersionCode.get().toInt()
         versionName = libs.versions.appVersionName.get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "ALLOW_SCREENSHOT_CAPTURE", "false")
+    }
+
+    buildTypes {
+        getByName("debug") {
+            buildConfigField("boolean", "ALLOW_SCREENSHOT_CAPTURE", "false")
+        }
+        getByName("release") {
+            buildConfigField("boolean", "ALLOW_SCREENSHOT_CAPTURE", "false")
+        }
+        create("ftlCapture") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug")
+            buildConfigField("boolean", "ALLOW_SCREENSHOT_CAPTURE", "true")
+        }
     }
 
     buildFeatures {
