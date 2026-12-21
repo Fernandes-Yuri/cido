@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -28,6 +29,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -56,6 +58,7 @@ import br.com.jotta.core.designsystem.theme.JotaSpacing
 import br.com.jotta.core.designsystem.theme.JotaTextStyles
 import br.com.jotta.core.designsystem.theme.JotaTheme
 import br.com.jotta.core.designsystem.theme.JotaThemeTokens
+import br.com.jotta.core.domain.model.OcrPricePreference
 import br.com.jotta.core.domain.model.ThemeMode
 import br.com.jotta.core.domain.model.ThemePreset
 import br.com.jotta.di.AppContainer
@@ -64,6 +67,7 @@ import br.com.jotta.ui.consultor.ConsultorScreen
 import br.com.jotta.ui.extrato.ExtratoFilter
 import br.com.jotta.ui.extrato.ExtratoScreen
 import br.com.jotta.ui.extrato.ManualTransactionDialog
+import br.com.jotta.ui.ocr.OcrScannerScreen
 import br.com.jotta.ui.onboarding.OnboardingScreen
 import br.com.jotta.ui.resumo.ResumoScreen
 import br.com.jotta.ui.state.JotaAppState
@@ -165,6 +169,7 @@ fun JotaAppRoot(
     var extratoFilter by remember { mutableStateOf(ExtratoFilter.ALL) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
+    var showOcrScanner by remember { mutableStateOf(false) }
 
     val ofxLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -245,12 +250,24 @@ fun JotaAppRoot(
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     floatingActionButton = {
                         if (currentTab == JotaTab.RESUMO || currentTab == JotaTab.EXTRATO) {
-                            FloatingActionButton(
-                                onClick = { showFabMenu = true },
-                                containerColor = MaterialTheme.colorScheme.primary,
-                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
                             ) {
-                                Icon(Icons.Filled.Add, contentDescription = "Novo lançamento")
+                                SmallFloatingActionButton(
+                                    onClick = { showFabMenu = true },
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                ) {
+                                    Icon(Icons.Filled.Add, contentDescription = "Mais opções de lançamento")
+                                }
+                                FloatingActionButton(
+                                    onClick = { showOcrScanner = true },
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                                ) {
+                                    Icon(Icons.Filled.ShoppingCart, contentDescription = "Escanear etiqueta (OCR)")
+                                }
                             }
                         }
                     },
@@ -340,6 +357,18 @@ fun JotaAppRoot(
                     }
                 }
 
+                if (showOcrScanner) {
+                    val ocrPref = runCatching {
+                        OcrPricePreference.valueOf(activeProfile.ocrPricePreference)
+                    }.getOrDefault(OcrPricePreference.ASK)
+                    OcrScannerScreen(
+                        appState = appState,
+                        categories = categories,
+                        ocrPreference = ocrPref,
+                        onDismiss = { showOcrScanner = false },
+                    )
+                }
+
                 if (showFabMenu) {
                     AlertDialog(
                         onDismissRequest = { showFabMenu = false },
@@ -347,6 +376,16 @@ fun JotaAppRoot(
                         text = {
                             Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
                                 Button(
+                                    onClick = {
+                                        showFabMenu = false
+                                        showOcrScanner = true
+                                    },
+                                    shape = JotaShapes.control,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = JotaSpacing.minTouchTarget),
+                                ) { Text("Escanear etiqueta (OCR)") }
+                                OutlinedButton(
                                     onClick = {
                                         showFabMenu = false
                                         showManualDialog = true
