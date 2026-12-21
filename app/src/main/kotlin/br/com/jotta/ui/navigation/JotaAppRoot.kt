@@ -53,6 +53,7 @@ import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import br.com.jotta.core.data.importing.CsvImportMapping
+import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.designsystem.theme.JotaShapes
 import br.com.jotta.core.designsystem.theme.JotaSpacing
 import br.com.jotta.core.designsystem.theme.JotaTextStyles
@@ -96,13 +97,6 @@ fun JotaAppRoot(
 
     val isReady by appState.isReady.collectAsState()
     val profile by appState.profile.collectAsState(initial = null)
-    val categories by appState.categories.collectAsState(initial = emptyList())
-    val transactions by appState.transactions.collectAsState(initial = emptyList())
-    val budgets by appState.budgets.collectAsState(initial = emptyList())
-    val goals by appState.goals.collectAsState(initial = emptyList())
-    val openDuplicates by appState.openDuplicates.collectAsState(initial = emptyList())
-    val backupHistory by appState.backupHistory.collectAsState(initial = emptyList())
-    val allowlist by appState.notificationAllowlist.collectAsState(initial = emptyList())
     val yearMonth by appState.selectedYearMonth.collectAsState()
     val statusMessage by appState.statusMessage.collectAsState()
 
@@ -245,198 +239,241 @@ fun JotaAppRoot(
             }
 
             else -> {
-                val activeProfile = profile!!
-                Scaffold(
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    floatingActionButton = {
-                        if (currentTab == JotaTab.RESUMO || currentTab == JotaTab.EXTRATO) {
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
-                            ) {
-                                SmallFloatingActionButton(
-                                    onClick = { showFabMenu = true },
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ) {
-                                    Icon(Icons.Filled.Add, contentDescription = "Mais opções de lançamento")
-                                }
-                                FloatingActionButton(
-                                    onClick = { showOcrScanner = true },
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                ) {
-                                    Icon(Icons.Filled.ShoppingCart, contentDescription = "Escanear etiqueta (OCR)")
-                                }
-                            }
-                        }
-                    },
-                    bottomBar = {
-                        NavigationBar {
-                            JotaTab.entries.forEach { tab ->
-                                val icon = when (tab) {
-                                    JotaTab.RESUMO -> Icons.Filled.Home
-                                    JotaTab.EXTRATO -> Icons.AutoMirrored.Filled.List
-                                    JotaTab.CONSULTOR -> Icons.Filled.Info
-                                    JotaTab.COFRE -> Icons.Filled.Lock
-                                }
-                                NavigationBarItem(
-                                    selected = currentTab == tab,
-                                    onClick = { currentTab = tab },
-                                    icon = { Icon(icon, contentDescription = tab.label) },
-                                    label = { Text(tab.label) },
-                                )
-                            }
-                        }
-                    },
-                ) { innerPadding ->
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(innerPadding),
+                JotaMainScaffold(
+                    appState = appState,
+                    activeProfile = profile!!,
+                    yearMonth = yearMonth,
+                    snackbarHostState = snackbarHostState,
+                    currentTab = currentTab,
+                    onSelectTab = { currentTab = it },
+                    extratoFilter = extratoFilter,
+                    onSelectExtratoFilter = { extratoFilter = it },
+                    showFabMenu = showFabMenu,
+                    onShowFabMenuChange = { showFabMenu = it },
+                    showManualDialog = showManualDialog,
+                    onShowManualDialogChange = { showManualDialog = it },
+                    showOcrScanner = showOcrScanner,
+                    onShowOcrScannerChange = { showOcrScanner = it },
+                    onLaunchOfx = { ofxLauncher.launch(arrayOf("*/*")) },
+                    onLaunchCsv = { csvLauncher.launch(arrayOf("text/*", "*/*")) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun JotaMainScaffold(
+    appState: JotaAppState,
+    activeProfile: LocalProfileEntity,
+    yearMonth: String,
+    snackbarHostState: SnackbarHostState,
+    currentTab: JotaTab,
+    onSelectTab: (JotaTab) -> Unit,
+    extratoFilter: ExtratoFilter,
+    onSelectExtratoFilter: (ExtratoFilter) -> Unit,
+    showFabMenu: Boolean,
+    onShowFabMenuChange: (Boolean) -> Unit,
+    showManualDialog: Boolean,
+    onShowManualDialogChange: (Boolean) -> Unit,
+    showOcrScanner: Boolean,
+    onShowOcrScannerChange: (Boolean) -> Unit,
+    onLaunchOfx: () -> Unit,
+    onLaunchCsv: () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val categories by appState.categories.collectAsState(initial = emptyList())
+    val transactions by appState.transactions.collectAsState(initial = emptyList())
+    val budgets by appState.budgets.collectAsState(initial = emptyList())
+    val goals by appState.goals.collectAsState(initial = emptyList())
+    val openDuplicates by appState.openDuplicates.collectAsState(initial = emptyList())
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            if (currentTab == JotaTab.RESUMO || currentTab == JotaTab.EXTRATO) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                ) {
+                    SmallFloatingActionButton(
+                        onClick = { onShowFabMenuChange(true) },
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     ) {
-                        when (currentTab) {
-                            JotaTab.RESUMO -> ResumoScreen(
-                                yearMonth = yearMonth,
-                                hideBalances = activeProfile.hideBalancesDefault,
-                                flagSecureEnabled = activeProfile.flagSecureEnabled,
-                                categories = categories,
-                                transactions = transactions,
-                                budgets = budgets,
-                                goals = goals,
-                                openDuplicatesCount = openDuplicates.size,
-                                onPreviousMonth = appState::selectPreviousMonth,
-                                onNextMonth = appState::selectNextMonth,
-                                onToggleHideBalances = { scope.launch { appState.toggleHideBalances() } },
-                                onOpenDuplicates = {
-                                    extratoFilter = ExtratoFilter.DUPLICATES
-                                    currentTab = JotaTab.EXTRATO
-                                },
-                                onSaveBudget = { catId, limit ->
-                                    scope.launch { appState.saveBudget(catId, yearMonth, limit) }
-                                },
-                                onCreateGoal = { name, target ->
-                                    scope.launch { appState.createGoal(name, target) }
-                                },
-                                onContributeGoal = { goal, add ->
-                                    scope.launch { appState.contributeToGoal(goal, add) }
-                                },
-                            )
-
-                            JotaTab.EXTRATO -> ExtratoScreen(
-                                appState = appState,
-                                hideBalances = activeProfile.hideBalancesDefault,
-                                categories = categories,
-                                transactions = transactions,
-                                openDuplicates = openDuplicates,
-                                selectedFilter = extratoFilter,
-                                onSelectFilter = { extratoFilter = it },
-                                onMergeDuplicate = { id -> scope.launch { appState.mergeDuplicate(id) } },
-                                onResolveDuplicate = { id, res -> scope.launch { appState.resolveDuplicate(id, res) } },
-                                onReclassify = { tx, cat, sub, saveRule ->
-                                    scope.launch { appState.reclassifyTransaction(tx, cat, sub, saveRule) }
-                                },
-                            )
-
-                            JotaTab.CONSULTOR -> ConsultorScreen(
-                                appState = appState,
-                                yearMonth = yearMonth,
-                                hideBalances = activeProfile.hideBalancesDefault,
-                                categories = categories,
-                                openDuplicatesCount = openDuplicates.size,
-                                refreshKey = transactions.size + budgets.size,
-                            )
-
-                            JotaTab.COFRE -> CofreScreen(
-                                appState = appState,
-                                profile = activeProfile,
-                                backupHistory = backupHistory,
-                                allowlist = allowlist,
-                            )
-                        }
+                        Icon(Icons.Filled.Add, contentDescription = "Mais opções de lançamento")
+                    }
+                    FloatingActionButton(
+                        onClick = { onShowOcrScannerChange(true) },
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ) {
+                        Icon(Icons.Filled.ShoppingCart, contentDescription = "Escanear etiqueta (OCR)")
                     }
                 }
-
-                if (showOcrScanner) {
-                    val ocrPref = runCatching {
-                        OcrPricePreference.valueOf(activeProfile.ocrPricePreference)
-                    }.getOrDefault(OcrPricePreference.ASK)
-                    OcrScannerScreen(
-                        appState = appState,
-                        categories = categories,
-                        ocrPreference = ocrPref,
-                        onDismiss = { showOcrScanner = false },
-                    )
-                }
-
-                if (showFabMenu) {
-                    AlertDialog(
-                        onDismissRequest = { showFabMenu = false },
-                        title = { Text("Adicionar ao Jota") },
-                        text = {
-                            Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
-                                Button(
-                                    onClick = {
-                                        showFabMenu = false
-                                        showOcrScanner = true
-                                    },
-                                    shape = JotaShapes.control,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = JotaSpacing.minTouchTarget),
-                                ) { Text("Escanear etiqueta (OCR)") }
-                                OutlinedButton(
-                                    onClick = {
-                                        showFabMenu = false
-                                        showManualDialog = true
-                                    },
-                                    shape = JotaShapes.control,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = JotaSpacing.minTouchTarget),
-                                ) { Text("Lançamento manual") }
-                                OutlinedButton(
-                                    onClick = {
-                                        showFabMenu = false
-                                        ofxLauncher.launch(arrayOf("*/*"))
-                                    },
-                                    shape = JotaShapes.control,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = JotaSpacing.minTouchTarget),
-                                ) { Text("Importar extrato .OFX") }
-                                OutlinedButton(
-                                    onClick = {
-                                        showFabMenu = false
-                                        csvLauncher.launch(arrayOf("text/*", "*/*"))
-                                    },
-                                    shape = JotaShapes.control,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = JotaSpacing.minTouchTarget),
-                                ) { Text("Importar extrato .CSV (;)") }
-                            }
-                        },
-                        confirmButton = {
-                            TextButton(onClick = { showFabMenu = false }) { Text("Fechar") }
-                        },
-                    )
-                }
-
-                if (showManualDialog) {
-                    ManualTransactionDialog(
-                        categories = categories,
-                        onDismiss = { showManualDialog = false },
-                        onSave = { cents, dir, cp, catId, notes ->
-                            showManualDialog = false
-                            scope.launch {
-                                appState.recordManualTransaction(cents, dir, cp, catId, null, notes)
-                            }
-                        },
+            }
+        },
+        bottomBar = {
+            NavigationBar {
+                JotaTab.entries.forEach { tab ->
+                    val icon = when (tab) {
+                        JotaTab.RESUMO -> Icons.Filled.Home
+                        JotaTab.EXTRATO -> Icons.AutoMirrored.Filled.List
+                        JotaTab.CONSULTOR -> Icons.Filled.Info
+                        JotaTab.COFRE -> Icons.Filled.Lock
+                    }
+                    NavigationBarItem(
+                        selected = currentTab == tab,
+                        onClick = { onSelectTab(tab) },
+                        icon = { Icon(icon, contentDescription = tab.label) },
+                        label = { Text(tab.label) },
                     )
                 }
             }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            when (currentTab) {
+                JotaTab.RESUMO -> ResumoScreen(
+                    yearMonth = yearMonth,
+                    hideBalances = activeProfile.hideBalancesDefault,
+                    flagSecureEnabled = activeProfile.flagSecureEnabled,
+                    categories = categories,
+                    transactions = transactions,
+                    budgets = budgets,
+                    goals = goals,
+                    openDuplicatesCount = openDuplicates.size,
+                    onPreviousMonth = appState::selectPreviousMonth,
+                    onNextMonth = appState::selectNextMonth,
+                    onToggleHideBalances = { scope.launch { appState.toggleHideBalances() } },
+                    onOpenDuplicates = {
+                        onSelectExtratoFilter(ExtratoFilter.DUPLICATES)
+                        onSelectTab(JotaTab.EXTRATO)
+                    },
+                    onSaveBudget = { catId, limit ->
+                        scope.launch { appState.saveBudget(catId, yearMonth, limit) }
+                    },
+                    onCreateGoal = { name, target ->
+                        scope.launch { appState.createGoal(name, target) }
+                    },
+                    onContributeGoal = { goal, add ->
+                        scope.launch { appState.contributeToGoal(goal, add) }
+                    },
+                )
+
+                JotaTab.EXTRATO -> ExtratoScreen(
+                    appState = appState,
+                    hideBalances = activeProfile.hideBalancesDefault,
+                    categories = categories,
+                    transactions = transactions,
+                    openDuplicates = openDuplicates,
+                    selectedFilter = extratoFilter,
+                    onSelectFilter = onSelectExtratoFilter,
+                    onMergeDuplicate = { id -> scope.launch { appState.mergeDuplicate(id) } },
+                    onResolveDuplicate = { id, res -> scope.launch { appState.resolveDuplicate(id, res) } },
+                    onReclassify = { tx, cat, sub, saveRule ->
+                        scope.launch { appState.reclassifyTransaction(tx, cat, sub, saveRule) }
+                    },
+                )
+
+                JotaTab.CONSULTOR -> ConsultorScreen(
+                    appState = appState,
+                    yearMonth = yearMonth,
+                    hideBalances = activeProfile.hideBalancesDefault,
+                    categories = categories,
+                    openDuplicatesCount = openDuplicates.size,
+                    refreshKey = transactions.size + budgets.size,
+                )
+
+                JotaTab.COFRE -> CofreScreen(
+                    appState = appState,
+                    profile = activeProfile,
+                )
+            }
         }
+    }
+
+    if (showOcrScanner) {
+        val ocrPref = runCatching {
+            OcrPricePreference.valueOf(activeProfile.ocrPricePreference)
+        }.getOrDefault(OcrPricePreference.ASK)
+        OcrScannerScreen(
+            appState = appState,
+            categories = categories,
+            ocrPreference = ocrPref,
+            onDismiss = { onShowOcrScannerChange(false) },
+        )
+    }
+
+    if (showFabMenu) {
+        AlertDialog(
+            onDismissRequest = { onShowFabMenuChange(false) },
+            title = { Text("Adicionar ao Jota") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                    Button(
+                        onClick = {
+                            onShowFabMenuChange(false)
+                            onShowOcrScannerChange(true)
+                        },
+                        shape = JotaShapes.control,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = JotaSpacing.minTouchTarget),
+                    ) { Text("Escanear etiqueta (OCR)") }
+                    OutlinedButton(
+                        onClick = {
+                            onShowFabMenuChange(false)
+                            onShowManualDialogChange(true)
+                        },
+                        shape = JotaShapes.control,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = JotaSpacing.minTouchTarget),
+                    ) { Text("Lançamento manual") }
+                    OutlinedButton(
+                        onClick = {
+                            onShowFabMenuChange(false)
+                            onLaunchOfx()
+                        },
+                        shape = JotaShapes.control,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = JotaSpacing.minTouchTarget),
+                    ) { Text("Importar extrato .OFX") }
+                    OutlinedButton(
+                        onClick = {
+                            onShowFabMenuChange(false)
+                            onLaunchCsv()
+                        },
+                        shape = JotaShapes.control,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = JotaSpacing.minTouchTarget),
+                    ) { Text("Importar extrato .CSV (;)") }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { onShowFabMenuChange(false) }) { Text("Fechar") }
+            },
+        )
+    }
+
+    if (showManualDialog) {
+        ManualTransactionDialog(
+            categories = categories,
+            onDismiss = { onShowManualDialogChange(false) },
+            onSave = { cents, dir, cp, catId, notes ->
+                onShowManualDialogChange(false)
+                scope.launch {
+                    appState.recordManualTransaction(cents, dir, cp, catId, null, notes)
+                }
+            },
+        )
     }
 }
 

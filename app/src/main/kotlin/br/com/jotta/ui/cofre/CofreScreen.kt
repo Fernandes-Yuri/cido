@@ -30,6 +30,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,9 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import br.com.jotta.core.data.local.JotaDatabase
-import br.com.jotta.core.data.local.entity.BackupHistoryEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
-import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
 import br.com.jotta.core.designsystem.components.VaultStatusCard
 import br.com.jotta.core.designsystem.theme.JotaShapes
 import br.com.jotta.core.designsystem.theme.JotaSpacing
@@ -63,13 +62,13 @@ import kotlinx.coroutines.launch
 fun CofreScreen(
     appState: JotaAppState,
     profile: LocalProfileEntity,
-    backupHistory: List<BackupHistoryEntity>,
-    allowlist: List<NotificationAllowlistEntity>,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val neutrals = JotaTheme.neutrals
     val semantics = JotaTheme.semantics
+    val backupHistory by appState.backupHistory.collectAsState(initial = emptyList())
+    val allowlist by appState.notificationAllowlist.collectAsState(initial = emptyList())
     val latestBackup = backupHistory.firstOrNull()
 
     var pendingExportUri by remember { mutableStateOf<Uri?>(null) }

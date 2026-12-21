@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withContext
@@ -83,39 +84,43 @@ class JotaAppState(
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
 
-    val profile: Flow<LocalProfileEntity?> = container.databaseGeneration.flatMapLatest {
+    private val readyDatabaseGeneration: Flow<Int> = _isReady
+        .filter { it }
+        .flatMapLatest { container.databaseGeneration }
+
+    val profile: Flow<LocalProfileEntity?> = readyDatabaseGeneration.flatMapLatest {
         container.database.localProfileDao().observe()
     }
-    val accounts: Flow<List<AccountEntity>> = container.databaseGeneration.flatMapLatest {
+    val accounts: Flow<List<AccountEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.accountDao().observeActive()
     }
-    val categories: Flow<List<CategoryEntity>> = container.databaseGeneration.flatMapLatest {
+    val categories: Flow<List<CategoryEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.categoryDao().observeActive()
     }
-    val transactions: Flow<List<TransactionEntity>> = container.databaseGeneration.flatMapLatest {
+    val transactions: Flow<List<TransactionEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.transactionDao().observeRecent(limit = 500)
     }
-    val openDuplicates: Flow<List<DuplicateCandidateEntity>> = container.databaseGeneration.flatMapLatest {
+    val openDuplicates: Flow<List<DuplicateCandidateEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.duplicateCandidateDao().observeOpen()
     }
-    val goals: Flow<List<GoalEntity>> = container.databaseGeneration.flatMapLatest {
+    val goals: Flow<List<GoalEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.goalDao().observeActive()
     }
-    val budgets: Flow<List<BudgetEntity>> = container.databaseGeneration
+    val budgets: Flow<List<BudgetEntity>> = readyDatabaseGeneration
         .flatMapLatest { _selectedYearMonth }
         .flatMapLatest { ym -> container.database.budgetDao().observeByMonth(ym) }
-    val backupHistory: Flow<List<BackupHistoryEntity>> = container.databaseGeneration.flatMapLatest {
+    val backupHistory: Flow<List<BackupHistoryEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.backupHistoryDao().observeRecent(limit = 10)
     }
-    val notificationAllowlist: Flow<List<NotificationAllowlistEntity>> = container.databaseGeneration.flatMapLatest {
+    val notificationAllowlist: Flow<List<NotificationAllowlistEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.notificationAllowlistDao().observeAll()
     }
-    val openShoppingSession: Flow<ShoppingSessionEntity?> = container.databaseGeneration.flatMapLatest {
+    val openShoppingSession: Flow<ShoppingSessionEntity?> = readyDatabaseGeneration.flatMapLatest {
         container.database.shoppingSessionDao().observeCurrentOpen()
     }
 
     fun observeShoppingItems(sessionId: String): Flow<List<ShoppingSessionItemEntity>> =
-        container.databaseGeneration.flatMapLatest {
+        readyDatabaseGeneration.flatMapLatest {
             container.database.shoppingSessionDao().observeItems(sessionId)
         }
 
