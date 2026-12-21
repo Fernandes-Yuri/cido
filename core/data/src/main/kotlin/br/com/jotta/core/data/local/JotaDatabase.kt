@@ -2,8 +2,33 @@ package br.com.jotta.core.data.local
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
+import br.com.jotta.core.data.local.dao.AccountDao
+import br.com.jotta.core.data.local.dao.BackupHistoryDao
+import br.com.jotta.core.data.local.dao.BudgetDao
+import br.com.jotta.core.data.local.dao.CategoryDao
+import br.com.jotta.core.data.local.dao.DuplicateCandidateDao
+import br.com.jotta.core.data.local.dao.GoalDao
+import br.com.jotta.core.data.local.dao.ImportProfileDao
 import br.com.jotta.core.data.local.dao.LocalProfileDao
+import br.com.jotta.core.data.local.dao.MerchantRuleDao
+import br.com.jotta.core.data.local.dao.NotificationAllowlistDao
+import br.com.jotta.core.data.local.dao.ShoppingSessionDao
+import br.com.jotta.core.data.local.dao.TransactionDao
+import br.com.jotta.core.data.local.dao.TransactionSourceDao
+import br.com.jotta.core.data.local.entity.AccountEntity
+import br.com.jotta.core.data.local.entity.BackupHistoryEntity
+import br.com.jotta.core.data.local.entity.BudgetEntity
+import br.com.jotta.core.data.local.entity.CategoryEntity
+import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
+import br.com.jotta.core.data.local.entity.GoalEntity
+import br.com.jotta.core.data.local.entity.ImportProfileEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
+import br.com.jotta.core.data.local.entity.MerchantRuleEntity
+import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.jotta.core.data.local.entity.TransactionEntity
+import br.com.jotta.core.data.local.entity.TransactionSourceEntity
 
 /**
  * Primary encrypted Room database for Jota.
@@ -15,15 +40,40 @@ import br.com.jotta.core.data.local.entity.LocalProfileEntity
 @Database(
     entities = [
         LocalProfileEntity::class,
+        AccountEntity::class,
+        CategoryEntity::class,
+        BudgetEntity::class,
+        GoalEntity::class,
+        TransactionEntity::class,
+        TransactionSourceEntity::class,
+        DuplicateCandidateEntity::class,
+        ShoppingSessionEntity::class,
+        ShoppingSessionItemEntity::class,
+        MerchantRuleEntity::class,
+        ImportProfileEntity::class,
+        NotificationAllowlistEntity::class,
+        BackupHistoryEntity::class,
     ],
     version = JotaDatabase.CURRENT_SCHEMA_VERSION,
     exportSchema = true,
 )
 abstract class JotaDatabase : RoomDatabase() {
     abstract fun localProfileDao(): LocalProfileDao
+    abstract fun accountDao(): AccountDao
+    abstract fun categoryDao(): CategoryDao
+    abstract fun budgetDao(): BudgetDao
+    abstract fun goalDao(): GoalDao
+    abstract fun transactionDao(): TransactionDao
+    abstract fun transactionSourceDao(): TransactionSourceDao
+    abstract fun duplicateCandidateDao(): DuplicateCandidateDao
+    abstract fun shoppingSessionDao(): ShoppingSessionDao
+    abstract fun merchantRuleDao(): MerchantRuleDao
+    abstract fun importProfileDao(): ImportProfileDao
+    abstract fun notificationAllowlistDao(): NotificationAllowlistDao
+    abstract fun backupHistoryDao(): BackupHistoryDao
 
     companion object {
         const val DATABASE_NAME = "jota.db"
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
