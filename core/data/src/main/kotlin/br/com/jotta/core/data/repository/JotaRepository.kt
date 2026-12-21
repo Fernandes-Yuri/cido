@@ -373,7 +373,7 @@ class JotaRepository(
             }
         }
 
-        internal fun encodeExplanationJson(explanation: RuleExplanation): String {
+        fun encodeExplanationJson(explanation: RuleExplanation): String {
             val ruleIdJson = explanation.ruleId?.let { "\"${escapeJson(it)}\"" } ?: "null"
             val tokenJson = explanation.matchedToken?.let { "\"${escapeJson(it)}\"" } ?: "null"
             return "{" +
