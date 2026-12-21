@@ -2,7 +2,7 @@
 
 Aplicativo Android nativo de **Finanças Pessoais 100% on-device (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, login remoto ou servidores próprios.
 
-> **Status:** pré-scaffold (repositório em preparação).
+> **Status:** em desenvolvimento (`v1.0`).
 
 ## Princípios
 
@@ -15,3 +15,7 @@ Aplicativo Android nativo de **Finanças Pessoais 100% on-device (local-first)**
 - Branches `feat/*`, `fix/*`, `ops/*` com Pull Request para `main`.
 - Commits seguindo Conventional Commits.
 - Nunca envie credenciais, keystores ou extratos financeiros reais em Pull Requests.
+
+## Licença
+
+Distribuído sob a licença **Apache License 2.0** — veja [LICENSE](LICENSE).
