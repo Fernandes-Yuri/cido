@@ -302,4 +302,60 @@ class VaultBackupManagerInstrumentedTest {
             migratedDb.close()
         }
     }
+
+    @Test
+    fun restoreFrozenV2Fixture_decryptsValidatesAndReencryptsWithLocalDek() = runBlocking {
+        val stagingRoot = newTempDir("vault_frozen_v2_staging")
+        val restoredDbName = "vault-frozen-v2.db".also(createdDbNames::add)
+        val localDek = newDek()
+        val manager = VaultBackupManager(context = context, codec = codec, stagingRootDir = stagingRoot)
+        val password = "jota-synthetic-v2-fixture".toCharArray()
+        val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
+
+        val prepared = testAssets.open("v2.vault").use { stream ->
+            manager.prepareRestore(
+                vaultStream = stream,
+                password = password,
+                maxSupportedSchemaVersion = JotaDatabase.CURRENT_SCHEMA_VERSION,
+            )
+        }
+        assertEquals(2, prepared.header.schemaVersion)
+        assertEquals(2, prepared.preview.transactionCount)
+        assertEquals(1, prepared.preview.accountCount)
+        assertFalse(prepared.preview.requiresSchemaMigration)
+
+        val restoreResult = manager.commitRestore(
+            prepared = prepared,
+            localDek = localDek.copyOf(),
+            targetDatabaseName = restoredDbName,
+            activeDatabase = null,
+            appVersion = "1.0.0",
+            fileName = "v2.vault",
+        )
+        assertEquals(2, restoreResult.restoredSchemaVersion)
+
+        val restoredFile = context.getDatabasePath(restoredDbName)
+        val fileHeader = restoredFile.inputStream().use { stream ->
+            val buf = ByteArray(16)
+            stream.read(buf)
+            String(buf, StandardCharsets.US_ASCII)
+        }
+        assertFalse(
+            "Restored frozen fixture must be re-encrypted with local SQLCipher DEK",
+            fileHeader.startsWith("SQLite format 3"),
+        )
+
+        val restoredDb = JotaDatabaseFactory.open(context, localDek.copyOf(), restoredDbName)
+        try {
+            val profile = restoredDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
+            assertEquals("Usuario Sintetico v2", profile?.displayName)
+            assertEquals(2, restoredDb.transactionDao().listAll().size)
+            assertEquals(1, restoredDb.budgetDao().listByMonth("2026-12").size)
+            assertEquals(BackupOperation.RESTORE.name, restoredDb.backupHistoryDao().getLatest()?.operation)
+        } finally {
+            restoredDb.close()
+        }
+
+        assertTrue(stagingRoot.listFiles().isNullOrEmpty())
+    }
 }
