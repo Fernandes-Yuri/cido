@@ -94,7 +94,7 @@ jobs:
       - name: Ensure gradlew is executable
         run: chmod +x ./gradlew
 
-      - name: Run JVM unit tests, Room KSP export, Lint & Debug build
+      - name: Run JVM unit tests, Room KSP export, Lint, Debug APK & Release AAB
         run: |
           ./gradlew \
             :core:domain:test \
@@ -103,6 +103,7 @@ jobs:
             :core:designsystem:testDebugUnitTest \
             :app:lintDebug \
             :app:assembleDebug \
+            :app:bundleRelease \
             --no-daemon --stacktrace
 
       - name: Upload Room exported schemas artifact
