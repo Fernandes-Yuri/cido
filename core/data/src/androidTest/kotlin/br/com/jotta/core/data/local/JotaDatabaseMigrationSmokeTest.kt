@@ -465,6 +465,7 @@ class JotaDatabaseMigrationSmokeTest {
 
     @Test
     fun shoppingSessionUpdates_doNotCascadeDeleteItems_withForeignKeysEnabled() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "jota-shopping-cascade-test.db"
         try {
             val db = JotaDatabaseFactory.open(
