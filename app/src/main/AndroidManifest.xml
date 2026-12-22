@@ -8,6 +8,39 @@
         android:name="android.hardware.camera"
         android:required="false" />
 
+    <queries>
+        <package android:name="com.nu.production" />
+        <package android:name="br.com.intermedium" />
+        <package android:name="com.itau" />
+        <package android:name="com.itau.pers" />
+        <package android:name="com.itau.iti" />
+        <package android:name="br.com.itau.itaucard" />
+        <package android:name="com.itau.cartoes" />
+        <package android:name="br.com.bb.android" />
+        <package android:name="com.bradesco" />
+        <package android:name="br.com.bradesco.cartoes" />
+        <package android:name="com.bradesco.prime" />
+        <package android:name="br.com.bradesco.next" />
+        <package android:name="com.santander.app" />
+        <package android:name="br.com.gabba.Caixa" />
+        <package android:name="br.gov.caixa.tem" />
+        <package android:name="com.c6bank.app" />
+        <package android:name="com.mercadopago.wallet" />
+        <package android:name="com.picpay" />
+        <package android:name="br.com.uol.ps.myaccount" />
+        <package android:name="br.com.neon" />
+        <package android:name="br.com.bancopan.cartoes" />
+        <package android:name="br.com.sicoobnet" />
+        <package android:name="br.com.sicredi.app" />
+        <package android:name="br.com.xp.carteira" />
+        <package android:name="br.com.bancobmg.bancodigital" />
+        <package android:name="br.com.digio" />
+        <package android:name="com.recarga.recarga" />
+        <package android:name="com.transferwise.android" />
+        <package android:name="com.paypal.android.p2pmobile" />
+        <package android:name="com.google.android.apps.walletnfcrel" />
+    </queries>
+
     <application
         android:name=".JotaApplication"
         android:allowBackup="false"

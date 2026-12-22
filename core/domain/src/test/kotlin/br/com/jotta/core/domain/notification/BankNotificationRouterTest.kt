@@ -13,8 +13,11 @@ import org.junit.Test
 class BankNotificationRouterTest {
 
     @Test
-    fun `catalog exposes exactly 10 Brazilian bank entries`() {
-        assertEquals(10, BrazilianBankCatalog.ALL.size)
+    fun `catalog exposes exactly 22 Brazilian bank entries`() {
+        assertEquals(22, BrazilianBankCatalog.ALL.size)
+        val packages = BrazilianBankCatalog.ALL.flatMap { it.packageNames }
+        assertEquals(packages.size, packages.distinct().size)
+        packages.forEach { assertNotNull(BrazilianBankCatalog.findByPackage(it)) }
         assertNotNull(BrazilianBankCatalog.findByPackage("com.nu.production"))
         assertNotNull(BrazilianBankCatalog.findByPackage("com.itau.iti"))
         assertNotNull(BrazilianBankCatalog.findByPackage("br.gov.caixa.tem"))
