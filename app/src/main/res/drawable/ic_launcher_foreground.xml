@@ -4,20 +4,32 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Outer shield/vault outline centered inside 66dp adaptive safe zone -->
+    <!-- Monoline Fintech ";J" white-label winking emblem centered inside the 66dp adaptive safe zone -->
+    <!-- Left eye: semicolon dot -->
+    <path
+        android:fillColor="#FFF4F6F8"
+        android:pathData="M39.5,35.6 A5.4,5.4 0 1,0 39.5,46.4 A5.4,5.4 0 1,0 39.5,35.6 Z" />
+    <!-- Right eye: subtle neutral slate wink '<' -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
+        android:pathData="M72.5,35.3 L61,41.0 L72.5,46.7"
+        android:strokeColor="#FFA3B1C2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="3.2"
-        android:pathData="M54,28 L74,35.5 L74,53 C74,66.5 64.5,75.5 54,80 C43.5,75.5 34,66.5 34,53 L34,35.5 Z" />
-    <!-- Geometric "J" monogram -->
+        android:strokeWidth="5.2" />
+    <!-- Smile: horizontal "J" stem with clean flat left terminal -->
     <path
         android:fillColor="#00000000"
-        android:strokeColor="#FFFFFF"
+        android:pathData="M34.5,68.5 L63,68.5"
+        android:strokeColor="#FFF4F6F8"
+        android:strokeLineCap="butt"
+        android:strokeWidth="5.6" />
+    <!-- Smile: horizontal "J" upward rounded hook -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M63,68.5 C70,68.5 73.5,64.3 73.5,58"
+        android:strokeColor="#FFF4F6F8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:strokeWidth="4.4"
-        android:pathData="M48,43 L60,43 M57,43 L57,59 C57,64.2 53.3,67 48.5,67 C45.2,67 43,65.2 42.3,63.2" />
+        android:strokeWidth="5.6" />
 </vector>

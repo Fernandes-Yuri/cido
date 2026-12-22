@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import br.com.jotta.core.designsystem.components.JotaBrandMark
 import br.com.jotta.core.designsystem.theme.JotaShapes
 import br.com.jotta.core.designsystem.theme.JotaSpacing
 import br.com.jotta.core.designsystem.theme.JotaTextStyles
@@ -70,11 +71,17 @@ fun OnboardingScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Jota",
-                style = JotaTextStyles.headline,
-                color = MaterialTheme.colorScheme.primary,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                JotaBrandMark(size = 36.dp)
+                Text(
+                    text = "Jota",
+                    style = JotaTextStyles.headline,
+                    color = neutrals.textPrimary,
+                )
+            }
             TextButton(
                 onClick = {
                     onComplete(
