@@ -22,15 +22,20 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -43,8 +48,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import br.com.jotta.BuildConfig
 import br.com.jotta.core.data.local.JotaDatabase
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
+import br.com.jotta.core.designsystem.components.JotaBrandMark
 import br.com.jotta.core.designsystem.components.VaultStatusCard
 import br.com.jotta.core.designsystem.theme.JotaShapes
 import br.com.jotta.core.designsystem.theme.JotaSpacing
@@ -65,7 +72,7 @@ import br.com.jotta.vault.DriveAuthOutcome
 import br.com.jotta.vault.GoogleDriveAuthHelper
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun CofreScreen(
     appState: JotaAppState,
@@ -89,6 +96,7 @@ fun CofreScreen(
     var pendingDriveRestoreRef by remember { mutableStateOf<BackupRemoteRef?>(null) }
     var isDriveBusy by remember { mutableStateOf(false) }
     var showAddAppDialog by remember { mutableStateOf(false) }
+    var showPrivacySheet by remember { mutableStateOf(false) }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -504,6 +512,47 @@ fun CofreScreen(
                 }
             }
         }
+
+        item {
+            Surface(
+                shape = JotaShapes.card,
+                color = neutrals.bgSurface,
+                border = BorderStroke(1.dp, neutrals.borderHairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(JotaSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                ) {
+                    Text("Sobre & Privacidade", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.md),
+                    ) {
+                        JotaBrandMark(size = 28.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "Jota ${BuildConfig.VERSION_NAME}",
+                                style = JotaTextStyles.body,
+                                color = neutrals.textPrimary,
+                            )
+                            Text(
+                                "Licença Apache-2.0 · 100% offline e zero telemetria",
+                                style = JotaTextStyles.label,
+                                color = neutrals.textSecondary,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showPrivacySheet = true },
+                        shape = JotaShapes.control,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = JotaSpacing.minTouchTarget),
+                    ) { Text("Ver resumo de privacidade e permissões", maxLines = 1) }
+                }
+            }
+        }
     }
 
     pendingExportUri?.let { uri ->
@@ -690,6 +739,74 @@ fun CofreScreen(
                 scope.launch { appState.saveNotificationPackage(pkg, label, true) }
             },
         )
+    }
+
+    if (showPrivacySheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPrivacySheet = false },
+            sheetState = sheetState,
+            containerColor = neutrals.bgSurface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = JotaSpacing.lg)
+                    .padding(bottom = JotaSpacing.xl),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                ) {
+                    JotaBrandMark(size = 28.dp)
+                    Text("Privacidade no Jota", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                }
+                Text(
+                    "Seus dados financeiros ficam exclusivamente neste aparelho em um banco SQLCipher criptografado. Não existem servidores próprios, login, anúncios ou telemetria.",
+                    style = JotaTextStyles.body,
+                    color = neutrals.textPrimary,
+                )
+                Text("Permissões utilizadas", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                Text(
+                    "• Câmera (opt-in): lê etiquetas, cupons e QR Code NFC-e offline. Nenhuma imagem sai do aparelho.",
+                    style = JotaTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "• Notificações (opt-in): monitora apenas os apps bancários que você adicionar à allowlist acima.",
+                    style = JotaTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "• Internet (opcional): usada somente quando você conecta o Google Drive (drive.appdata) para enviar ou restaurar seu .vault já cifrado.",
+                    style = JotaTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "• Biometria (opcional): autenticação nativa do Android para desbloquear o app.",
+                    style = JotaTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "Backup automático do Android desativado (allowBackup=\"false\"). Para apagar tudo, basta limpar o armazenamento do app ou desinstalá-lo.",
+                    style = JotaTextStyles.label,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "Política pública: github.com/Fernandes-Yuri/jota/blob/main/PRIVACY_POLICY.md",
+                    style = JotaTextStyles.monoMeta,
+                    color = semantics.neutralInfo,
+                )
+                TextButton(
+                    onClick = { showPrivacySheet = false },
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Fechar") }
+            }
+        }
     }
 }
 

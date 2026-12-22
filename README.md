@@ -31,6 +31,7 @@ O arquivo enviado é exatamente o mesmo snapshot `.vault` v1 cifrado no aparelho
 - Commits seguindo Conventional Commits.
 - Nunca envie credenciais, keystores ou extratos financeiros reais em Pull Requests.
 
-## Licença
+## Privacidade e Licença
 
-Distribuído sob a licença **Apache License 2.0** — veja [LICENSE](LICENSE).
+- **Política de Privacidade:** veja [PRIVACY_POLICY.md](PRIVACY_POLICY.md) (PT-BR + EN summary, alinhada ao formulário Data Safety do Google Play Console).
+- **Licença:** distribuído sob a licença **Apache License 2.0** — veja [LICENSE](LICENSE).
