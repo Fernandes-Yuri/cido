@@ -280,19 +280,25 @@ fun CofreScreen(
         }
 
         item {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
             ) {
                 Text("Apps monitorados (NLS)", style = JotaTextStyles.title, color = neutrals.textPrimary)
-                Row {
-                    TextButton(onClick = { showAddAppDialog = true }) { Text("Adicionar") }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { showAddAppDialog = true }) {
+                        Text("Adicionar", maxLines = 1, softWrap = false)
+                    }
                     TextButton(
                         onClick = {
                             context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
                         },
-                    ) { Text("Permissão") }
+                    ) {
+                        Text("Permissão", maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }

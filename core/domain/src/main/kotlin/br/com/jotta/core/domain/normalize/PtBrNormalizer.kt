@@ -59,6 +59,19 @@ object PtBrNormalizer {
     )
 
     private val YEAR_MONTH_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM", Locale.ROOT)
+    private val MONETARY_IN_TEXT_REGEX = Regex(
+        "(?:[+\\-−]\\s*)?R\\$\\s*(?:\\d{1,3}(?:\\.\\d{3})+|\\d+),\\d{2}",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Replaces any monetary amount formatted in PT-BR (`R$ 0,00`, `-R$ 1.234,56`, etc.) inside
+     * free-form text with the masked placeholder `R$ •••,••`.
+     */
+    fun maskMonetaryAmountsInText(text: String): String {
+        if (text.isEmpty()) return text
+        return MONETARY_IN_TEXT_REGEX.replace(text, "R$ •••,••")
+    }
 
     fun stripAccents(input: String): String {
         val normalized = Normalizer.normalize(input, Normalizer.Form.NFD)

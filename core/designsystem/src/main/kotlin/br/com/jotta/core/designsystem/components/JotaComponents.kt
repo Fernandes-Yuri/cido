@@ -286,13 +286,13 @@ fun QuantityStepper(
         "$whole,$frac $unitLabel"
     }
 
-    Row(
+    Column(
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OutlinedButton(
@@ -313,6 +313,8 @@ fun QuantityStepper(
                 text = quantityDisplay,
                 style = JotaTextStyles.title.copy(fontFeatureSettings = "tnum"),
                 color = neutrals.textPrimary,
+                maxLines = 1,
+                softWrap = false,
             )
             OutlinedButton(
                 onClick = { onQuantityChange(quantityMilli + stepMilli) },
@@ -325,11 +327,17 @@ fun QuantityStepper(
                 Text(text = "+", style = JotaTextStyles.title)
             }
         }
-        Column(horizontalAlignment = Alignment.End) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 text = "Total do item",
                 style = JotaTextStyles.label,
                 color = neutrals.textSecondary,
+                maxLines = 1,
+                softWrap = false,
             )
             MoneyText(
                 amountCents = lineTotal,
@@ -466,6 +474,9 @@ fun VaultStatusCard(
                     text = "Cofre Local Criptografado",
                     style = JotaTextStyles.title,
                     color = neutrals.textPrimary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = JotaSpacing.sm),
                 )
                 Surface(
                     shape = JotaShapes.pill,
@@ -475,6 +486,8 @@ fun VaultStatusCard(
                         text = if (sqlCipherActive) "SQLCipher ativo" else "Verificar",
                         style = JotaTextStyles.label,
                         color = if (sqlCipherActive) semantics.income else semantics.warning,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier.padding(horizontal = JotaSpacing.sm, vertical = JotaSpacing.xs),
                     )
                 }
