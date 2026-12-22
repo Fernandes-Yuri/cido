@@ -28,6 +28,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SmallFloatingActionButton
@@ -210,11 +211,18 @@ fun JotaAppRoot(
     ) {
         when {
             !isReady || profile == null -> {
-                Box(
+                Surface(
+                    color = JotaTheme.neutrals.bgCanvas,
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
                 ) {
-                    CircularProgressIndicator()
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .systemBarsPadding(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
+                    }
                 }
             }
 
@@ -300,6 +308,7 @@ private fun JotaMainScaffold(
     val openDuplicates by appState.openDuplicates.collectAsState(initial = emptyList())
 
     Scaffold(
+        containerColor = JotaTheme.neutrals.bgCanvas,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
             if (currentTab == JotaTab.RESUMO || currentTab == JotaTab.EXTRATO) {
@@ -325,7 +334,10 @@ private fun JotaMainScaffold(
             }
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(
+                containerColor = JotaTheme.neutrals.bgSurface,
+                contentColor = JotaTheme.neutrals.textPrimary,
+            ) {
                 JotaTab.entries.forEach { tab ->
                     val icon = when (tab) {
                         JotaTab.RESUMO -> Icons.Filled.Home
@@ -338,6 +350,13 @@ private fun JotaMainScaffold(
                         onClick = { onSelectTab(tab) },
                         icon = { Icon(icon, contentDescription = tab.label) },
                         label = { Text(tab.label) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
                     )
                 }
             }

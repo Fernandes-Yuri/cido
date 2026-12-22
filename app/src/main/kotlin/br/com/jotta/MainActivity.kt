@@ -3,6 +3,7 @@ package br.com.jotta
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.core.view.WindowCompat
 import androidx.fragment.app.FragmentActivity
 import br.com.jotta.ui.navigation.JotaAppRoot
 
@@ -15,6 +16,7 @@ import br.com.jotta.ui.navigation.JotaAppRoot
 class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
         applyFlagSecure(enabled = true)
 
         val appContainer = (application as JotaApplication).container

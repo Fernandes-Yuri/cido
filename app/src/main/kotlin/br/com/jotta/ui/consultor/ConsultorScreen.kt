@@ -35,6 +35,7 @@ import br.com.jotta.core.domain.model.InsightCard
 import br.com.jotta.core.domain.model.InsightSeverity
 import br.com.jotta.core.domain.model.LocalQueryIntent
 import br.com.jotta.core.domain.model.QueryAnswer
+import br.com.jotta.core.domain.normalize.PtBrNormalizer
 import br.com.jotta.ui.state.JotaAppState
 
 @Composable
@@ -130,8 +131,18 @@ fun ConsultorScreen(
                                 color = if (value >= 0L) neutrals.textPrimary else semantics.expense,
                             )
                         }
-                        Text(current.bodyText, style = JotaTextStyles.body, color = neutrals.textPrimary)
-                        Text(current.footerNote, style = JotaTextStyles.label, color = neutrals.textSecondary)
+                        val renderedBody = if (hideBalances) {
+                            PtBrNormalizer.maskMonetaryAmountsInText(current.bodyText)
+                        } else {
+                            current.bodyText
+                        }
+                        val renderedFooter = if (hideBalances) {
+                            PtBrNormalizer.maskMonetaryAmountsInText(current.footerNote)
+                        } else {
+                            current.footerNote
+                        }
+                        Text(renderedBody, style = JotaTextStyles.body, color = neutrals.textPrimary)
+                        Text(renderedFooter, style = JotaTextStyles.label, color = neutrals.textSecondary)
                     }
                 }
             }
@@ -157,8 +168,13 @@ fun ConsultorScreen(
                     modifier = Modifier.padding(JotaSpacing.lg),
                     verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
                 ) {
+                    val renderedMessage = if (hideBalances) {
+                        PtBrNormalizer.maskMonetaryAmountsInText(card.message)
+                    } else {
+                        card.message
+                    }
                     Text(card.title, style = JotaTextStyles.title, color = accent)
-                    Text(card.message, style = JotaTextStyles.body, color = neutrals.textPrimary)
+                    Text(renderedMessage, style = JotaTextStyles.body, color = neutrals.textPrimary)
                 }
             }
         }

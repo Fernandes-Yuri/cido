@@ -54,6 +54,22 @@ class JotaThemeTokensTest {
                 "${preset.preset} dark onPrimary on dark primary must be >= 4.5",
                 WcagContrast.contrastRatio(0xFF0E1116, preset.primaryDark) >= 4.5,
             )
+            assertTrue(
+                "${preset.preset} light onSecondaryContainer on secondaryContainer must be >= 4.5",
+                WcagContrast.contrastRatio(preset.onSecondaryContainerLight, preset.secondaryContainerLight) >= 4.5,
+            )
+            assertTrue(
+                "${preset.preset} dark onSecondaryContainer on secondaryContainer must be >= 4.5",
+                WcagContrast.contrastRatio(preset.onSecondaryContainerDark, preset.secondaryContainerDark) >= 4.5,
+            )
+            assertTrue(
+                "${preset.preset} must not leak default M3 lavender secondaryContainer",
+                preset.secondaryContainerLight != 0xFFE8DEF8 && preset.secondaryContainerLight != 0xFFF3EDF7,
+            )
+            assertTrue(
+                "${preset.preset} must not leak default M3 lavender dark secondaryContainer",
+                preset.secondaryContainerDark != 0xFF4A4458 && preset.secondaryContainerDark != 0xFF211F26,
+            )
         }
     }
 

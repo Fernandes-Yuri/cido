@@ -103,4 +103,37 @@ class PtBrNormalizerTest {
         assertTrue(EntityId.isValidUuidV4(id))
         assertFalse(EntityId.isValidUuidV4("not-a-uuid"))
     }
+
+    @Test
+    fun `maskMonetaryAmountsInText masks PT-BR amounts across mixed sentences`() {
+        assertEquals(
+            "Receitas: R$ •••,•• · Despesas: R$ •••,••.",
+            PtBrNormalizer.maskMonetaryAmountsInText("Receitas: R$ 0,00 · Despesas: R$ 0,00."),
+        )
+        assertEquals(
+            "Saldo atualizado: R$ •••,•• no período.",
+            PtBrNormalizer.maskMonetaryAmountsInText("Saldo atualizado: R$ 1.234,56 no período."),
+        )
+        assertEquals(
+            "Variação negativa: R$ •••,••",
+            PtBrNormalizer.maskMonetaryAmountsInText("Variação negativa: -R$ 45,90"),
+        )
+        assertEquals(
+            "Diferença de R$ •••,•• contra R$ •••,••.",
+            PtBrNormalizer.maskMonetaryAmountsInText("Diferença de −R$ 12,30 contra + R$ 99,99."),
+        )
+        assertEquals(
+            "Valor alto: R$ •••,••",
+            PtBrNormalizer.maskMonetaryAmountsInText("Valor alto: R$ 12.345.678,90"),
+        )
+        assertEquals(
+            "Sem espaço: R$ •••,••!",
+            PtBrNormalizer.maskMonetaryAmountsInText("Sem espaço: R$9,90!"),
+        )
+        assertEquals(
+            "Nenhuma cifra nesta frase.",
+            PtBrNormalizer.maskMonetaryAmountsInText("Nenhuma cifra nesta frase."),
+        )
+        assertEquals("", PtBrNormalizer.maskMonetaryAmountsInText(""))
+    }
 }

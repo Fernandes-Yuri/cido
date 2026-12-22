@@ -28,6 +28,10 @@ data class PresetAccentSpec(
     val labelPtBr: String,
     val primaryLight: Long,
     val primaryDark: Long,
+    val secondaryContainerLight: Long,
+    val onSecondaryContainerLight: Long,
+    val secondaryContainerDark: Long,
+    val onSecondaryContainerDark: Long,
 )
 
 /**
@@ -79,11 +83,56 @@ object JotaThemeTokens {
     )
 
     val presets: List<PresetAccentSpec> = listOf(
-        PresetAccentSpec(ThemePreset.SLATE_INDIGO, "Índigo-Ardósia", 0xFF1E3A5F, 0xFF7AA8DE),
-        PresetAccentSpec(ThemePreset.DEEP_EMERALD, "Esmeralda Profunda", 0xFF0F6B5B, 0xFF4CC3A8),
-        PresetAccentSpec(ThemePreset.PETROL_SAND, "Petróleo & Grafite", 0xFF1F5666, 0xFF75BFD4),
-        PresetAccentSpec(ThemePreset.MONOCHROME, "Grafite Neutro", 0xFF24292F, 0xFFD0D7DE),
-        PresetAccentSpec(ThemePreset.SOBER_PLUM, "Ameixa Sóbria", 0xFF5B3758, 0xFFCFA2CB),
+        PresetAccentSpec(
+            preset = ThemePreset.SLATE_INDIGO,
+            labelPtBr = "Índigo-Ardósia",
+            primaryLight = 0xFF1E3A5F,
+            primaryDark = 0xFF7AA8DE,
+            secondaryContainerLight = 0xFFE1E9F4,
+            onSecondaryContainerLight = 0xFF152944,
+            secondaryContainerDark = 0xFF1E2E42,
+            onSecondaryContainerDark = 0xFFC4DCF7,
+        ),
+        PresetAccentSpec(
+            preset = ThemePreset.DEEP_EMERALD,
+            labelPtBr = "Esmeralda Profunda",
+            primaryLight = 0xFF0F6B5B,
+            primaryDark = 0xFF4CC3A8,
+            secondaryContainerLight = 0xFFDDF0EC,
+            onSecondaryContainerLight = 0xFF0A473C,
+            secondaryContainerDark = 0xFF14312B,
+            onSecondaryContainerDark = 0xFFAEE6D8,
+        ),
+        PresetAccentSpec(
+            preset = ThemePreset.PETROL_SAND,
+            labelPtBr = "Petróleo & Grafite",
+            primaryLight = 0xFF1F5666,
+            primaryDark = 0xFF75BFD4,
+            secondaryContainerLight = 0xFFDFEBF0,
+            onSecondaryContainerLight = 0xFF123A46,
+            secondaryContainerDark = 0xFF172C33,
+            onSecondaryContainerDark = 0xFFB2DFEC,
+        ),
+        PresetAccentSpec(
+            preset = ThemePreset.MONOCHROME,
+            labelPtBr = "Grafite Neutro",
+            primaryLight = 0xFF24292F,
+            primaryDark = 0xFFD0D7DE,
+            secondaryContainerLight = 0xFFE4E8ED,
+            onSecondaryContainerLight = 0xFF1B2026,
+            secondaryContainerDark = 0xFF282E37,
+            onSecondaryContainerDark = 0xFFE2E7EE,
+        ),
+        PresetAccentSpec(
+            preset = ThemePreset.SOBER_PLUM,
+            labelPtBr = "Ameixa Sóbria",
+            primaryLight = 0xFF5B3758,
+            primaryDark = 0xFFCFA2CB,
+            secondaryContainerLight = 0xFFEDE2EC,
+            onSecondaryContainerLight = 0xFF3E223C,
+            secondaryContainerDark = 0xFF332132,
+            onSecondaryContainerDark = 0xFFEBCDE8,
+        ),
     )
 
     fun accentFor(preset: ThemePreset): PresetAccentSpec =
