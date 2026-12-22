@@ -322,17 +322,17 @@ class VaultBackupManagerInstrumentedTest {
         assertEquals(2, prepared.preview.header.schemaVersion)
         assertEquals(2, prepared.preview.transactionCount)
         assertEquals(1, prepared.preview.accountCount)
-        assertFalse(prepared.preview.requiresSchemaMigration)
+        assertTrue(prepared.preview.requiresSchemaMigration)
 
         val restoreResult = manager.commitRestore(
             prepared = prepared,
             localDek = localDek.copyOf(),
             targetDatabaseName = restoredDbName,
             activeDatabase = null,
-            appVersion = "1.0.0",
+            appVersion = "1.0",
             fileName = "v2.vault",
         )
-        assertEquals(2, restoreResult.restoredSchemaVersion)
+        assertEquals(3, restoreResult.restoredSchemaVersion)
 
         val restoredFile = context.getDatabasePath(restoredDbName)
         val fileHeader = restoredFile.inputStream().use { stream ->
@@ -349,8 +349,62 @@ class VaultBackupManagerInstrumentedTest {
         try {
             val profile = restoredDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
             assertEquals("Usuario Sintetico v2", profile?.displayName)
+            assertEquals("LAST_PURCHASE", profile?.priceComparisonWindow)
             assertEquals(2, restoredDb.transactionDao().listAll().size)
             assertEquals(1, restoredDb.budgetDao().listByMonth("2026-12").size)
+            assertEquals(BackupOperation.RESTORE.name, restoredDb.backupHistoryDao().getLatest()?.operation)
+        } finally {
+            restoredDb.close()
+        }
+
+        assertTrue(stagingRoot.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun restoreFrozenV3Fixture_decryptsValidatesAndPreservesShoppingHistoryAndAliases() = runBlocking {
+        val stagingRoot = newTempDir("vault_frozen_v3_staging")
+        val restoredDbName = "vault-frozen-v3.db".also(createdDbNames::add)
+        val localDek = newDek()
+        val manager = VaultBackupManager(context = context, codec = codec, stagingRootDir = stagingRoot)
+        val password = "jota-synthetic-v3-fixture".toCharArray()
+        val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
+
+        val prepared = testAssets.open("v3.vault").use { stream ->
+            manager.prepareRestore(
+                vaultStream = stream,
+                password = password,
+                maxSupportedSchemaVersion = JotaDatabase.CURRENT_SCHEMA_VERSION,
+            )
+        }
+        assertEquals(3, prepared.preview.header.schemaVersion)
+        assertEquals(2, prepared.preview.transactionCount)
+        assertEquals(1, prepared.preview.accountCount)
+        assertFalse(prepared.preview.requiresSchemaMigration)
+
+        val restoreResult = manager.commitRestore(
+            prepared = prepared,
+            localDek = localDek.copyOf(),
+            targetDatabaseName = restoredDbName,
+            activeDatabase = null,
+            appVersion = "1.0",
+            fileName = "v3.vault",
+        )
+        assertEquals(3, restoreResult.restoredSchemaVersion)
+
+        val restoredDb = JotaDatabaseFactory.open(context, localDek.copyOf(), restoredDbName)
+        try {
+            val profile = restoredDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
+            assertEquals("Usuario Sintetico v3", profile?.displayName)
+            assertEquals("DAYS_30", profile?.priceComparisonWindow)
+
+            val history = restoredDb.shoppingSessionDao().getCompletedHistoryItems(limit = 20)
+            assertEquals(2, history.size)
+            assertEquals(5_000_000L, history.first().massMg)
+            assertTrue("tio joao" in restoredDb.shoppingSessionDao().getDistinctBrands())
+
+            val aliases = restoredDb.productAliasDao().getAll()
+            assertEquals(1, aliases.size)
+            assertEquals("SAME_PRODUCT", aliases.first().relation)
             assertEquals(BackupOperation.RESTORE.name, restoredDb.backupHistoryDao().getLatest()?.operation)
         } finally {
             restoredDb.close()

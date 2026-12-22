@@ -234,7 +234,47 @@ object JotaMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Issue #23: drop partial unique index created outside Room @Index so schema validation succeeds.
+            db.execSQL("DROP INDEX IF EXISTS `idx_tx_sources_source_external_unique`")
+
+            db.execSQL(
+                "ALTER TABLE `local_profile` ADD COLUMN `price_comparison_window` TEXT NOT NULL DEFAULT 'LAST_PURCHASE'",
+            )
+
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `brand_raw` TEXT")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `brand_norm` TEXT")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `canonical_product_key` TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `dosage_mcg` INTEGER")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `dosage_unit` TEXT")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `mass_mg` INTEGER")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `volume_micro_l` INTEGER")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `pack_count` INTEGER")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `is_per_kg` INTEGER NOT NULL DEFAULT 0")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_shopping_items_canonical_created` " +
+                    "ON `shopping_session_items` (`canonical_product_key` ASC, `created_at` DESC)",
+            )
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `product_aliases` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`source_key` TEXT NOT NULL, " +
+                    "`target_key` TEXT NOT NULL, " +
+                    "`relation` TEXT NOT NULL, " +
+                    "`known_brand_norm` TEXT, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`))",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `idx_product_aliases_pair_unique` " +
+                    "ON `product_aliases` (`source_key`, `target_key`)",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }
 
 /**

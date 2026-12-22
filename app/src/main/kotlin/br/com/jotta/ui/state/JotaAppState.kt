@@ -14,6 +14,7 @@ import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
+import br.com.jotta.core.data.local.entity.ProductAliasEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
@@ -40,6 +41,13 @@ import br.com.jotta.core.domain.model.ThemePreset
 import br.com.jotta.core.domain.model.TransactionDirection
 import br.com.jotta.core.domain.model.TransactionStatus
 import br.com.jotta.core.domain.model.TransactionSummaryItem
+import br.com.jotta.core.domain.price.DosageUnit
+import br.com.jotta.core.domain.price.HistoricalProductPrice
+import br.com.jotta.core.domain.price.ParsedProductIdentity
+import br.com.jotta.core.domain.price.ProductAliasRelation
+import br.com.jotta.core.domain.price.ProductAliasRule
+import br.com.jotta.core.domain.price.ProductIdentityParser
+import br.com.jotta.core.domain.price.ProductMeasureSignature
 import br.com.jotta.core.domain.receipt.ReceiptDocumentParser
 import br.com.jotta.core.vault.manager.PreparedVaultRestore
 import br.com.jotta.core.vault.manager.VaultExportResult
@@ -67,6 +75,12 @@ data class ImportSummary(
     val discardedExact: Int,
     val probableDuplicates: Int,
     val skippedInvalid: Int,
+)
+
+data class PriceHistoryContext(
+    val history: List<HistoricalProductPrice> = emptyList(),
+    val aliases: List<ProductAliasRule> = emptyList(),
+    val knownUserBrands: Set<String> = emptySet(),
 )
 
 /**
@@ -341,28 +355,134 @@ class JotaAppState(
         priceKind: PriceKind,
         minQtyMilli: Long = ExactMoneyMath.MILLI_SCALE,
         candidates: List<OcrPriceCandidate> = emptyList(),
+        identity: ParsedProductIdentity? = null,
     ) = withContext(Dispatchers.IO) {
         require(unitPriceCents > 0L) { "unitPriceCents must be positive" }
         require(quantityMilli > 0L) { "quantityMilli must be positive" }
         val dao = container.database.shoppingSessionDao()
         val session = dao.getById(sessionId) ?: return@withContext
         val lineTotalCents = ExactMoneyMath.lineTotalCents(unitPriceCents, quantityMilli)
+        val cleanLabel = label.trim().ifEmpty { "Item" }
+        val resolvedIdentity = identity ?: ProductIdentityParser.parse(
+            rawLabel = cleanLabel,
+            isPerKgHint = priceKind == PriceKind.PER_KG,
+        )
+        val measure = resolvedIdentity.measureSignature
         val item = ShoppingSessionItemEntity(
             id = EntityId.newUuidV4(),
             sessionId = sessionId,
-            label = label.trim().ifEmpty { "Item" },
+            label = cleanLabel,
             unitPriceCents = unitPriceCents,
             quantityMilli = quantityMilli,
             lineTotalCents = lineTotalCents,
             priceKind = priceKind.name,
             minQtyMilli = minQtyMilli,
             ocrCandidatesJson = encodeOcrCandidatesJson(candidates),
+            brandRaw = resolvedIdentity.brandRaw,
+            brandNorm = resolvedIdentity.brandNorm,
+            canonicalProductKey = resolvedIdentity.canonicalProductKey,
+            dosageMcg = measure.dosageMcg,
+            dosageUnit = measure.dosageUnit?.name,
+            massMg = measure.massMg,
+            volumeMicroL = measure.volumeMicroL,
+            packCount = measure.packCount,
+            isPerKg = measure.isPerKg,
             createdAt = System.currentTimeMillis(),
         )
         dao.upsertItem(item)
         val total = dao.listItems(sessionId).sumOf { it.lineTotalCents }
         dao.upsertSession(session.copy(totalCents = total))
         _statusMessage.value = "Item adicionado ao carrinho."
+    }
+
+    suspend fun loadPriceHistoryContext(limit: Int = 1000): PriceHistoryContext = withContext(Dispatchers.IO) {
+        val db = container.database
+        val rows = db.shoppingSessionDao().getCompletedHistoryItems(limit = limit)
+        val brands = db.shoppingSessionDao().getDistinctBrands().toSet()
+        val aliases = db.productAliasDao().getAll().mapNotNull { entity ->
+            runCatching {
+                ProductAliasRule(
+                    sourceKey = entity.sourceKey,
+                    targetKey = entity.targetKey,
+                    relation = ProductAliasRelation.valueOf(entity.relation),
+                )
+            }.getOrNull()
+        }
+        val history = rows.map { row ->
+            val dosageUnit = row.dosageUnit?.let { raw -> runCatching { DosageUnit.valueOf(raw) }.getOrNull() }
+            val sig = ProductMeasureSignature(
+                dosageMcg = row.dosageMcg,
+                dosageUnit = dosageUnit,
+                massMg = row.massMg,
+                volumeMicroL = row.volumeMicroL,
+                packCount = row.packCount,
+                isPerKg = row.isPerKg,
+            )
+            // Backfill legacy v2 rows dynamically if canonical key was empty.
+            val effectiveKey = row.canonicalProductKey.ifBlank {
+                ProductIdentityParser.parse(
+                    rawLabel = row.label,
+                    explicitBrand = row.brandRaw,
+                    knownUserBrands = brands,
+                    isPerKgHint = row.isPerKg,
+                ).canonicalProductKey
+            }
+            val effectiveSig = if (row.canonicalProductKey.isNotBlank() || sig.hasExplicitMeasure || sig.isPerKg) {
+                sig
+            } else {
+                ProductIdentityParser.parse(
+                    rawLabel = row.label,
+                    explicitBrand = row.brandRaw,
+                    knownUserBrands = brands,
+                    isPerKgHint = row.isPerKg,
+                ).measureSignature
+            }
+            HistoricalProductPrice(
+                itemId = row.itemId,
+                sessionId = row.sessionId,
+                storeName = row.storeName,
+                label = row.label,
+                brandRaw = row.brandRaw,
+                brandNorm = row.brandNorm,
+                canonicalProductKey = effectiveKey,
+                measureSignature = effectiveSig,
+                unitPriceCents = row.unitPriceCents,
+                recordedAtEpochMs = row.createdAt,
+            )
+        }
+        PriceHistoryContext(
+            history = history,
+            aliases = aliases,
+            knownUserBrands = brands,
+        )
+    }
+
+    suspend fun saveProductAlias(
+        sourceKey: String,
+        targetKey: String,
+        relation: ProductAliasRelation,
+        knownBrandNorm: String? = null,
+    ) = withContext(Dispatchers.IO) {
+        if (sourceKey.isBlank() || targetKey.isBlank() || sourceKey == targetKey) return@withContext
+        val (orderedSource, orderedTarget) = if (sourceKey <= targetKey) {
+            sourceKey to targetKey
+        } else {
+            targetKey to sourceKey
+        }
+        container.database.productAliasDao().upsert(
+            ProductAliasEntity(
+                id = EntityId.newUuidV4(),
+                sourceKey = orderedSource,
+                targetKey = orderedTarget,
+                relation = relation.name,
+                knownBrandNorm = knownBrandNorm?.takeIf { it.isNotBlank() },
+                createdAt = System.currentTimeMillis(),
+            ),
+        )
+        _statusMessage.value = when (relation) {
+            ProductAliasRelation.SAME_PRODUCT -> "Produtos vinculados para comparação futura."
+            ProductAliasRelation.NOT_SAME -> "Comparação bloqueada para este par."
+        }
     }
 
     suspend fun removeShoppingSessionItem(sessionId: String, itemId: String) = withContext(Dispatchers.IO) {

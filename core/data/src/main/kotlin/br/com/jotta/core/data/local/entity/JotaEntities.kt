@@ -323,6 +323,11 @@ data class ShoppingSessionEntity(
     ],
     indices = [
         Index(value = ["session_id"], name = "idx_shopping_items_session"),
+        Index(
+            value = ["canonical_product_key", "created_at"],
+            orders = [Index.Order.ASC, Index.Order.DESC],
+            name = "idx_shopping_items_canonical_created",
+        ),
     ],
 )
 data class ShoppingSessionItemEntity(
@@ -345,6 +350,50 @@ data class ShoppingSessionItemEntity(
     val minQtyMilli: Long = 1_000L,
     @ColumnInfo(name = "ocr_candidates_json")
     val ocrCandidatesJson: String? = null,
+    @ColumnInfo(name = "brand_raw")
+    val brandRaw: String? = null,
+    @ColumnInfo(name = "brand_norm")
+    val brandNorm: String? = null,
+    @ColumnInfo(name = "canonical_product_key", defaultValue = "''")
+    val canonicalProductKey: String = "",
+    @ColumnInfo(name = "dosage_mcg")
+    val dosageMcg: Long? = null,
+    @ColumnInfo(name = "dosage_unit")
+    val dosageUnit: String? = null,
+    @ColumnInfo(name = "mass_mg")
+    val massMg: Long? = null,
+    @ColumnInfo(name = "volume_micro_l")
+    val volumeMicroL: Long? = null,
+    @ColumnInfo(name = "pack_count")
+    val packCount: Int? = null,
+    @ColumnInfo(name = "is_per_kg", defaultValue = "0")
+    val isPerKg: Boolean = false,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+)
+
+@Entity(
+    tableName = "product_aliases",
+    indices = [
+        Index(
+            value = ["source_key", "target_key"],
+            unique = true,
+            name = "idx_product_aliases_pair_unique",
+        ),
+    ],
+)
+data class ProductAliasEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "source_key")
+    val sourceKey: String,
+    @ColumnInfo(name = "target_key")
+    val targetKey: String,
+    @ColumnInfo(name = "relation")
+    val relation: String,
+    @ColumnInfo(name = "known_brand_norm")
+    val knownBrandNorm: String? = null,
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
 )
