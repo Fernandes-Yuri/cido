@@ -49,6 +49,8 @@ import java.time.LocalDate
 import java.time.ZoneOffset
 import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
 import br.com.jotta.core.data.local.entity.TransactionSourceEntity
 import br.com.jotta.core.designsystem.components.DuplicateComparisonCard
@@ -63,6 +65,7 @@ import br.com.jotta.core.domain.model.RuleSource
 import br.com.jotta.core.domain.model.TransactionDirection
 import br.com.jotta.core.domain.model.TransactionStatus
 import br.com.jotta.core.domain.normalize.PtBrNormalizer
+import br.com.jotta.ui.resumo.OpenShoppingListCard
 import br.com.jotta.ui.state.JotaAppState
 
 enum class ExtratoFilter(val label: String) {
@@ -81,6 +84,10 @@ fun ExtratoScreen(
     categories: List<CategoryEntity>,
     transactions: List<TransactionEntity>,
     openDuplicates: List<DuplicateCandidateEntity>,
+    openShoppingSession: ShoppingSessionEntity? = null,
+    openShoppingItems: List<ShoppingSessionItemEntity> = emptyList(),
+    onContinueShoppingList: () -> Unit = {},
+    onReviewShoppingList: () -> Unit = {},
     selectedFilter: ExtratoFilter,
     onSelectFilter: (ExtratoFilter) -> Unit,
     onMergeDuplicate: (String) -> Unit,
@@ -128,6 +135,18 @@ fun ExtratoScreen(
     ) {
         item {
             Text("Extrato", style = JotaTextStyles.headline, color = neutrals.textPrimary)
+        }
+
+        if (openShoppingSession != null && openShoppingItems.isNotEmpty()) {
+            item {
+                OpenShoppingListCard(
+                    session = openShoppingSession,
+                    items = openShoppingItems,
+                    hideBalances = hideBalances,
+                    onContinue = onContinueShoppingList,
+                    onReview = onReviewShoppingList,
+                )
+            }
         }
 
         item {

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -29,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import br.com.jotta.core.data.local.entity.BudgetEntity
 import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
 import br.com.jotta.core.designsystem.components.BudgetProgressBar
 import br.com.jotta.core.designsystem.components.MoneyText
@@ -69,6 +73,10 @@ fun ResumoScreen(
     budgets: List<BudgetEntity>,
     goals: List<GoalEntity>,
     openDuplicatesCount: Int,
+    openShoppingSession: ShoppingSessionEntity? = null,
+    openShoppingItems: List<ShoppingSessionItemEntity> = emptyList(),
+    onContinueShoppingList: () -> Unit = {},
+    onReviewShoppingList: () -> Unit = {},
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onToggleHideBalances: () -> Unit,
@@ -203,6 +211,18 @@ fun ResumoScreen(
                         }
                     }
                 }
+            }
+        }
+
+        if (openShoppingSession != null && openShoppingItems.isNotEmpty()) {
+            item {
+                OpenShoppingListCard(
+                    session = openShoppingSession,
+                    items = openShoppingItems,
+                    hideBalances = hideBalances,
+                    onContinue = onContinueShoppingList,
+                    onReview = onReviewShoppingList,
+                )
             }
         }
 
@@ -716,5 +736,79 @@ private fun EditGoalDialog(
                 TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancelar") }
             },
         )
+    }
+}
+
+@Composable
+internal fun OpenShoppingListCard(
+    session: ShoppingSessionEntity,
+    items: List<ShoppingSessionItemEntity>,
+    hideBalances: Boolean,
+    onContinue: () -> Unit,
+    onReview: () -> Unit,
+) {
+    val neutrals = JotaTheme.neutrals
+    val semantics = JotaTheme.semantics
+    val subtotalCents = remember(items) { items.sumOf { it.lineTotalCents } }
+    val storeLabel = session.storeName?.takeIf { it.isNotBlank() }
+
+    Surface(
+        shape = JotaShapes.card,
+        color = semantics.neutralInfoContainer,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(JotaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (storeLabel != null) {
+                            "Lista em andamento · $storeLabel"
+                        } else {
+                            "Lista de compras em andamento"
+                        },
+                        style = JotaTextStyles.title,
+                        color = neutrals.textPrimary,
+                    )
+                    Text(
+                        text = "${items.size} ${if (items.size == 1) "item" else "itens"} · rascunho não contabilizado no saldo até finalizar",
+                        style = JotaTextStyles.label,
+                        color = neutrals.textSecondary,
+                    )
+                }
+                MoneyText(
+                    amountCents = subtotalCents,
+                    masked = hideBalances,
+                    style = JotaTextStyles.moneyRow,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+            ) {
+                OutlinedButton(
+                    onClick = onContinue,
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Continuar", maxLines = 1) }
+                Button(
+                    onClick = onReview,
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Finalizar", maxLines = 1) }
+            }
+        }
     }
 }

@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import br.com.jotta.core.data.local.entity.AccountEntity
 import br.com.jotta.core.data.local.entity.BackupHistoryEntity
 import br.com.jotta.core.data.local.entity.BudgetEntity
@@ -39,7 +40,7 @@ interface AccountDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(account: AccountEntity): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(account: AccountEntity)
 }
 
@@ -57,7 +58,7 @@ interface CategoryDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAllIgnore(categories: List<CategoryEntity>)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(category: CategoryEntity)
 
     @Query("UPDATE categories SET is_archived = 1 WHERE id = :id")
@@ -140,7 +141,7 @@ interface TransactionDao {
     )
     suspend fun sumExpenseByCategoryInPeriod(startEpochMs: Long, endEpochMs: Long): List<CategoryTotalRow>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsert(transaction: TransactionEntity)
 
     @Query("UPDATE transactions SET status = :status, merged_into_id = :mergedIntoId, updated_at = :updatedAt WHERE id = :id")
@@ -288,11 +289,17 @@ interface ShoppingSessionDao {
     @Query("SELECT DISTINCT brand_norm FROM shopping_session_items WHERE brand_norm IS NOT NULL AND brand_norm != ''")
     suspend fun getDistinctBrands(): List<String>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertSession(session: ShoppingSessionEntity)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun upsertItem(item: ShoppingSessionItemEntity)
+
+    @Query("UPDATE shopping_sessions SET total_cents = :totalCents WHERE id = :id")
+    suspend fun updateTotal(id: String, totalCents: Long)
+
+    @Query("UPDATE shopping_sessions SET store_name = :storeName WHERE id = :id")
+    suspend fun updateStoreName(id: String, storeName: String?)
 
     @Query("DELETE FROM shopping_session_items WHERE id = :itemId")
     suspend fun deleteItem(itemId: String)

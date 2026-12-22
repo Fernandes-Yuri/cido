@@ -171,6 +171,7 @@ fun JotaAppRoot(
     var showFabMenu by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
     var showOcrScanner by remember { mutableStateOf(false) }
+    var openScannerInCart by remember { mutableStateOf(false) }
 
     val ofxLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
@@ -275,7 +276,15 @@ fun JotaAppRoot(
                     showManualDialog = showManualDialog,
                     onShowManualDialogChange = { showManualDialog = it },
                     showOcrScanner = showOcrScanner,
-                    onShowOcrScannerChange = { showOcrScanner = it },
+                    onShowOcrScannerChange = { show ->
+                        if (!show) openScannerInCart = false
+                        showOcrScanner = show
+                    },
+                    openScannerInCart = openScannerInCart,
+                    onOpenScannerInCart = {
+                        openScannerInCart = true
+                        showOcrScanner = true
+                    },
                     onLaunchOfx = { ofxLauncher.launch(arrayOf("*/*")) },
                     onLaunchCsv = { csvLauncher.launch(arrayOf("text/*", "*/*")) },
                     onLaunchReceipt = { receiptLauncher.launch(arrayOf("application/pdf", "image/*")) },
@@ -302,6 +311,8 @@ private fun JotaMainScaffold(
     onShowManualDialogChange: (Boolean) -> Unit,
     showOcrScanner: Boolean,
     onShowOcrScannerChange: (Boolean) -> Unit,
+    openScannerInCart: Boolean,
+    onOpenScannerInCart: () -> Unit,
     onLaunchOfx: () -> Unit,
     onLaunchCsv: () -> Unit,
     onLaunchReceipt: () -> Unit,
@@ -312,6 +323,8 @@ private fun JotaMainScaffold(
     val budgets by appState.budgets.collectAsState(initial = emptyList())
     val goals by appState.goals.collectAsState(initial = emptyList())
     val openDuplicates by appState.openDuplicates.collectAsState(initial = emptyList())
+    val openShoppingSession by appState.openShoppingSession.collectAsState(initial = null)
+    val openShoppingItems by appState.openShoppingItems.collectAsState(initial = emptyList())
 
     Scaffold(
         containerColor = JotaTheme.neutrals.bgCanvas,
@@ -383,6 +396,10 @@ private fun JotaMainScaffold(
                     budgets = budgets,
                     goals = goals,
                     openDuplicatesCount = openDuplicates.size,
+                    openShoppingSession = openShoppingSession,
+                    openShoppingItems = openShoppingItems,
+                    onContinueShoppingList = { onShowOcrScannerChange(true) },
+                    onReviewShoppingList = onOpenScannerInCart,
                     onPreviousMonth = appState::selectPreviousMonth,
                     onNextMonth = appState::selectNextMonth,
                     onToggleHideBalances = { scope.launch { appState.toggleHideBalances() } },
@@ -416,6 +433,10 @@ private fun JotaMainScaffold(
                     categories = categories,
                     transactions = transactions,
                     openDuplicates = openDuplicates,
+                    openShoppingSession = openShoppingSession,
+                    openShoppingItems = openShoppingItems,
+                    onContinueShoppingList = { onShowOcrScannerChange(true) },
+                    onReviewShoppingList = onOpenScannerInCart,
                     selectedFilter = extratoFilter,
                     onSelectFilter = onSelectExtratoFilter,
                     onMergeDuplicate = { id -> scope.launch { appState.mergeDuplicate(id) } },
@@ -458,6 +479,7 @@ private fun JotaMainScaffold(
             ocrPreference = ocrPref,
             defaultPriceWindow = PriceComparisonWindow.fromStored(activeProfile.priceComparisonWindow),
             hideBalances = activeProfile.hideBalancesDefault,
+            initialOpenCart = openScannerInCart,
             onDismiss = { onShowOcrScannerChange(false) },
         )
     }

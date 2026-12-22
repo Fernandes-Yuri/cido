@@ -119,6 +119,7 @@ import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.util.concurrent.Executors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -140,6 +141,7 @@ fun OcrScannerScreen(
     ocrPreference: OcrPricePreference,
     defaultPriceWindow: PriceComparisonWindow = PriceComparisonWindow.LAST_PURCHASE,
     hideBalances: Boolean = false,
+    initialOpenCart: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -194,10 +196,18 @@ fun OcrScannerScreen(
     var historyContext by remember { mutableStateOf(PriceHistoryContext()) }
     var selectedPriceWindow by remember(defaultPriceWindow) { mutableStateOf(defaultPriceWindow) }
     var showConfirmationSheet by remember { mutableStateOf(false) }
-    var showCartDialog by remember { mutableStateOf(false) }
+    var showCartDialog by remember(initialOpenCart) { mutableStateOf(initialOpenCart) }
+    var localFeedback by remember { mutableStateOf<String?>(null) }
     var parsedFullReceipt by remember { mutableStateOf<ParsedFullReceipt?>(null) }
     var parsedNfceQr by remember { mutableStateOf<ParsedNfceQrCode?>(null) }
     var showReceiptReviewSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(localFeedback) {
+        if (localFeedback != null) {
+            delay(2_800L)
+            localFeedback = null
+        }
+    }
 
     LaunchedEffect(Unit) {
         historyContext = appState.loadPriceHistoryContext()
@@ -512,6 +522,21 @@ fun OcrScannerScreen(
                 }
             }
 
+            localFeedback?.let { feedback ->
+                Surface(
+                    color = JotaTheme.semantics.incomeContainer,
+                    border = BorderStroke(1.dp, JotaTheme.semantics.income),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = feedback,
+                        style = JotaTextStyles.label,
+                        color = JotaTheme.semantics.income,
+                        modifier = Modifier.padding(horizontal = JotaSpacing.lg, vertical = JotaSpacing.sm),
+                    )
+                }
+            }
+
             // Persistent bottom cart bar bound to real Room ShoppingSession
             Surface(
                 color = JotaTheme.neutrals.bgSurface,
@@ -533,18 +558,18 @@ fun OcrScannerScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.ShoppingCart,
-                            contentDescription = "Carrinho da sessão",
+                            contentDescription = "Lista em andamento",
                             tint = MaterialTheme.colorScheme.primary,
                         )
                         Column {
                             Text(
-                                text = "${sessionItems.size} ${if (sessionItems.size == 1) "item" else "itens"} no carrinho",
+                                text = "${sessionItems.size} ${if (sessionItems.size == 1) "item" else "itens"} na lista (rascunho)",
                                 style = JotaTextStyles.label,
                                 color = JotaTheme.neutrals.textSecondary,
                             )
                             MoneyText(
                                 amountCents = totalCents,
-                                masked = false,
+                                masked = hideBalances,
                                 style = JotaTextStyles.moneyRow,
                                 color = JotaTheme.neutrals.textPrimary,
                             )
@@ -598,6 +623,7 @@ fun OcrScannerScreen(
                         identity = identity,
                     )
                     historyContext = appState.loadPriceHistoryContext()
+                    localFeedback = "\"$label\" adicionado à lista (rascunho). Toque em Revisar para finalizar."
                 }
             },
         )
@@ -614,7 +640,10 @@ fun OcrScannerScreen(
             onDismiss = { showCartDialog = false },
             onRemoveItem = { itemId ->
                 val sessionId = openSession?.id ?: return@ShoppingCartDialog
-                scope.launch { appState.removeShoppingSessionItem(sessionId, itemId) }
+                scope.launch {
+                    appState.removeShoppingSessionItem(sessionId, itemId)
+                    localFeedback = "Item removido da lista."
+                }
             },
             onCancelSession = {
                 val sessionId = openSession?.id ?: run {
@@ -622,7 +651,10 @@ fun OcrScannerScreen(
                     return@ShoppingCartDialog
                 }
                 showCartDialog = false
-                scope.launch { appState.cancelShoppingSession(sessionId) }
+                scope.launch {
+                    appState.cancelShoppingSession(sessionId)
+                    localFeedback = "Lista de compras cancelada."
+                }
             },
             onFinalize = { storeName, categoryId, subcategoryId ->
                 val sessionId = openSession?.id ?: return@ShoppingCartDialog
@@ -634,6 +666,8 @@ fun OcrScannerScreen(
                     val txId = appState.finalizeShoppingSession(sessionId, categoryId, subcategoryId)
                     if (txId != null) {
                         onDismiss()
+                    } else {
+                        localFeedback = "Não foi possível finalizar: adicione ao menos um item."
                     }
                 }
             },
@@ -1283,9 +1317,14 @@ private fun ShoppingCartDialog(
             verticalArrangement = Arrangement.spacedBy(JotaSpacing.md),
         ) {
             Text(
-                text = "Carrinho da compra",
+                text = "Lista em andamento (rascunho)",
                 style = JotaTextStyles.title,
                 color = JotaTheme.neutrals.textPrimary,
+            )
+            Text(
+                text = "Ainda não lançada no Extrato. Ao finalizar, o total vira uma despesa confirmada.",
+                style = JotaTextStyles.label,
+                color = JotaTheme.neutrals.textSecondary,
             )
 
             OutlinedTextField(
@@ -1421,10 +1460,10 @@ private fun ShoppingCartDialog(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Total da sessão", style = JotaTextStyles.title, color = JotaTheme.neutrals.textPrimary)
+                Text("Subtotal da lista", style = JotaTextStyles.title, color = JotaTheme.neutrals.textPrimary)
                 MoneyText(
                     amountCents = totalCents,
-                    masked = false,
+                    masked = hideBalances,
                     style = JotaTextStyles.title,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -1462,7 +1501,7 @@ private fun ShoppingCartDialog(
                         .weight(1f)
                         .heightIn(min = JotaSpacing.minTouchTarget),
                 ) {
-                    Text("Finalizar compra", maxLines = 1)
+                    Text("Finalizar e lançar", maxLines = 1)
                 }
             }
         }
