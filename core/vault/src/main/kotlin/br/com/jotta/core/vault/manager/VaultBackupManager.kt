@@ -37,6 +37,11 @@ data class VaultRestorePreview(
     val accountCount: Int,
     val categoryCount: Int,
     val requiresSchemaMigration: Boolean,
+    val shoppingSessionCount: Int = 0,
+    val shoppingItemCount: Int = 0,
+    val budgetCount: Int = 0,
+    val goalCount: Int = 0,
+    val allowlistCount: Int = 0,
 )
 
 class PreparedVaultRestore internal constructor(
@@ -392,6 +397,11 @@ class VaultBackupManager(
                 accountCount = countIfTableExists(sqliteDb, "accounts"),
                 categoryCount = countIfTableExists(sqliteDb, "categories"),
                 requiresSchemaMigration = header.schemaVersion < appSchemaVersion,
+                shoppingSessionCount = countIfTableExists(sqliteDb, "shopping_sessions"),
+                shoppingItemCount = countIfTableExists(sqliteDb, "shopping_session_items"),
+                budgetCount = countIfTableExists(sqliteDb, "budgets"),
+                goalCount = countIfTableExists(sqliteDb, "goals"),
+                allowlistCount = countIfTableExists(sqliteDb, "notification_allowlist"),
             )
         }
     }

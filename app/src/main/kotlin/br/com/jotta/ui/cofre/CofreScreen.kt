@@ -28,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -105,6 +106,7 @@ fun CofreScreen(
     var driveBackupList by remember { mutableStateOf<List<BackupRemoteRef>?>(null) }
     var pendingDriveRestoreRef by remember { mutableStateOf<BackupRemoteRef?>(null) }
     var isDriveBusy by remember { mutableStateOf(false) }
+    var busyMessage by remember { mutableStateOf<String?>(null) }
     var showAddAppDialog by remember { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
     var showNlsDiagSheet by remember { mutableStateOf(false) }
@@ -194,6 +196,7 @@ fun CofreScreen(
                     onClick = {
                         exportLauncher.launch(VaultCodec.suggestedVaultFileName(JotaDatabase.CURRENT_SCHEMA_VERSION))
                     },
+                    enabled = !isDriveBusy,
                     shape = JotaShapes.control,
                     modifier = Modifier
                         .weight(1f)
@@ -202,11 +205,34 @@ fun CofreScreen(
 
                 OutlinedButton(
                     onClick = { restoreLauncher.launch(arrayOf("*/*")) },
+                    enabled = !isDriveBusy,
                     shape = JotaShapes.control,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = JotaSpacing.minTouchTarget),
                 ) { Text("Restaurar .vault") }
+            }
+        }
+
+        if (isDriveBusy || busyMessage != null) {
+            item {
+                Surface(
+                    shape = JotaShapes.control,
+                    color = semantics.neutralInfoContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(JotaSpacing.md),
+                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    ) {
+                        Text(
+                            text = busyMessage ?: "Processando cofre...",
+                            style = JotaTextStyles.label,
+                            color = neutrals.textPrimary,
+                        )
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
+                }
             }
         }
 
@@ -287,6 +313,7 @@ fun CofreScreen(
                             OutlinedButton(
                                 onClick = {
                                     isDriveBusy = true
+                                    busyMessage = "Consultando backups na pasta privada do Google Drive..."
                                     scope.launch {
                                         try {
                                             val refs = appState.listGoogleDriveBackups()
@@ -299,6 +326,7 @@ fun CofreScreen(
                                             appState.showMessage(e.message ?: "Falha ao listar backups no Drive.")
                                         } finally {
                                             isDriveBusy = false
+                                            busyMessage = null
                                         }
                                     }
                                 },
@@ -627,6 +655,8 @@ fun CofreScreen(
             onDismiss = { pendingExportUri = null },
             onConfirm = { password ->
                 pendingExportUri = null
+                isDriveBusy = true
+                busyMessage = "Cifrando (Argon2id) e exportando .vault local..."
                 scope.launch {
                     try {
                         appState.exportVaultToUri(uri, password)
@@ -634,6 +664,8 @@ fun CofreScreen(
                         appState.showMessage(e.message ?: "Falha ao exportar .vault.")
                     } finally {
                         password.fill('\u0000')
+                        isDriveBusy = false
+                        busyMessage = null
                     }
                 }
             },
@@ -648,6 +680,8 @@ fun CofreScreen(
             onDismiss = { pendingRestoreUri = null },
             onConfirm = { password ->
                 pendingRestoreUri = null
+                isDriveBusy = true
+                busyMessage = "Decifrando e verificando integridade do backup local..."
                 scope.launch {
                     try {
                         preparedRestoreMeta = "backup-local.vault" to BackupDestination.LOCAL_SAF
@@ -656,6 +690,8 @@ fun CofreScreen(
                         appState.showMessage(e.message ?: "Falha ao abrir .vault.")
                     } finally {
                         password.fill('\u0000')
+                        isDriveBusy = false
+                        busyMessage = null
                     }
                 }
             },
@@ -673,8 +709,10 @@ fun CofreScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs)) {
                     Text("Backup validado com sucesso (SHA-256 + integridade SQLite).")
                     Text("Transações: ${prepared.preview.transactionCount}")
-                    Text("Contas: ${prepared.preview.accountCount}")
-                    Text("Categorias: ${prepared.preview.categoryCount}")
+                    Text("Listas / Itens de compra: ${prepared.preview.shoppingSessionCount} / ${prepared.preview.shoppingItemCount}")
+                    Text("Orçamentos / Metas: ${prepared.preview.budgetCount} / ${prepared.preview.goalCount}")
+                    Text("Apps monitorados (NLS): ${prepared.preview.allowlistCount}")
+                    Text("Contas: ${prepared.preview.accountCount} • Categorias: ${prepared.preview.categoryCount}")
                     Text("schemaVersion=${prepared.preview.header.schemaVersion}", style = JotaTextStyles.monoMeta)
                     if (prepared.preview.requiresSchemaMigration) {
                         Text(
@@ -689,12 +727,17 @@ fun CofreScreen(
                 TextButton(
                     onClick = {
                         preparedRestore = null
+                        isDriveBusy = true
+                        busyMessage = "Re-criptografando banco local e finalizando restauração..."
                         scope.launch {
                             try {
                                 val (fileName, destination) = preparedRestoreMeta
                                 appState.commitVaultRestore(prepared, fileName, destination)
                             } catch (e: Throwable) {
                                 appState.showMessage(e.message ?: "Falha ao restaurar .vault.")
+                            } finally {
+                                isDriveBusy = false
+                                busyMessage = null
                             }
                         }
                     },
@@ -720,6 +763,7 @@ fun CofreScreen(
             onConfirm = { password ->
                 showDriveExportPassword = false
                 isDriveBusy = true
+                busyMessage = "Cifrando (Argon2id) e enviando .vault ao Google Drive..."
                 scope.launch {
                     try {
                         appState.exportVaultToGoogleDrive(password)
@@ -728,6 +772,7 @@ fun CofreScreen(
                     } finally {
                         password.fill('\u0000')
                         isDriveBusy = false
+                        busyMessage = null
                     }
                 }
             },
@@ -780,6 +825,7 @@ fun CofreScreen(
             onConfirm = { password ->
                 pendingDriveRestoreRef = null
                 isDriveBusy = true
+                busyMessage = "Baixando e verificando integridade do backup no Drive..."
                 scope.launch {
                     try {
                         preparedRestoreMeta = ref.fileName to BackupDestination.GDRIVE_APPDATA
@@ -789,6 +835,7 @@ fun CofreScreen(
                     } finally {
                         password.fill('\u0000')
                         isDriveBusy = false
+                        busyMessage = null
                     }
                 }
             },

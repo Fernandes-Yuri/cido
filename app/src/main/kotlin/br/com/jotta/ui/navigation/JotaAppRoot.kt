@@ -258,6 +258,12 @@ fun JotaAppRoot(
                             appState.completeOnboarding(p, m, d, bio)
                         }
                     },
+                    onRestoreBackup = {
+                        scope.launch {
+                            currentTab = JotaTab.COFRE
+                            appState.completeOnboarding(previewPreset, previewMode, previewDynamic, false)
+                        }
+                    },
                 )
             }
 

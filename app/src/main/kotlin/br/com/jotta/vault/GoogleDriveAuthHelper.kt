@@ -52,7 +52,14 @@ object GoogleDriveAuthHelper {
                 }
                 .addOnFailureListener { error ->
                     val message = when {
-                        error is ApiException -> "Google Drive indisponível (código ${error.statusCode}). Verifique se o OAuth Android está configurado para br.com.jotta."
+                        error is ApiException && error.statusCode == 10 ->
+                            "Configuração OAuth pendente para br.com.jotta (código 10). Cadastre o Client ID Android com o SHA-1 do Google Play App Signing no GCP."
+                        error is ApiException && error.statusCode == 12501 ->
+                            "Autorização do Google Drive cancelada pelo usuário."
+                        error is ApiException && error.statusCode == 7 ->
+                            "Sem conexão de rede para autorizar o Google Drive (código 7)."
+                        error is ApiException ->
+                            "Google Drive indisponível (código ${error.statusCode}). Verifique se o OAuth Android está configurado para br.com.jotta."
                         else -> "Não foi possível autorizar o Google Drive neste aparelho."
                     }
                     onResult(DriveAuthOutcome.Unavailable(message))
@@ -82,7 +89,12 @@ object GoogleDriveAuthHelper {
                 DriveAuthOutcome.Unavailable("Nenhum token retornado após a autorização.")
             }
         } catch (e: ApiException) {
-            DriveAuthOutcome.Unavailable("Falha na autorização do Google Drive (código ${e.statusCode}).")
+            val msg = when (e.statusCode) {
+                10 -> "Configuração OAuth pendente para br.com.jotta (código 10). Verifique o SHA-1 do Play App Signing no GCP."
+                12501 -> "Autorização do Google Drive cancelada pelo usuário."
+                else -> "Falha na autorização do Google Drive (código ${e.statusCode})."
+            }
+            DriveAuthOutcome.Unavailable(msg)
         } catch (_: Throwable) {
             DriveAuthOutcome.Unavailable("Não foi possível concluir a autorização do Google Drive.")
         }
