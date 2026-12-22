@@ -93,8 +93,8 @@ class HornClauseRuleEngineTest {
         assertEquals("hc_mensalidade_academia", monthly.explanation.ruleId)
 
         // Small purchase under R$ 50,00 must NOT fire the custom clause.
-        val water = customEngine.classify(ClassificationInput("ACADEMIA FIT AGUA", "academia fit agua", TransactionDirection.EXPENSE, 600L))
-        assertEquals(RuleSource.FALLBACK, water.explanation.source)
+        val snack = customEngine.classify(ClassificationInput("ACADEMIA FIT GARRAFA", "academia fit garrafa", TransactionDirection.EXPENSE, 600L))
+        assertEquals(RuleSource.FALLBACK, snack.explanation.source)
     }
 
     @Test
