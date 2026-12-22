@@ -60,6 +60,8 @@ import br.com.jotta.core.vault.provider.GoogleDriveAppDataProvider
 import br.com.jotta.core.vault.provider.LocalSafBackupProvider
 import br.com.jotta.di.AppContainer
 import br.com.jotta.importing.OfflineReceiptExtractor
+import br.com.jotta.nls.NlsDiagnosticEvent
+import br.com.jotta.nls.NlsDiagnosticLogStore
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.time.Instant
@@ -858,6 +860,37 @@ class JotaAppState(
             )
             _statusMessage.value = "App atualizado na allowlist de notificações."
         }
+
+    suspend fun saveNotificationPackages(packages: List<String>, appLabel: String, enabled: Boolean = true) =
+        withContext(Dispatchers.IO) {
+            val now = System.currentTimeMillis()
+            val dao = container.database.notificationAllowlistDao()
+            val cleanPackages = packages.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            cleanPackages.forEach { pkg ->
+                dao.upsert(
+                    NotificationAllowlistEntity(
+                        packageName = pkg,
+                        appLabel = appLabel.trim(),
+                        isEnabled = enabled,
+                        updatedAt = now,
+                    ),
+                )
+            }
+            _statusMessage.value = if (cleanPackages.size > 1) {
+                "${cleanPackages.size} pacotes de $appLabel adicionados à allowlist."
+            } else {
+                "App atualizado na allowlist de notificações."
+            }
+        }
+
+    suspend fun readNlsDiagnosticEvents(): List<NlsDiagnosticEvent> = withContext(Dispatchers.IO) {
+        NlsDiagnosticLogStore(container.applicationContext).listRecent()
+    }
+
+    suspend fun clearNlsDiagnosticEvents() = withContext(Dispatchers.IO) {
+        NlsDiagnosticLogStore(container.applicationContext).clear()
+        _statusMessage.value = "Log local de notificações limpo."
+    }
 
     suspend fun toggleNotificationPackage(entry: NotificationAllowlistEntity, enabled: Boolean) =
         withContext(Dispatchers.IO) {

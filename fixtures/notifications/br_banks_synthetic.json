@@ -124,5 +124,77 @@
     "expectAccepted": false,
     "direction": null,
     "amountCents": null
+  },
+  {
+    "id": "bradesco_cartoes_compra",
+    "package": "br.com.bradesco.cartoes",
+    "title": "Bradesco Cartões",
+    "text": "Compra aprovada no credito R$ 145,80 em SUPERMERCADO VERDE",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 14580
+  },
+  {
+    "id": "bradesco_pix_out",
+    "package": "com.bradesco",
+    "title": "Pix enviado",
+    "text": "Pix enviado de R$ 65,00 para JOAO PEREIRA",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 6500
+  },
+  {
+    "id": "bradesco_pix_in",
+    "package": "com.bradesco.prime",
+    "title": "Pix recebido",
+    "text": "Pix recebido: R$ 400,00 de ANA CLARA",
+    "expectAccepted": true,
+    "direction": "INCOME",
+    "amountCents": 40000
+  },
+  {
+    "id": "itaucard_compra",
+    "package": "br.com.itau.itaucard",
+    "title": "Itaucard",
+    "text": "Compra aprovada R$ 82,50 em RESTAURANTE CENTRAL",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 8250
+  },
+  {
+    "id": "itau_pix_out",
+    "package": "com.itau",
+    "title": "Pix enviado",
+    "text": "Pix enviado no valor de R$ 120,00 para PADARIA SOL",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 12000
+  },
+  {
+    "id": "itau_pix_in",
+    "package": "com.itau.pers",
+    "title": "Pix recebido",
+    "text": "Pix recebido de R$ 95,00 de CARLOS LIMA",
+    "expectAccepted": true,
+    "direction": "INCOME",
+    "amountCents": 9500
+  },
+  {
+    "id": "mp_pix_out",
+    "package": "com.mercadopago.wallet",
+    "title": "Mercado Pago",
+    "text": "Pix enviado de R$ 58,90 para MERCADO BAIRRO",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 5890
+  },
+  {
+    "id": "mp_reembolso",
+    "package": "com.mercadopago.wallet",
+    "title": "Reembolso",
+    "text": "Devolucao recebida de R$ 49,90 de LOJA ONLINE",
+    "expectAccepted": true,
+    "direction": "INCOME",
+    "amountCents": 4990
   }
 ]
