@@ -88,4 +88,34 @@ class OcrPriceCandidateParserTest {
         assertEquals(5_490L, result.candidates.first().priceCents)
         assertEquals(PriceKind.PER_KG, result.candidates.first().priceKind)
     }
+
+    @Test
+    fun `roi ignores neighboring shelf tags and prevents horizontal modifier leakage`() {
+        val roi = NormalizedBounds(left = 0.25, top = 0.25, right = 0.75, bottom = 0.70)
+        val blocks = listOf(
+            // Left neighbor tag with CLUBE modifier far from center price
+            block("CLUBE APP R$ 5,00", 0.01, 0.42, 0.22, 0.50),
+            // Centered target tag
+            block("R$ 14,90", 0.36, 0.42, 0.64, 0.50),
+            // Right neighbor tag with ATACADO modifier
+            block("ATACADO LEVE 6 UN R$ 4,00", 0.78, 0.42, 0.99, 0.50),
+        )
+
+        val result = OcrPriceCandidateParser.parse(blocks, preference = OcrPricePreference.ASK, roi = roi)
+        assertEquals(1, result.candidates.size)
+        assertEquals(1_490L, result.candidates.first().priceCents)
+        assertEquals(PriceKind.REGULAR, result.candidates.first().priceKind)
+        assertNotNull(result.candidates.first().bounds)
+    }
+
+    @Test
+    fun `same line context does not leak across wide horizontal gap without roi`() {
+        val blocks = listOf(
+            block("CLUBE APP", 0.02, 0.40, 0.20, 0.48),
+            block("R$ 11,90", 0.45, 0.40, 0.68, 0.48),
+        )
+        val result = OcrPriceCandidateParser.parse(blocks, preference = OcrPricePreference.ASK)
+        assertEquals(1, result.candidates.size)
+        assertEquals(PriceKind.REGULAR, result.candidates.first().priceKind)
+    }
 }

@@ -146,4 +146,24 @@ class OcrShelfLabelParserTest {
     fun `returns null for empty OCR blocks`() {
         assertNull(OcrShelfLabelParser.parse(emptyList()))
     }
+
+    @Test
+    fun `roi and anchorBounds prefer centered product over partial top neighbor label`() {
+        val roi = NormalizedBounds(left = 0.15, top = 0.25, right = 0.85, bottom = 0.70)
+        val priceAnchor = NormalizedBounds(left = 0.35, top = 0.48, right = 0.65, bottom = 0.56)
+        val blocks = listOf(
+            OcrTextBlock("SHAMPOO ANTICASPA 400ML", NormalizedBounds(0.05, 0.02, 0.90, 0.08)),
+            OcrTextBlock("ARROZ BRANCO CAMIL 5KG", NormalizedBounds(0.24, 0.34, 0.76, 0.42)),
+            OcrTextBlock("R$ 27,90", priceAnchor),
+            OcrTextBlock("BISCOITO RECHEADO 140G", NormalizedBounds(0.05, 0.82, 0.90, 0.90)),
+        )
+        val draft = OcrShelfLabelParser.parse(
+            blocks = blocks,
+            roi = roi,
+            anchorBounds = priceAnchor,
+        )
+        assertNotNull(draft)
+        assertEquals("camil", draft!!.identity.brandNorm)
+        assertEquals(5_000_000L, draft.identity.measureSignature.massMg)
+    }
 }
