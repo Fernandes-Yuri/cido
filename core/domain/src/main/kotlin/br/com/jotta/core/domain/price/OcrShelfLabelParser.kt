@@ -20,7 +20,9 @@ object OcrShelfLabelParser {
         RegexOption.IGNORE_CASE,
     )
     private val PRICE_FRAGMENT_REGEX = Regex(
-        "r\\$\\s*\\d{1,5}(?:\\.\\d{3})*,\\d{2}|\\b\\d{1,4},\\d{2}\\b",
+        "(?:r\\s*\\$|\\brs\\b|\\$)\\s*\\d{1,5}(?:[.\\s]\\d{3})*(?:\\s*[.,]\\s*\\d{2})?|" +
+            "(?<![\\d.,])\\d{1,4}\\s*[.,]\\s*\\d{2}(?!\\s*(?:kg|g|gr|mg|mcg|ml|l|lt|cm|mm|m)\\b|\\d)|" +
+            "(?:r\\s*\\$|\\$)",
         RegexOption.IGNORE_CASE,
     )
     private val LONG_DIGIT_SEQ_REGEX = Regex("\\b\\d{6,}\\b")
@@ -135,7 +137,7 @@ object OcrShelfLabelParser {
     private fun cleanNoiseFromLine(raw: String): String {
         var line = PRICE_FRAGMENT_REGEX.replace(raw, " ")
         line = LONG_DIGIT_SEQ_REGEX.replace(line, " ")
-        return line.replace(Regex("\\s+"), " ").trim(' ', '-', ':', '|', '*')
+        return line.replace(Regex("\\s+"), " ").trim(' ', '-', ':', '|', '*', '/')
     }
 
     private fun isCandidateProductLine(line: String): Boolean {

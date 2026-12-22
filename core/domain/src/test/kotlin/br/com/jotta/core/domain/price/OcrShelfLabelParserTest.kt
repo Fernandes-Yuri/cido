@@ -166,4 +166,23 @@ class OcrShelfLabelParserTest {
         assertEquals("camil", draft!!.identity.brandNorm)
         assertEquals(5_000_000L, draft.identity.measureSignature.massMg)
     }
+
+    @Test
+    fun `strips inline prices before or after product name without losing title or measure`() {
+        val cases = listOf(
+            "Arroz Branco 5kg R$ 27,90" to "Arroz Branco 5KG",
+            "R$ 27,90 Arroz Branco 5kg" to "Arroz Branco 5KG",
+            "Arroz Branco 5kg R$ 27.90" to "Arroz Branco 5KG",
+            "R$ 27.90 Arroz Branco 5kg" to "Arroz Branco 5KG",
+            "Sabonete Dove 90g 4,99" to "Sabonete Dove 90G",
+            "4,99 Sabonete Dove 90g" to "Sabonete Dove 90G",
+            "Cafe Pilao 500g R$ 19, 90" to "Cafe Pilao 500G",
+            "Agua 500ml R$ 3" to "Agua 500ML",
+        )
+        for ((line, expectedTitle) in cases) {
+            val draft = OcrShelfLabelParser.parse(listOf(block(line, 0.40)))
+            assertNotNull("Expected draft for '$line'", draft)
+            assertEquals("Wrong title for '$line'", expectedTitle, draft!!.productName)
+        }
+    }
 }

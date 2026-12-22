@@ -1606,15 +1606,32 @@ private fun formatQuantityMilli(quantityMilli: Long, isWeight: Boolean): String 
 
 private fun Text.toOcrTextBlocks(imageWidth: Double, imageHeight: Double): List<OcrTextBlock> {
     if (imageWidth <= 0.0 || imageHeight <= 0.0) return emptyList()
-    return textBlocks.mapNotNull { block ->
-        val box = block.boundingBox ?: return@mapNotNull null
-        val left = (box.left.toDouble() / imageWidth).coerceIn(0.0, 1.0)
-        val top = (box.top.toDouble() / imageHeight).coerceIn(0.0, 1.0)
-        val right = (box.right.toDouble() / imageWidth).coerceIn(left, 1.0)
-        val bottom = (box.bottom.toDouble() / imageHeight).coerceIn(top, 1.0)
-        OcrTextBlock(
-            text = block.text,
-            bounds = NormalizedBounds(left = left, top = top, right = right, bottom = bottom),
-        )
+    return textBlocks.flatMap { block ->
+        val lines = block.lines
+        if (lines.isNotEmpty()) {
+            lines.mapNotNull { line ->
+                val box = line.boundingBox ?: block.boundingBox ?: return@mapNotNull null
+                val left = (box.left.toDouble() / imageWidth).coerceIn(0.0, 1.0)
+                val top = (box.top.toDouble() / imageHeight).coerceIn(0.0, 1.0)
+                val right = (box.right.toDouble() / imageWidth).coerceIn(left, 1.0)
+                val bottom = (box.bottom.toDouble() / imageHeight).coerceIn(top, 1.0)
+                OcrTextBlock(
+                    text = line.text,
+                    bounds = NormalizedBounds(left = left, top = top, right = right, bottom = bottom),
+                )
+            }
+        } else {
+            val box = block.boundingBox ?: return@flatMap emptyList()
+            val left = (box.left.toDouble() / imageWidth).coerceIn(0.0, 1.0)
+            val top = (box.top.toDouble() / imageHeight).coerceIn(0.0, 1.0)
+            val right = (box.right.toDouble() / imageWidth).coerceIn(left, 1.0)
+            val bottom = (box.bottom.toDouble() / imageHeight).coerceIn(top, 1.0)
+            listOf(
+                OcrTextBlock(
+                    text = block.text,
+                    bounds = NormalizedBounds(left = left, top = top, right = right, bottom = bottom),
+                ),
+            )
+        }
     }
 }
