@@ -409,7 +409,7 @@ class ProductPriceHistoryMatcherTest {
     }
 
     @Test
-    fun `fuzzy brand candidate triggers when leading root matches and dice >= 0,75`() {
+    fun `fuzzy brand candidate triggers when leading root matches and dice at least 0_75`() {
         val current = ProductIdentityParser.parse("Molho Tomate Tradicional RegionalAlfa 340g")
         val prev = hist("1", "Molho Tomate Tradicional RegionalBeta 340g", 299L, daysAgo = 10)
 
