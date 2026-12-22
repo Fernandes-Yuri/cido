@@ -55,8 +55,11 @@ jobs:
           echo "=== Building signed :app:bundleRelease ==="
           ./gradlew :app:bundleRelease --no-daemon --stacktrace
 
-          echo "=== Verifying AAB signature ==="
-          jarsigner -verify -strict app/build/outputs/bundle/release/app-release.aab
+          echo "=== Verifying AAB signature (self-signed Android upload cert) ==="
+          jarsigner -verify app/build/outputs/bundle/release/app-release.aab | tee "$RUNNER_TEMP/jarsigner.out"
+          grep -q "jar verified" "$RUNNER_TEMP/jarsigner.out"
+          keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab \
+            | grep -E "Owner:|Valid from:|SHA1:|SHA256:"
 
       - name: Clean up ephemeral keystore
         if: always()
