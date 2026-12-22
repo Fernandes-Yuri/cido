@@ -1,0 +1,128 @@
+[
+  {
+    "id": "nubank_compra",
+    "package": "com.nu.production",
+    "title": "Compra aprovada",
+    "text": "Compra aprovada no valor de R$ 42,90 em PADARIA PAO QUENTE no cartao final 1234",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 4290
+  },
+  {
+    "id": "nubank_pix_in",
+    "package": "com.nu.production",
+    "title": "Transferência recebida",
+    "text": "Você recebeu uma transferência de R$ 150,00 de MARIA SILVA",
+    "expectAccepted": true,
+    "direction": "INCOME",
+    "amountCents": 15000
+  },
+  {
+    "id": "inter_pix_in",
+    "package": "br.com.intermedium",
+    "title": "Pix recebido",
+    "text": "Pix recebido: R$ 89,50 de JOAO SOUZA",
+    "expectAccepted": true,
+    "direction": "INCOME",
+    "amountCents": 8950
+  },
+  {
+    "id": "itau_compra",
+    "package": "com.itau",
+    "title": "Itaú Cartões",
+    "text": "Compra no credito aprovada no valor de R$ 199,90 em FARMACIA DROGASIL final 5678",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 19990
+  },
+  {
+    "id": "bb_pix_in",
+    "package": "br.com.bb.android",
+    "title": "Banco do Brasil",
+    "text": "Pix recebido de EMPRESA BETA no valor de R$ 2.500,00",
+    "expectAccepted": true,
+    "direction": "INCOME",
+    "amountCents": 250000
+  },
+  {
+    "id": "bradesco_boleto",
+    "package": "com.bradesco",
+    "title": "Bradesco",
+    "text": "Boleto pago R$ 310,45 para CONCESSIONARIA ENERGIA",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 31045
+  },
+  {
+    "id": "santander_compra",
+    "package": "com.santander.app",
+    "title": "Santander",
+    "text": "Compra aprovada no cartao final 9988 de R$ 74,00 em RESTAURANTE SABOR",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 7400
+  },
+  {
+    "id": "caixa_debito",
+    "package": "br.gov.caixa.tem",
+    "title": "CAIXA Tem",
+    "text": "Debito realizado de R$ 68,20 em SUPERMERCADO CENTRAL",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 6820
+  },
+  {
+    "id": "c6_compra",
+    "package": "com.c6bank.app",
+    "title": "C6 Bank",
+    "text": "Compra aprovada no debito R$ 23,50 em UBER TRIP",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 2350
+  },
+  {
+    "id": "mp_pagamento",
+    "package": "com.mercadopago.wallet",
+    "title": "Mercado Pago",
+    "text": "Você pagou R$ 119,00 para LOJA EXEMPLO",
+    "expectAccepted": true,
+    "direction": "EXPENSE",
+    "amountCents": 11900
+  },
+  {
+    "id": "picpay_pix_in",
+    "package": "com.picpay",
+    "title": "PicPay",
+    "text": "Você recebeu R$ 45,00 de ANA PAULA",
+    "expectAccepted": true,
+    "direction": "INCOME",
+    "amountCents": 4500
+  },
+  {
+    "id": "marketing_cashback",
+    "package": "com.nu.production",
+    "title": "Cashback disponível!",
+    "text": "Aproveite R$ 50,00 de cashback disponível na oferta Black Friday",
+    "expectAccepted": false,
+    "direction": null,
+    "amountCents": null
+  },
+  {
+    "id": "otp_token",
+    "package": "com.itau",
+    "title": "Código de verificação",
+    "text": "Seu token de segurança é 123456. Não compartilhe.",
+    "expectAccepted": false,
+    "direction": null,
+    "amountCents": null
+  },
+  {
+    "id": "invoice_closed",
+    "package": "com.c6bank.app",
+    "title": "Fatura fechada",
+    "text": "Sua fatura fechou no valor de R$ 1.240,00 com vencimento dia 10",
+    "expectAccepted": false,
+    "direction": null,
+    "amountCents": null
+  }
+]
