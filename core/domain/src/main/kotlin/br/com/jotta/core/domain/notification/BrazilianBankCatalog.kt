@@ -86,6 +86,18 @@ object BrazilianBankCatalog {
         C6,
         MERCADO_PAGO,
         PICPAY,
+        BrazilianBankDescriptor("pagbank", "PagBank", listOf("br.com.uol.ps.myaccount")),
+        BrazilianBankDescriptor("neon", "Neon", listOf("br.com.neon")),
+        BrazilianBankDescriptor("bancopan", "Banco PAN", listOf("br.com.bancopan.cartoes")),
+        BrazilianBankDescriptor("sicoob", "Sicoob", listOf("br.com.sicoobnet")),
+        BrazilianBankDescriptor("sicredix", "Sicredi X", listOf("br.com.sicredi.app")),
+        BrazilianBankDescriptor("xp", "XP", listOf("br.com.xp.carteira")),
+        BrazilianBankDescriptor("bmg", "Bmg", listOf("br.com.bancobmg.bancodigital")),
+        BrazilianBankDescriptor("digio", "Digio", listOf("br.com.digio")),
+        BrazilianBankDescriptor("recargapay", "RecargaPay", listOf("com.recarga.recarga")),
+        BrazilianBankDescriptor("wise", "Wise", listOf("com.transferwise.android")),
+        BrazilianBankDescriptor("paypal", "PayPal", listOf("com.paypal.android.p2pmobile")),
+        BrazilianBankDescriptor("carteiradogoogle", "Carteira do Google", listOf("com.google.android.apps.walletnfcrel")),
     )
 
     private val BY_PACKAGE: Map<String, BrazilianBankDescriptor> = buildMap {

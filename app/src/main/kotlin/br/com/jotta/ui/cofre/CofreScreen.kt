@@ -118,9 +118,18 @@ fun CofreScreen(
         )
     }
 
+    var installed by remember { mutableStateOf(emptySet<String>()) }
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                installed = BrazilianBankCatalog.ALL.flatMap { it.packageNames }.filter { pkg ->
+                    try {
+                        @Suppress("DEPRECATION")
+                        context.packageManager.getApplicationInfo(pkg, 0).enabled
+                    } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
+                        false
+                    }
+                }.toSet()
                 isNlsPermissionGranted = NotificationManagerCompat
                     .getEnabledListenerPackages(context)
                     .contains(context.packageName)
@@ -551,6 +560,28 @@ fun CofreScreen(
                     "(i) Como funciona a leitura?",
                     "O Android concede acesso às notificações. O Jota processa apenas os apps que você autorizar, no próprio celular.",
                 )
+                Text("Bancos encontrados neste celular", style = JotaTextStyles.body)
+                if (installed.isEmpty()) Text("Nenhum banco encontrado. Use a busca para escolher um.")
+                BrazilianBankCatalog.ALL.forEach { bank ->
+                    val packages = bank.packageNames.filter { it in installed }
+                    if (packages.isNotEmpty()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(bank.displayName, modifier = Modifier.weight(1f))
+                            Switch(
+                                checked = packages.any { pkg -> allowlist.any { it.packageName == pkg && it.isEnabled } },
+                                onCheckedChange = { enabled ->
+                                    scope.launch {
+                                        packages.forEach { pkg ->
+                                            val entry = allowlist.find { it.packageName == pkg }
+                                            if (entry != null) appState.toggleNotificationPackage(entry, enabled)
+                                            else if (enabled) appState.saveNotificationPackage(pkg, bank.displayName)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                    }
+                }
                 if (!isNlsPermissionGranted) {
                     Text(
                         "Ative o acesso às notificações do Jota. No Android 13+, se o botão estiver bloqueado, libere \"Configurações restritas\" nas infos do app e use bateria \"Sem restrições\".",
@@ -563,7 +594,7 @@ fun CofreScreen(
                     verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
                 ) {
                     TextButton(onClick = { showAddAppDialog = true }) {
-                        Text("Adicionar", maxLines = 1, softWrap = false)
+                        Text("Buscar banco", maxLines = 1, softWrap = false)
                     }
                     TextButton(
                         onClick = {
@@ -593,7 +624,7 @@ fun CofreScreen(
                 )
             }
         } else {
-            items(allowlist, key = { it.packageName }) { entry ->
+            items(allowlist.filterNot { it.packageName in installed }, key = { it.packageName }) { entry ->
                 Surface(
                     shape = JotaShapes.card,
                     color = neutrals.bgSurface,
@@ -607,7 +638,7 @@ fun CofreScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(entry.appLabel, style = JotaTextStyles.body, color = neutrals.textPrimary)
-                            Text(entry.packageName, style = JotaTextStyles.monoMeta, color = neutrals.textSecondary)
+
                             Text(
                                 "Confirmados: ${entry.acceptedCount} • Revisão: ${entry.reviewCount}",
                                 style = JotaTextStyles.label,
@@ -1170,6 +1201,8 @@ private fun AddAllowlistAppDialog(
 ) {
     var packageName by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
+    var search by remember { mutableStateOf("") }
+    var advanced by remember { mutableStateOf(false) }
     var selectedBank by remember { mutableStateOf<BrazilianBankDescriptor?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1179,19 +1212,21 @@ private fun AddAllowlistAppDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
             ) {
-                Text(
-                    "Atalhos rápidos (10 bancos BR — ativa pacotes principais e cartões):",
-                    style = JotaTextStyles.label,
-                    color = JotaTheme.neutrals.textSecondary,
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    label = { Text("Buscar por nome") },
+                    singleLine = true,
                 )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
                     verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
                 ) {
-                    BrazilianBankCatalog.ALL.forEach { bank ->
+                    BrazilianBankCatalog.ALL.filter { it.displayName.contains(search.trim(), ignoreCase = true) }.forEach { bank ->
                         FilterChip(
                             selected = selectedBank?.id == bank.id,
                             onClick = {
+                                advanced = false
                                 selectedBank = bank
                                 label = bank.displayName
                                 packageName = bank.primaryPackage
@@ -1200,33 +1235,34 @@ private fun AddAllowlistAppDialog(
                         )
                     }
                 }
-                selectedBank?.takeIf { it.packageNames.size > 1 }?.let { bank ->
-                    Text(
-                        "Pacotes incluídos: ${bank.packageNames.joinToString(", ")}",
-                        style = JotaTextStyles.monoMeta,
-                        color = JotaTheme.neutrals.textSecondary,
+                TextButton(onClick = {
+                    advanced = !advanced
+                    selectedBank = null
+                    label = ""
+                    packageName = ""
+                }) { Text("Não encontrou seu banco?") }
+                if (advanced) {
+                    OutlinedTextField(
+                        value = label,
+                        onValueChange = {
+                            label = it
+                            selectedBank = null
+                        },
+                        label = { Text("Nome (ex.: Meu Banco)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = packageName,
+                        onValueChange = {
+                            packageName = it
+                            selectedBank = null
+                        },
+                        label = { Text("Pacote (ex.: br.com.banco.app)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                OutlinedTextField(
-                    value = label,
-                    onValueChange = {
-                        label = it
-                        selectedBank = null
-                    },
-                    label = { Text("Nome (ex.: Meu Banco)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = packageName,
-                    onValueChange = {
-                        packageName = it
-                        selectedBank = null
-                    },
-                    label = { Text("Pacote (ex.: br.com.banco.app)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         },
         confirmButton = {
@@ -1241,13 +1277,7 @@ private fun AddAllowlistAppDialog(
                     }
                 },
             ) {
-                Text(
-                    if ((selectedBank?.packageNames?.size ?: 1) > 1) {
-                        "Salvar (${selectedBank!!.packageNames.size} pacotes)"
-                    } else {
-                        "Salvar"
-                    },
-                )
+                Text("Salvar")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
