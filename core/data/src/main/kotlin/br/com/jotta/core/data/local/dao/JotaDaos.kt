@@ -95,6 +95,12 @@ interface GoalDao {
 
     @Query("UPDATE goals SET current_cents = :newCurrentCents, status = :status, updated_at = :updatedAt WHERE id = :id")
     suspend fun updateProgress(id: String, newCurrentCents: Long, status: String, updatedAt: Long)
+
+    @Query("UPDATE goals SET name = :name, target_cents = :targetCents, status = :status, updated_at = :updatedAt WHERE id = :id")
+    suspend fun updateDetails(id: String, name: String, targetCents: Long, status: String, updatedAt: Long)
+
+    @Query("DELETE FROM goals WHERE id = :id")
+    suspend fun deleteById(id: String)
 }
 
 @Dao
@@ -148,6 +154,37 @@ interface TransactionDao {
         explanationJson: String?,
         updatedAt: Long,
     )
+
+    @Query(
+        "UPDATE transactions SET " +
+            "amount_cents = :amountCents, " +
+            "direction = :direction, " +
+            "occurred_at_epoch_ms = :occurredAtEpochMs, " +
+            "counterparty_raw = :counterpartyRaw, " +
+            "counterparty_norm = :counterpartyNorm, " +
+            "category_id = :categoryId, " +
+            "subcategory_id = :subcategoryId, " +
+            "notes = :notes, " +
+            "explanation_json = :explanationJson, " +
+            "updated_at = :updatedAt " +
+            "WHERE id = :id",
+    )
+    suspend fun updateDetails(
+        id: String,
+        amountCents: Long,
+        direction: String,
+        occurredAtEpochMs: Long,
+        counterpartyRaw: String,
+        counterpartyNorm: String,
+        categoryId: String,
+        subcategoryId: String?,
+        notes: String?,
+        explanationJson: String?,
+        updatedAt: Long,
+    )
+
+    @Query("DELETE FROM transactions WHERE id = :id")
+    suspend fun deleteById(id: String)
 }
 
 @Dao

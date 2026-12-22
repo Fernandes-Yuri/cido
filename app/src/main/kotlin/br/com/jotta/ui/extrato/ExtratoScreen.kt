@@ -14,27 +14,39 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
 import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
@@ -73,7 +85,8 @@ fun ExtratoScreen(
     onSelectFilter: (ExtratoFilter) -> Unit,
     onMergeDuplicate: (String) -> Unit,
     onResolveDuplicate: (String, DuplicateStatus) -> Unit,
-    onReclassify: (TransactionEntity, String, String?, Boolean) -> Unit,
+    onUpdateTransaction: (TransactionEntity, Long, TransactionDirection, Long, String, String, String?, String?, Boolean) -> Unit,
+    onDeleteTransaction: (String) -> Unit,
 ) {
     val neutrals = JotaTheme.neutrals
     val semantics = JotaTheme.semantics
@@ -254,15 +267,19 @@ fun ExtratoScreen(
             categories = categories,
             hideBalances = hideBalances,
             onDismiss = { detailTarget = null },
-            onSave = { catId, subId, saveRule ->
-                onReclassify(tx, catId, subId, saveRule)
+            onSave = { amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule ->
+                onUpdateTransaction(tx, amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule)
+                detailTarget = null
+            },
+            onDelete = {
+                onDeleteTransaction(tx.id)
                 detailTarget = null
             },
         )
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TransactionDetailDialog(
     appState: JotaAppState,
@@ -270,15 +287,27 @@ private fun TransactionDetailDialog(
     categories: List<CategoryEntity>,
     hideBalances: Boolean,
     onDismiss: () -> Unit,
-    onSave: (String, String?, Boolean) -> Unit,
+    onSave: (Long, TransactionDirection, Long, String, String, String?, String?, Boolean) -> Unit,
+    onDelete: () -> Unit,
 ) {
     val parentCategories = remember(categories) { categories.filter { it.parentId == null } }
     var sources by remember { mutableStateOf<List<TransactionSourceEntity>>(emptyList()) }
     var expanded by remember { mutableStateOf(false) }
-    var selectedCategory by remember {
+    var amountText by remember(transaction.id) {
+        mutableStateOf(PtBrNormalizer.formatMoneyCents(transaction.amountCents, includeSymbol = false))
+    }
+    var counterpartyText by remember(transaction.id) { mutableStateOf(transaction.counterpartyRaw) }
+    var notesText by remember(transaction.id) { mutableStateOf(transaction.notes.orEmpty()) }
+    var direction by remember(transaction.id) {
+        mutableStateOf(runCatching { TransactionDirection.valueOf(transaction.direction) }.getOrDefault(TransactionDirection.EXPENSE))
+    }
+    var occurredAtMs by remember(transaction.id) { mutableLongStateOf(transaction.occurredAtEpochMs) }
+    var showDatePicker by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var selectedCategory by remember(transaction.id) {
         mutableStateOf(parentCategories.firstOrNull { it.id == transaction.categoryId } ?: parentCategories.firstOrNull())
     }
-    var createRule by remember { mutableStateOf(false) }
+    var createRule by remember(transaction.id) { mutableStateOf(false) }
     val explanation = remember(transaction.explanationJson) {
         transaction.explanationJson?.let(JotaAppState::decodeReasonText)
     }
@@ -287,30 +316,51 @@ private fun TransactionDetailDialog(
         sources = appState.listTransactionSources(transaction.id)
     }
 
+    val parsedAmountCents = PtBrNormalizer.parsePositiveMoneyCents(amountText)
+    val canSave = parsedAmountCents != null && counterpartyText.isNotBlank() && selectedCategory != null
+
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(transaction.counterpartyRaw) },
+        title = { Text("Editar lançamento") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
-                MoneyText(transaction.amountCents, hideBalances, style = JotaTextStyles.headline)
-                Text(
-                    "Data: ${JotaAppState.formatShortDatePtBr(transaction.occurredAtEpochMs)}",
-                    style = JotaTextStyles.label,
-                    color = JotaTheme.neutrals.textSecondary,
-                )
-                if (explanation != null) {
-                    Text(
-                        "Por que? ${explanation.reasonText}",
-                        style = JotaTextStyles.body,
-                        color = JotaTheme.neutrals.textPrimary,
-                    )
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+            ) {
+                MoneyText(transaction.amountCents, hideBalances, style = JotaTextStyles.title)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
+                    listOf(
+                        TransactionDirection.EXPENSE to "Saída",
+                        TransactionDirection.INCOME to "Entrada",
+                        TransactionDirection.TRANSFER to "Transf.",
+                    ).forEach { (dir, label) ->
+                        FilterChip(selected = direction == dir, onClick = { direction = dir }, label = { Text(label) })
+                    }
                 }
-                if (sources.isNotEmpty()) {
-                    Text(
-                        "Origens: ${sources.joinToString { it.sourceType }}",
-                        style = JotaTextStyles.monoMeta,
-                        color = JotaTheme.neutrals.textSecondary,
-                    )
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Valor (ex.: 45,90)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = counterpartyText,
+                    onValueChange = { counterpartyText = it },
+                    label = { Text("Descrição / estabelecimento") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    shape = JotaShapes.control,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Data: ${JotaAppState.formatShortDatePtBr(occurredAtMs)}")
                 }
                 if (selectedCategory != null) {
                     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
@@ -336,37 +386,109 @@ private fun TransactionDetailDialog(
                             }
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = createRule, onCheckedChange = { createRule = it })
-                        Text("Lembrar para lançamentos iguais", style = JotaTextStyles.body)
-                    }
+                }
+                OutlinedTextField(
+                    value = notesText,
+                    onValueChange = { notesText = it },
+                    label = { Text("Nota opcional") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (explanation != null) {
+                    Text(
+                        "Por que? ${explanation.reasonText}",
+                        style = JotaTextStyles.label,
+                        color = JotaTheme.neutrals.textSecondary,
+                    )
+                }
+                if (sources.isNotEmpty()) {
+                    Text(
+                        "Origens: ${sources.joinToString { it.sourceType }}",
+                        style = JotaTextStyles.monoMeta,
+                        color = JotaTheme.neutrals.textSecondary,
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked = createRule, onCheckedChange = { createRule = it })
+                    Text("Lembrar para lançamentos iguais", style = JotaTextStyles.body)
+                }
+                TextButton(
+                    onClick = { showDeleteConfirm = true },
+                    modifier = Modifier.align(Alignment.Start),
+                ) {
+                    Text("Excluir lançamento", color = JotaTheme.semantics.expense)
                 }
             }
         },
         confirmButton = {
             TextButton(
+                enabled = canSave,
                 onClick = {
+                    val cents = parsedAmountCents ?: return@TextButton
                     val cat = selectedCategory ?: return@TextButton
-                    onSave(cat.id, null, createRule)
+                    onSave(
+                        cents,
+                        direction,
+                        occurredAtMs,
+                        counterpartyText.trim(),
+                        cat.id,
+                        null,
+                        notesText.takeIf { it.isNotBlank() },
+                        createRule,
+                    )
                 },
             ) { Text("Salvar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Fechar") } },
     )
+
+    if (showDatePicker) {
+        JotaDatePickerDialog(
+            initialEpochMs = occurredAtMs,
+            onDismiss = { showDatePicker = false },
+            onConfirm = { pickedMs ->
+                occurredAtMs = pickedMs
+                showDatePicker = false
+            },
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Excluir lançamento?") },
+            text = {
+                Text("Esta ação remove \"${transaction.counterpartyRaw}\" e suas origens vinculadas do aparelho.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete()
+                    },
+                ) { Text("Excluir", color = JotaTheme.semantics.expense) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancelar") }
+            },
+        )
+    }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ManualTransactionDialog(
     categories: List<CategoryEntity>,
     onDismiss: () -> Unit,
-    onSave: (Long, TransactionDirection, String, String?, String?) -> Unit,
+    onSave: (Long, TransactionDirection, String, String?, String?, Long) -> Unit,
 ) {
     val parentCategories = remember(categories) { categories.filter { it.parentId == null } }
     var amountText by remember { mutableStateOf("") }
     var counterparty by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var direction by remember { mutableStateOf(TransactionDirection.EXPENSE) }
+    var occurredAtMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showDatePicker by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var selectedCategory by remember { mutableStateOf<CategoryEntity?>(null) }
 
@@ -374,8 +496,14 @@ fun ManualTransactionDialog(
         onDismissRequest = onDismiss,
         title = { Text("Novo lançamento") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
                     listOf(
                         TransactionDirection.EXPENSE to "Saída",
                         TransactionDirection.INCOME to "Entrada",
@@ -389,6 +517,7 @@ fun ManualTransactionDialog(
                     onValueChange = { amountText = it },
                     label = { Text("Valor (ex.: 45,90)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
@@ -398,6 +527,13 @@ fun ManualTransactionDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedButton(
+                    onClick = { showDatePicker = true },
+                    shape = JotaShapes.control,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Data: ${JotaAppState.formatShortDatePtBr(occurredAtMs)}")
+                }
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(
                         value = selectedCategory?.name ?: "Automático (RuleEngine)",
@@ -442,10 +578,55 @@ fun ManualTransactionDialog(
                 onClick = {
                     val cents = PtBrNormalizer.parsePositiveMoneyCents(amountText) ?: return@TextButton
                     if (counterparty.isBlank()) return@TextButton
-                    onSave(cents, direction, counterparty.trim(), selectedCategory?.id, notes.takeIf { it.isNotBlank() })
+                    onSave(cents, direction, counterparty.trim(), selectedCategory?.id, notes.takeIf { it.isNotBlank() }, occurredAtMs)
                 },
             ) { Text("Salvar") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+
+    if (showDatePicker) {
+        JotaDatePickerDialog(
+            initialEpochMs = occurredAtMs,
+            onDismiss = { showDatePicker = false },
+            onConfirm = { pickedMs ->
+                occurredAtMs = pickedMs
+                showDatePicker = false
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JotaDatePickerDialog(
+    initialEpochMs: Long,
+    onDismiss: () -> Unit,
+    onConfirm: (Long) -> Unit,
+) {
+    val brOffset = ZoneOffset.ofHours(-3)
+    val initialUtcMidnight = remember(initialEpochMs) {
+        val localDate = Instant.ofEpochMilli(initialEpochMs).atOffset(brOffset).toLocalDate()
+        localDate.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
+    }
+    val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMidnight)
+
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val selectedUtc = pickerState.selectedDateMillis ?: initialUtcMidnight
+                    val pickedDate: LocalDate = Instant.ofEpochMilli(selectedUtc).atZone(ZoneOffset.UTC).toLocalDate()
+                    val anchoredNoonBr = pickedDate.atTime(12, 0).toInstant(brOffset).toEpochMilli()
+                    onConfirm(anchoredNoonBr)
+                },
+            ) { Text("Confirmar") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancelar") }
+        },
+    ) {
+        DatePicker(state = pickerState)
+    }
 }
