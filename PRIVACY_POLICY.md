@@ -1,9 +1,9 @@
 # Política de Privacidade — Jota
 
-**Última atualização:** 22 de dezembro de 2026  
-**Aplicativo:** Jota (`br.com.jotta`)  
-**Licença do código-fonte:** Apache License 2.0  
-**Contato oficial:** [GitHub Issues — Fernandes-Yuri/jota](https://github.com/Fernandes-Yuri/jota/issues)
+- **Última atualização:** 22 de dezembro de 2026
+- **Aplicativo:** Jota (`br.com.jotta`)
+- **Licença do código-fonte:** Apache License 2.0
+- **Contato oficial:** [GitHub Issues — Fernandes-Yuri/jota](https://github.com/Fernandes-Yuri/jota/issues)
 
 ---
 
