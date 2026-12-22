@@ -104,8 +104,16 @@ import br.com.jotta.core.domain.price.ProductIdentityParser
 import br.com.jotta.core.domain.price.ProductMeasureSignature
 import br.com.jotta.core.domain.price.ProductPriceHistoryMatcher
 import br.com.jotta.core.domain.price.ShelfLabelDraft
+import br.com.jotta.core.domain.receipt.FullReceiptItemParser
+import br.com.jotta.core.domain.receipt.NfceQrCodeParser
+import br.com.jotta.core.domain.receipt.ParsedFullReceipt
+import br.com.jotta.core.domain.receipt.ParsedNfceQrCode
+import br.com.jotta.core.domain.receipt.ParsedReceiptLineItem
 import br.com.jotta.ui.state.JotaAppState
 import br.com.jotta.ui.state.PriceHistoryContext
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -115,6 +123,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 private const val GRAM_STEP_MILLI = 100L
+
+private enum class ScannerMode(val label: String) {
+    SHELF_LABEL("Etiqueta"),
+    FULL_RECEIPT("Cupom / NFC-e"),
+}
 
 /**
  * Fullscreen on-device CameraX + ML Kit shelf-label OCR scanner integrated with a real Room
@@ -164,6 +177,14 @@ fun OcrScannerScreen(
     val textRecognizer = remember {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
+    val qrScanner = remember {
+        BarcodeScanning.getClient(
+            BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_QR_CODE)
+                .build(),
+        )
+    }
+    var scannerMode by remember { mutableStateOf(ScannerMode.SHELF_LABEL) }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var isProcessing by remember { mutableStateOf(false) }
@@ -174,6 +195,9 @@ fun OcrScannerScreen(
     var selectedPriceWindow by remember(defaultPriceWindow) { mutableStateOf(defaultPriceWindow) }
     var showConfirmationSheet by remember { mutableStateOf(false) }
     var showCartDialog by remember { mutableStateOf(false) }
+    var parsedFullReceipt by remember { mutableStateOf<ParsedFullReceipt?>(null) }
+    var parsedNfceQr by remember { mutableStateOf<ParsedNfceQrCode?>(null) }
+    var showReceiptReviewSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         historyContext = appState.loadPriceHistoryContext()
@@ -183,6 +207,7 @@ fun OcrScannerScreen(
         onDispose {
             runCatching { cameraProviderRef?.unbindAll() }
             textRecognizer.close()
+            qrScanner.close()
             cameraExecutor.shutdown()
         }
     }
@@ -231,27 +256,67 @@ fun OcrScannerScreen(
                     }
                     val inputImage = InputImage.fromBitmap(bitmap, rotation)
 
-                    textRecognizer.process(inputImage)
-                        .addOnSuccessListener(mainExecutor) { visionText ->
-                            val blocks = visionText.toOcrTextBlocks(uprightWidth, uprightHeight)
-                            val parsed = OcrPriceCandidateParser.parse(blocks, ocrPreference)
-                            parseResult = parsed
-                            shelfDraft = OcrShelfLabelParser.parse(
-                                blocks = blocks,
+                    if (scannerMode == ScannerMode.FULL_RECEIPT) {
+                        var ocrTextResult: String? = null
+                        var qrResult: ParsedNfceQrCode? = null
+                        var pendingTasks = 2
+
+                        fun finishReceiptScan() {
+                            pendingTasks--
+                            if (pendingTasks > 0) return
+                            val receipt = FullReceiptItemParser.parse(
+                                rawText = ocrTextResult.orEmpty(),
                                 knownUserBrands = historyContext.knownUserBrands,
-                                selectedPriceKind = parsed.suggestedCandidate?.priceKind,
                             )
-                            showConfirmationSheet = true
-                            if (parsed.candidates.isEmpty()) {
-                                errorMessage = "Nenhum preço detectado. Digite o valor ou refaça a foto."
+                            parsedFullReceipt = receipt
+                            parsedNfceQr = qrResult
+                            isProcessing = false
+                            if (receipt.items.isNotEmpty() || qrResult != null) {
+                                showReceiptReviewSheet = true
+                            } else {
+                                errorMessage = "Nenhum item ou QR Code NFC-e detectado. Aproxime o cupom."
                             }
                         }
-                        .addOnFailureListener(mainExecutor) {
-                            errorMessage = "Falha no OCR local. Tente aproximar a etiqueta."
-                        }
-                        .addOnCompleteListener(mainExecutor) {
-                            isProcessing = false
-                        }
+
+                        textRecognizer.process(inputImage)
+                            .addOnSuccessListener(mainExecutor) { visionText ->
+                                ocrTextResult = visionText.text
+                            }
+                            .addOnFailureListener(mainExecutor) {
+                                errorMessage = "Falha no OCR local do cupom."
+                            }
+                            .addOnCompleteListener(mainExecutor) { finishReceiptScan() }
+
+                        qrScanner.process(inputImage)
+                            .addOnSuccessListener(mainExecutor) { barcodes ->
+                                qrResult = barcodes.firstNotNullOfOrNull { barcode ->
+                                    barcode.rawValue?.let(NfceQrCodeParser::parse)
+                                }
+                            }
+                            .addOnCompleteListener(mainExecutor) { finishReceiptScan() }
+                    } else {
+                        textRecognizer.process(inputImage)
+                            .addOnSuccessListener(mainExecutor) { visionText ->
+                                val blocks = visionText.toOcrTextBlocks(uprightWidth, uprightHeight)
+                                val parsed = OcrPriceCandidateParser.parse(blocks, ocrPreference)
+                                parseResult = parsed
+                                shelfDraft = OcrShelfLabelParser.parse(
+                                    blocks = blocks,
+                                    knownUserBrands = historyContext.knownUserBrands,
+                                    selectedPriceKind = parsed.suggestedCandidate?.priceKind,
+                                )
+                                showConfirmationSheet = true
+                                if (parsed.candidates.isEmpty()) {
+                                    errorMessage = "Nenhum preço detectado. Digite o valor ou refaça a foto."
+                                }
+                            }
+                            .addOnFailureListener(mainExecutor) {
+                                errorMessage = "Falha no OCR local. Tente aproximar a etiqueta."
+                            }
+                            .addOnCompleteListener(mainExecutor) {
+                                isProcessing = false
+                            }
+                    }
                 }
 
                 override fun onError(exception: ImageCaptureException) {
@@ -366,12 +431,28 @@ fun OcrScannerScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
                     ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                            ScannerMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = scannerMode == mode,
+                                    onClick = {
+                                        scannerMode = mode
+                                        errorMessage = null
+                                    },
+                                    label = { Text(mode.label, maxLines = 1) },
+                                )
+                            }
+                        }
                         Surface(
                             shape = JotaShapes.pill,
                             color = JotaTheme.neutrals.bgSurface.copy(alpha = 0.9f),
                         ) {
                             Text(
-                                text = "Enquadre a etiqueta com o preço e toque em capturar",
+                                text = if (scannerMode == ScannerMode.SHELF_LABEL) {
+                                    "Enquadre a etiqueta com o preço e toque em capturar"
+                                } else {
+                                    "Enquadre os itens ou o QR Code do cupom NFC-e"
+                                },
                                 style = JotaTextStyles.label,
                                 color = JotaTheme.neutrals.textPrimary,
                                 modifier = Modifier.padding(horizontal = JotaSpacing.md, vertical = JotaSpacing.xs),
@@ -410,9 +491,13 @@ fun OcrScannerScreen(
                                     .padding(end = JotaSpacing.sm)
                                     .size(18.dp),
                             )
-                            Text("Lendo etiqueta...")
+                            Text(
+                                if (scannerMode == ScannerMode.SHELF_LABEL) "Lendo etiqueta..." else "Lendo cupom...",
+                            )
                         } else {
-                            Text("Capturar etiqueta")
+                            Text(
+                                if (scannerMode == ScannerMode.SHELF_LABEL) "Capturar etiqueta" else "Ler cupom / QR",
+                            )
                         }
                     }
                 } else {
@@ -553,6 +638,246 @@ fun OcrScannerScreen(
                 }
             },
         )
+    }
+
+    if (showReceiptReviewSheet && parsedFullReceipt != null) {
+        FullReceiptReviewSheet(
+            receipt = parsedFullReceipt!!,
+            qrCode = parsedNfceQr,
+            categories = categories,
+            historyContext = historyContext,
+            priceWindow = selectedPriceWindow,
+            hideBalances = hideBalances,
+            onDismiss = { showReceiptReviewSheet = false },
+            onImport = { storeName, items, totalCents, catId, subId ->
+                showReceiptReviewSheet = false
+                scope.launch {
+                    val ok = appState.importFullReceiptItems(
+                        storeName = storeName,
+                        items = items,
+                        totalCents = totalCents,
+                        categoryId = catId,
+                        subcategoryId = subId,
+                        nfceAccessKey = parsedNfceQr?.accessKey,
+                        occurredAtEpochMs = parsedFullReceipt?.occurredAtEpochMs,
+                    )
+                    if (ok) {
+                        historyContext = appState.loadPriceHistoryContext()
+                        onDismiss()
+                    }
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun FullReceiptReviewSheet(
+    receipt: ParsedFullReceipt,
+    qrCode: ParsedNfceQrCode?,
+    categories: List<CategoryEntity>,
+    historyContext: PriceHistoryContext,
+    priceWindow: PriceComparisonWindow,
+    hideBalances: Boolean,
+    onDismiss: () -> Unit,
+    onImport: (String, List<ParsedReceiptLineItem>, Long, String, String?) -> Unit,
+) {
+    var storeName by remember(receipt) { mutableStateOf(receipt.storeName.orEmpty()) }
+    var editableItems by remember(receipt) { mutableStateOf(receipt.items) }
+    val expenseCategories = remember(categories) {
+        categories.filter { it.parentId == null && it.kind == CategoryKind.EXPENSE.name }
+    }
+    val defaultCatId = remember(expenseCategories) {
+        expenseCategories.firstOrNull { it.id == DefaultPfCategories.ALIMENTACAO.id }?.id
+            ?: expenseCategories.firstOrNull()?.id
+            ?: DefaultPfCategories.ALIMENTACAO.id
+    }
+    var selectedCategoryId by remember(defaultCatId) { mutableStateOf(defaultCatId) }
+    val computedTotal = remember(editableItems) { editableItems.sumOf { it.lineTotalCents } }
+    val effectiveTotal = if (computedTotal > 0L) computedTotal else (receipt.declaredTotalCents ?: qrCode?.totalValueCents ?: 0L)
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = JotaTheme.neutrals.bgSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = JotaSpacing.lg)
+                .padding(bottom = JotaSpacing.xl),
+            verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+        ) {
+            Text("Revisar Cupom / NFC-e", style = JotaTextStyles.title, color = JotaTheme.neutrals.textPrimary)
+
+            if (qrCode != null) {
+                Surface(
+                    shape = JotaShapes.control,
+                    color = JotaTheme.semantics.incomeContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(JotaSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            "QR NFC-e validado (${qrCode.ufSigla} · ${qrCode.yearMonth})",
+                            style = JotaTextStyles.label,
+                            color = JotaTheme.semantics.income,
+                        )
+                        Text(
+                            "Chave: ${qrCode.accessKey.take(12)}...${qrCode.accessKey.takeLast(8)}",
+                            style = JotaTextStyles.monoMeta,
+                            color = JotaTheme.neutrals.textPrimary,
+                        )
+                    }
+                }
+            }
+
+            OutlinedTextField(
+                value = storeName,
+                onValueChange = { storeName = it },
+                label = { Text("Estabelecimento") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (expenseCategories.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
+                    expenseCategories.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategoryId == cat.id,
+                            onClick = { selectedCategoryId = cat.id },
+                            label = { Text(cat.name) },
+                        )
+                    }
+                }
+            }
+
+            if (editableItems.isEmpty()) {
+                Text(
+                    "QR lido, mas nenhum item textual foi extraído. Refaça enquadrando a lista de itens.",
+                    style = JotaTextStyles.label,
+                    color = JotaTheme.semantics.warning,
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
+                    items(editableItems) { item ->
+                        val cmp = remember(item, historyContext, priceWindow) {
+                            ProductPriceHistoryMatcher.compare(
+                                current = item.identity,
+                                currentPriceCents = item.unitPriceCents,
+                                currentTimestampMs = receipt.occurredAtEpochMs ?: System.currentTimeMillis(),
+                                history = historyContext.history,
+                                window = priceWindow,
+                                aliases = historyContext.aliases,
+                                knownUserBrands = historyContext.knownUserBrands,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    item.rawDescription,
+                                    style = JotaTextStyles.body,
+                                    color = JotaTheme.neutrals.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val deltaSuffix = if (cmp.status == PriceComparisonStatus.COMPARED &&
+                                    cmp.deltaBps != null &&
+                                    cmp.trend != PriceTrend.SAME_PRICE
+                                ) {
+                                    val arrow = if (cmp.trend == PriceTrend.HIGHER) "↑" else "↓"
+                                    " · $arrow ${ProductPriceHistoryMatcher.formatDeltaPercentPtBr(cmp.deltaBps!!)}"
+                                } else {
+                                    ""
+                                }
+                                Text(
+                                    "${formatQuantityMilli(item.quantityMilli, item.isPerKg)} × ${PtBrNormalizer.formatMoneyCents(item.unitPriceCents, masked = hideBalances)}$deltaSuffix",
+                                    style = JotaTextStyles.label,
+                                    color = when (cmp.trend) {
+                                        PriceTrend.HIGHER -> JotaTheme.semantics.expense
+                                        PriceTrend.LOWER -> JotaTheme.semantics.income
+                                        else -> JotaTheme.neutrals.textSecondary
+                                    },
+                                )
+                            }
+                            MoneyText(
+                                amountCents = item.lineTotalCents,
+                                masked = hideBalances,
+                                style = JotaTextStyles.moneyRow,
+                                color = JotaTheme.neutrals.textPrimary,
+                            )
+                            IconButton(
+                                onClick = { editableItems = editableItems.filterNot { it === item } },
+                                modifier = Modifier
+                                    .heightIn(min = JotaSpacing.minTouchTarget)
+                                    .widthIn(min = JotaSpacing.minTouchTarget),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "Remover ${item.rawDescription}",
+                                    tint = JotaTheme.semantics.expense,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Total (${editableItems.size} itens)", style = JotaTextStyles.title, color = JotaTheme.neutrals.textPrimary)
+                MoneyText(
+                    amountCents = effectiveTotal,
+                    masked = hideBalances,
+                    style = JotaTextStyles.title,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+            ) {
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Voltar", maxLines = 1) }
+                Button(
+                    onClick = {
+                        val subId = if (selectedCategoryId == DefaultPfCategories.ALIMENTACAO.id) {
+                            DefaultPfCategories.ALIMENTACAO_MERCADO.id
+                        } else {
+                            null
+                        }
+                        onImport(storeName, editableItems, effectiveTotal, selectedCategoryId, subId)
+                    },
+                    enabled = editableItems.isNotEmpty() && effectiveTotal > 0L,
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Importar cupom", maxLines = 1) }
+            }
+        }
     }
 }
 

@@ -73,6 +73,7 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.view)
     implementation(libs.mlkit.text.recognition)
+    implementation(libs.mlkit.barcode.scanning)
     // Optional opt-in Google Drive (drive.appdata) OAuth isolated strictly inside :app.
     implementation(libs.play.services.auth)
 

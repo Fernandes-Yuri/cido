@@ -49,6 +49,7 @@ import br.com.jotta.core.domain.price.ProductAliasRelation
 import br.com.jotta.core.domain.price.ProductAliasRule
 import br.com.jotta.core.domain.price.ProductIdentityParser
 import br.com.jotta.core.domain.price.ProductMeasureSignature
+import br.com.jotta.core.domain.receipt.ParsedReceiptLineItem
 import br.com.jotta.core.domain.receipt.ReceiptDocumentParser
 import br.com.jotta.core.vault.manager.PreparedVaultRestore
 import br.com.jotta.core.vault.manager.VaultExportResult
@@ -744,6 +745,102 @@ class JotaAppState(
                     "Comprovante importado com sucesso."
             }
         }
+        true
+    }
+
+    suspend fun importFullReceiptItems(
+        storeName: String,
+        items: List<ParsedReceiptLineItem>,
+        totalCents: Long,
+        categoryId: String,
+        subcategoryId: String?,
+        nfceAccessKey: String? = null,
+        occurredAtEpochMs: Long? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (items.isEmpty() || totalCents <= 0L) {
+            _statusMessage.value = "Nenhum item válido para importar."
+            return@withContext false
+        }
+        val cleanKey = nfceAccessKey?.trim()?.takeIf { it.length == 44 }
+        val cleanStore = storeName.trim().ifEmpty { "Cupom Fiscal" }
+        val effectiveTime = occurredAtEpochMs ?: System.currentTimeMillis()
+        val now = System.currentTimeMillis()
+        val payloadHash = JotaRepository.sha256Hex(
+            "NFCE|${cleanKey ?: ""}|$cleanStore|$totalCents|${items.joinToString(",") { "${it.rawDescription}:${it.lineTotalCents}" }}",
+        )
+
+        if (cleanKey != null) {
+            val existingByKey = container.database.transactionSourceDao()
+                .findByExternalId(SourceType.RECEIPT_OCR.name, cleanKey)
+            if (existingByKey != null) {
+                _statusMessage.value = "Este cupom NFC-e já foi importado."
+                return@withContext false
+            }
+        }
+
+        val ingestResult = container.repository.ingestTransaction(
+            IngestTransactionRequest(
+                accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                amountCents = totalCents,
+                direction = TransactionDirection.EXPENSE,
+                occurredAtEpochMs = effectiveTime,
+                counterpartyRaw = cleanStore,
+                notes = "${items.size} ${if (items.size == 1) "item" else "itens"} (NFC-e / Cupom)",
+                sourceType = SourceType.RECEIPT_OCR,
+                externalId = cleanKey,
+                payloadHash = payloadHash,
+                manualCategoryId = categoryId,
+                manualSubcategoryId = subcategoryId,
+            ),
+            nowEpochMs = now,
+        )
+
+        if (ingestResult is IngestResult.DiscardedExactDuplicate) {
+            _statusMessage.value = "Este cupom já foi importado anteriormente."
+            return@withContext false
+        }
+
+        val txId = (ingestResult as IngestResult.Inserted).transactionId
+        val sessionId = EntityId.newUuidV4()
+        val sessionDao = container.database.shoppingSessionDao()
+        sessionDao.upsertSession(
+            ShoppingSessionEntity(
+                id = sessionId,
+                transactionId = txId,
+                storeName = cleanStore,
+                status = ShoppingSessionStatus.COMPLETED.name,
+                totalCents = totalCents,
+                startedAt = effectiveTime,
+                finishedAt = effectiveTime,
+            ),
+        )
+        items.forEach { item ->
+            val id = item.identity
+            val sig = id.measureSignature
+            sessionDao.upsertItem(
+                ShoppingSessionItemEntity(
+                    id = EntityId.newUuidV4(),
+                    sessionId = sessionId,
+                    label = item.rawDescription,
+                    unitPriceCents = item.unitPriceCents,
+                    quantityMilli = item.quantityMilli,
+                    lineTotalCents = item.lineTotalCents,
+                    priceKind = if (item.isPerKg) PriceKind.PER_KG.name else PriceKind.REGULAR.name,
+                    minQtyMilli = ExactMoneyMath.MILLI_SCALE,
+                    brandRaw = id.brandRaw,
+                    brandNorm = id.brandNorm,
+                    canonicalProductKey = id.canonicalProductKey,
+                    dosageMcg = sig.dosageMcg,
+                    dosageUnit = sig.dosageUnit?.name,
+                    massMg = sig.massMg,
+                    volumeMicroL = sig.volumeMicroL,
+                    packCount = sig.packCount,
+                    isPerKg = sig.isPerKg,
+                    createdAt = effectiveTime,
+                ),
+            )
+        }
+        _statusMessage.value = "Cupom importado: ${items.size} itens adicionados ao histórico."
         true
     }
 
