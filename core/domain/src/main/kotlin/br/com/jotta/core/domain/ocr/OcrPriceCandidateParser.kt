@@ -236,7 +236,7 @@ object OcrPriceCandidateParser {
     }
 
     private fun normalizeOcrPriceText(raw: String): String {
-        var text = OCR_RS_PREFIX_REGEX.replace(raw, "R$ ")
+        var text = OCR_RS_PREFIX_REGEX.replace(raw, "R\\$ ")
         text = OCR_DECIMAL_SPACE_REGEX.replace(text, "$1$2$3")
         return text
     }
