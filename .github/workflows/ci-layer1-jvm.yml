@@ -103,6 +103,7 @@ jobs:
             :core:designsystem:testDebugUnitTest \
             :app:lintDebug \
             :app:assembleDebug \
+            :app:compileDebugAndroidTestKotlin \
             :app:bundleRelease \
             --no-daemon --stacktrace
 

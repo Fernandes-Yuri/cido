@@ -154,7 +154,7 @@ class AppPopulatedE2eSmokeTest {
                 ),
             )
 
-            fun insertItem(sessionId: String, label: String, brand: String, priceCents: Long, createdAt: Long) {
+            suspend fun insertItem(sessionId: String, label: String, brand: String, priceCents: Long, createdAt: Long) {
                 val id = ProductIdentityParser.parse(rawLabel = label, explicitBrand = brand)
                 db.shoppingSessionDao().upsertItem(
                     ShoppingSessionItemEntity(
