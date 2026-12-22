@@ -70,7 +70,7 @@ object PtBrNormalizer {
      */
     fun maskMonetaryAmountsInText(text: String): String {
         if (text.isEmpty()) return text
-        return MONETARY_IN_TEXT_REGEX.replace(text, "R$ •••,••")
+        return MONETARY_IN_TEXT_REGEX.replace(text) { "R$ •••,••" }
     }
 
     fun stripAccents(input: String): String {
