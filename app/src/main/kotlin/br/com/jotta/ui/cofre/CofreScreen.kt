@@ -62,6 +62,7 @@ import br.com.jotta.core.domain.model.BackupDestination
 import br.com.jotta.core.domain.model.OcrPricePreference
 import br.com.jotta.core.domain.model.ThemeMode
 import br.com.jotta.core.domain.model.ThemePreset
+import br.com.jotta.core.domain.notification.BrazilianBankCatalog
 import br.com.jotta.core.domain.price.PriceComparisonWindow
 import br.com.jotta.core.vault.format.VaultCodec
 import br.com.jotta.core.vault.format.VaultPasswordPolicy
@@ -923,6 +924,7 @@ private fun VaultPasswordDialog(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AddAllowlistAppDialog(
     onDismiss: () -> Unit,
@@ -934,7 +936,30 @@ private fun AddAllowlistAppDialog(
         onDismissRequest = onDismiss,
         title = { Text("Adicionar app bancário") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+            ) {
+                Text(
+                    "Atalhos rápidos (10 bancos BR):",
+                    style = JotaTextStyles.label,
+                    color = JotaTheme.neutrals.textSecondary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
+                    BrazilianBankCatalog.ALL.forEach { bank ->
+                        FilterChip(
+                            selected = packageName == bank.primaryPackage,
+                            onClick = {
+                                label = bank.displayName
+                                packageName = bank.primaryPackage
+                            },
+                            label = { Text(bank.displayName) },
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },

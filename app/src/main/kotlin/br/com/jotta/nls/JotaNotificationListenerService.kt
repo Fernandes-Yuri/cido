@@ -9,7 +9,7 @@ import br.com.jotta.core.data.repository.IngestTransactionRequest
 import br.com.jotta.core.data.repository.JotaRepository
 import br.com.jotta.core.domain.model.SourceType
 import br.com.jotta.core.domain.model.TransactionStatus
-import br.com.jotta.core.domain.notification.GenericNotificationParser
+import br.com.jotta.core.domain.notification.BankNotificationRouter
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -42,8 +42,12 @@ class JotaNotificationListenerService : NotificationListenerService() {
                 val allowEntry = db.notificationAllowlistDao().getByPackage(pkg) ?: return@launch
                 if (!allowEntry.isEnabled) return@launch
 
-                val parsed = GenericNotificationParser.parse(title = title, text = text, bigText = bigText)
-                    ?: return@launch
+                val parsed = BankNotificationRouter.parse(
+                    packageName = pkg,
+                    title = title,
+                    text = text,
+                    bigText = bigText,
+                ) ?: return@launch
 
                 JotaInitialSeeder.seedIfNeeded(db)
                 val now = System.currentTimeMillis()
