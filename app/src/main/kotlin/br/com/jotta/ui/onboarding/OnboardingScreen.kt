@@ -22,6 +22,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -52,6 +53,7 @@ fun OnboardingScreen(
     dynamicColorEnabled: Boolean,
     onPreviewThemeChange: (ThemePreset, ThemeMode, Boolean) -> Unit,
     onComplete: (ThemePreset, ThemeMode, Boolean, Boolean) -> Unit,
+    onRestoreBackup: () -> Unit = {},
 ) {
     val neutrals = JotaTheme.neutrals
     val semantics = JotaTheme.semantics
@@ -231,6 +233,15 @@ fun OnboardingScreen(
                 .heightIn(min = JotaSpacing.minTouchTarget),
         ) {
             Text("Entrar no Jota")
+        }
+        OutlinedButton(
+            onClick = onRestoreBackup,
+            shape = JotaShapes.control,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = JotaSpacing.minTouchTarget),
+        ) {
+            Text("Já tenho backup (Restaurar no Cofre)")
         }
         Spacer(modifier = Modifier.height(JotaSpacing.md))
     }

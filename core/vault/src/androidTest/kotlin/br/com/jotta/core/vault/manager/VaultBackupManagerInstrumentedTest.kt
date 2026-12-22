@@ -6,11 +6,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import br.com.jotta.core.data.local.JotaDatabase
 import br.com.jotta.core.data.local.JotaDatabaseFactory
 import br.com.jotta.core.data.local.JotaInitialSeeder
+import br.com.jotta.core.data.local.entity.BudgetEntity
+import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
+import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
+import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.repository.IngestTransactionRequest
 import br.com.jotta.core.data.repository.JotaRepository
+import br.com.jotta.core.domain.catalog.DefaultPfCategories
 import br.com.jotta.core.domain.model.BackupDestination
 import br.com.jotta.core.domain.model.BackupOperation
+import br.com.jotta.core.domain.model.EntityId
 import br.com.jotta.core.domain.model.SourceType
 import br.com.jotta.core.domain.model.TransactionDirection
 import br.com.jotta.core.vault.format.VaultCodec
@@ -541,6 +548,192 @@ class VaultBackupManagerInstrumentedTest {
             val latestAudit = restoredDb.backupHistoryDao().getLatest()
             assertEquals(BackupOperation.RESTORE.name, latestAudit?.operation)
             assertEquals(BackupDestination.GDRIVE_APPDATA.name, latestAudit?.destination)
+        } finally {
+            restoredDb.close()
+        }
+
+        assertTrue(stagingRoot.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun exportAndRestore_viaGoogleDriveAppData_fullWipePreservesAllTables() = runBlocking {
+        val sourceDbName = "vault-gdrive-full-src.db".also(createdDbNames::add)
+        val restoredDbName = "vault-gdrive-full-dst.db".also(createdDbNames::add)
+        val dekSource = newDek()
+        val dekTarget = newDek()
+        val stagingRoot = newTempDir("vault_gdrive_full_staging")
+        val password = "SenhaDriveCompleta#2026".toCharArray()
+        val now = 1_766_400_000_000L
+
+        val storedFiles = mutableMapOf<String, Pair<String, ByteArray>>()
+        val fakeTransport = object : DriveHttpTransport {
+            override suspend fun execute(request: DriveHttpRequest): DriveHttpResponse {
+                return when {
+                    request.method == "POST" && request.url.contains("upload/drive/v3/files") -> {
+                        val bodyBytes = request.body ?: ByteArray(0)
+                        val bodyStr = String(bodyBytes, StandardCharsets.ISO_8859_1)
+                        val fileName = Regex("\"name\":\"([^\"]+)\"").find(bodyStr)?.groupValues?.get(1) ?: "backup.vault"
+                        val marker = "Content-Type: application/octet-stream\r\n\r\n"
+                        val endMarker = "\r\n--${GoogleDriveAppDataProvider.MULTIPART_BOUNDARY}--"
+                        val start = bodyStr.indexOf(marker) + marker.length
+                        val end = bodyStr.lastIndexOf(endMarker)
+                        val payload = bodyBytes.copyOfRange(start, end)
+                        val id = "gdrive_full_1"
+                        storedFiles[id] = fileName to payload
+                        DriveHttpResponse(
+                            200,
+                            """{"id":"$id","name":"$fileName","size":"${payload.size}"}""".toByteArray(StandardCharsets.UTF_8),
+                        )
+                    }
+                    request.method == "GET" && request.url.contains("spaces=appDataFolder") -> {
+                        val entries = storedFiles.entries.joinToString(",") { (id, pair) ->
+                            """{"id":"$id","name":"${pair.first}","size":"${pair.second.size}","modifiedTime":"2026-12-22T17:00:00Z"}"""
+                        }
+                        DriveHttpResponse(200, """{"files":[$entries]}""".toByteArray(StandardCharsets.UTF_8))
+                    }
+                    request.method == "GET" && request.url.contains("?alt=media") -> {
+                        val id = request.url.substringAfter("/files/").substringBefore("?alt=media")
+                        val pair = storedFiles[id]
+                        if (pair != null) DriveHttpResponse(200, pair.second) else DriveHttpResponse(404, ByteArray(0))
+                    }
+                    else -> DriveHttpResponse(400, ByteArray(0))
+                }
+            }
+        }
+
+        val provider = GoogleDriveAppDataProvider(
+            tokenProvider = { "fake-oauth-token" },
+            transport = fakeTransport,
+        )
+        val manager = VaultBackupManager(context = context, codec = codec, stagingRootDir = stagingRoot)
+
+        val sessionId = EntityId.newUuidV4()
+        val sourceDb = JotaDatabaseFactory.open(context, dekSource.copyOf(), sourceDbName)
+        val exportResult = try {
+            JotaInitialSeeder.seedIfNeeded(sourceDb, nowEpochMs = now)
+            JotaRepository(sourceDb).ingestTransaction(
+                IngestTransactionRequest(
+                    accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    amountCents = 8_550L,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = now,
+                    counterpartyRaw = "Supermercado Completo",
+                    sourceType = SourceType.MANUAL,
+                    payloadHash = JotaRepository.sha256Hex("gdrive-full-tx-1"),
+                ),
+                nowEpochMs = now,
+            )
+            sourceDb.shoppingSessionDao().upsertSession(
+                ShoppingSessionEntity(
+                    id = sessionId,
+                    storeName = "Mercado Bairro",
+                    status = "OPEN",
+                    totalCents = 2_790L,
+                    startedAt = now,
+                ),
+            )
+            sourceDb.shoppingSessionDao().upsertItem(
+                ShoppingSessionItemEntity(
+                    id = EntityId.newUuidV4(),
+                    sessionId = sessionId,
+                    label = "Arroz Branco 5kg",
+                    unitPriceCents = 2_790L,
+                    quantityMilli = 1_000L,
+                    lineTotalCents = 2_790L,
+                    priceKind = "REGULAR",
+                    createdAt = now,
+                ),
+            )
+            sourceDb.budgetDao().upsert(
+                BudgetEntity(
+                    id = EntityId.newUuidV4(),
+                    categoryId = DefaultPfCategories.ALIMENTACAO.id,
+                    yearMonth = "2026-12",
+                    limitCents = 150_000L,
+                    updatedAt = now,
+                ),
+            )
+            sourceDb.goalDao().upsert(
+                GoalEntity(
+                    id = EntityId.newUuidV4(),
+                    name = "Reserva Emergência",
+                    targetCents = 1_000_000L,
+                    currentCents = 120_000L,
+                    status = "ACTIVE",
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+            listOf(
+                "com.bradesco" to "Bradesco",
+                "com.itau" to "Itaú / iti",
+                "com.mercadopago.wallet" to "Mercado Pago",
+            ).forEach { (pkg, label) ->
+                sourceDb.notificationAllowlistDao().upsert(
+                    NotificationAllowlistEntity(
+                        packageName = pkg,
+                        appLabel = label,
+                        isEnabled = true,
+                        updatedAt = now,
+                    ),
+                )
+            }
+
+            manager.export(
+                db = sourceDb,
+                password = password,
+                provider = provider,
+                appVersion = "1.1",
+                appVersionCode = 10_100,
+                kdfParams = fastKdfParams,
+                nowEpochMs = now,
+            )
+        } finally {
+            sourceDb.close()
+        }
+
+        // Simulate full app data wipe by deleting the source DB and restoring into a fresh DB with a new DEK.
+        context.deleteDatabase(sourceDbName)
+
+        val refs = provider.listAvailable()
+        assertEquals(1, refs.size)
+        val downloadedOut = ByteArrayOutputStream()
+        provider.read(refs.first(), downloadedOut)
+
+        val prepared = manager.prepareRestore(
+            vaultStream = ByteArrayInputStream(downloadedOut.toByteArray()),
+            password = password,
+            maxSupportedSchemaVersion = JotaDatabase.CURRENT_SCHEMA_VERSION,
+        )
+        assertEquals(1, prepared.preview.transactionCount)
+        assertEquals(1, prepared.preview.shoppingSessionCount)
+        assertEquals(1, prepared.preview.shoppingItemCount)
+        assertEquals(1, prepared.preview.budgetCount)
+        assertEquals(1, prepared.preview.goalCount)
+        assertEquals(3, prepared.preview.allowlistCount)
+
+        manager.commitRestore(
+            prepared = prepared,
+            localDek = dekTarget.copyOf(),
+            targetDatabaseName = restoredDbName,
+            activeDatabase = null,
+            appVersion = "1.1",
+            destination = BackupDestination.GDRIVE_APPDATA,
+            fileName = exportResult.writeResult.fileName,
+            nowEpochMs = now + 5_000L,
+        )
+
+        val restoredDb = JotaDatabaseFactory.open(context, dekTarget.copyOf(), restoredDbName)
+        try {
+            assertEquals(1, restoredDb.transactionDao().listAll().size)
+            assertEquals(8_550L, restoredDb.transactionDao().listAll().first().amountCents)
+            val restoredItems = restoredDb.shoppingSessionDao().listItems(sessionId)
+            assertEquals(1, restoredItems.size)
+            assertEquals("Arroz Branco 5kg", restoredItems.first().label)
+            assertEquals(1, restoredDb.budgetDao().listByMonth("2026-12").size)
+            assertEquals(3, restoredDb.notificationAllowlistDao().listEnabled().size)
+            assertEquals(BackupOperation.RESTORE.name, restoredDb.backupHistoryDao().getLatest()?.operation)
+            assertEquals(BackupDestination.GDRIVE_APPDATA.name, restoredDb.backupHistoryDao().getLatest()?.destination)
         } finally {
             restoredDb.close()
         }
