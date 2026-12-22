@@ -498,7 +498,7 @@ fun VaultStatusCard(
                 color = neutrals.textSecondary,
             )
             Text(
-                text = "schemaVersion=$schemaVersion",
+                text = "Base local criptografada · formato v$schemaVersion",
                 style = JotaTextStyles.monoMeta,
                 color = neutrals.textSecondary,
             )

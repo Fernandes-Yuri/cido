@@ -105,6 +105,30 @@ class PtBrNormalizerTest {
     }
 
     @Test
+    fun `formatYearMonthPtBr formats all 12 months and falls back safely on invalid input`() {
+        val expected = listOf(
+            "2026-01" to "Janeiro 2026",
+            "2026-02" to "Fevereiro 2026",
+            "2026-03" to "Março 2026",
+            "2026-04" to "Abril 2026",
+            "2026-05" to "Maio 2026",
+            "2026-06" to "Junho 2026",
+            "2026-07" to "Julho 2026",
+            "2026-08" to "Agosto 2026",
+            "2026-09" to "Setembro 2026",
+            "2026-10" to "Outubro 2026",
+            "2026-11" to "Novembro 2026",
+            "2026-12" to "Dezembro 2026",
+        )
+        expected.forEach { (iso, ptBr) ->
+            assertEquals(ptBr, PtBrNormalizer.formatYearMonthPtBr(iso))
+        }
+        assertEquals("2026-13", PtBrNormalizer.formatYearMonthPtBr("2026-13"))
+        assertEquals("invalido", PtBrNormalizer.formatYearMonthPtBr("invalido"))
+        assertEquals("", PtBrNormalizer.formatYearMonthPtBr(""))
+    }
+
+    @Test
     fun `maskMonetaryAmountsInText masks PT-BR amounts across mixed sentences`() {
         assertEquals(
             "Receitas: R$ •••,•• · Despesas: R$ •••,••.",

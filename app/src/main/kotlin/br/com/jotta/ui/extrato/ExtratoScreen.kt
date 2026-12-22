@@ -3,9 +3,10 @@ package br.com.jotta.ui.extrato
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
@@ -61,6 +61,7 @@ enum class ExtratoFilter(val label: String) {
     EXPENSE("Saídas"),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExtratoScreen(
     appState: JotaAppState,
@@ -127,9 +128,9 @@ fun ExtratoScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
             ) {
                 ExtratoFilter.entries.forEach { filter ->
                     val label = if (filter == ExtratoFilter.DUPLICATES && openDuplicates.isNotEmpty()) {

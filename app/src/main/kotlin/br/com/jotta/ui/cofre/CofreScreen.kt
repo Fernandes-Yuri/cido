@@ -8,9 +8,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -58,6 +58,7 @@ import br.com.jotta.core.vault.manager.PreparedVaultRestore
 import br.com.jotta.ui.state.JotaAppState
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CofreScreen(
     appState: JotaAppState,
@@ -200,7 +201,10 @@ fun CofreScreen(
                     verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
                 ) {
                     Text("Preferência OCR multi-preço", style = JotaTextStyles.title, color = neutrals.textPrimary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    ) {
                         listOf(
                             OcrPricePreference.ASK to "Perguntar",
                             OcrPricePreference.REGULAR to "Regular",
@@ -231,9 +235,9 @@ fun CofreScreen(
                     verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
                 ) {
                     Text("Aparência", style = JotaTextStyles.title, color = neutrals.textPrimary)
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
                     ) {
                         JotaThemeTokens.presets.forEach { spec ->
                             FilterChip(
@@ -245,7 +249,10 @@ fun CofreScreen(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    ) {
                         listOf(
                             ThemeMode.LIGHT to "Claro",
                             ThemeMode.DARK to "Escuro",
