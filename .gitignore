@@ -49,6 +49,7 @@ google-services.json
 *.db-shm
 
 # Logs, temp & OS junk
+.firebase/
 *.log
 *.tmp
 *.bak
