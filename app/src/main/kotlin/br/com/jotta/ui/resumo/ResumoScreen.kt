@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -39,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import br.com.jotta.core.data.local.entity.BudgetEntity
 import br.com.jotta.core.data.local.entity.CategoryEntity
@@ -72,7 +74,10 @@ fun ResumoScreen(
     onToggleHideBalances: () -> Unit,
     onOpenDuplicates: () -> Unit,
     onSaveBudget: (String, Long) -> Unit,
+    onDeleteBudget: (String) -> Unit,
     onCreateGoal: (String, Long) -> Unit,
+    onUpdateGoal: (GoalEntity, String, Long) -> Unit,
+    onDeleteGoal: (String) -> Unit,
     onContributeGoal: (GoalEntity, Long) -> Unit,
 ) {
     val neutrals = JotaTheme.neutrals
@@ -104,8 +109,10 @@ fun ResumoScreen(
     }
 
     var showBudgetDialog by remember { mutableStateOf(false) }
+    var editingBudget by remember { mutableStateOf<BudgetEntity?>(null) }
     var showGoalDialog by remember { mutableStateOf(false) }
     var contributeTarget by remember { mutableStateOf<GoalEntity?>(null) }
+    var editingGoal by remember { mutableStateOf<GoalEntity?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -255,7 +262,9 @@ fun ResumoScreen(
                     shape = JotaShapes.card,
                     color = neutrals.bgSurface,
                     border = BorderStroke(1.dp, neutrals.borderHairline),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { editingBudget = budget },
                 ) {
                     BudgetProgressBar(
                         categoryName = categoryMap[budget.categoryId]?.name ?: "Categoria",
@@ -386,12 +395,32 @@ fun ResumoScreen(
     if (showBudgetDialog && expenseParents.isNotEmpty()) {
         BudgetDialog(
             categories = expenseParents,
+            initialBudget = null,
             onDismiss = { showBudgetDialog = false },
             onSave = { catId, cents ->
                 onSaveBudget(catId, cents)
                 showBudgetDialog = false
             },
+            onDelete = null,
         )
+    }
+
+    editingBudget?.let { targetBudget ->
+        if (expenseParents.isNotEmpty()) {
+            BudgetDialog(
+                categories = expenseParents,
+                initialBudget = targetBudget,
+                onDismiss = { editingBudget = null },
+                onSave = { catId, cents ->
+                    onSaveBudget(catId, cents)
+                    editingBudget = null
+                },
+                onDelete = {
+                    onDeleteBudget(targetBudget.id)
+                    editingBudget = null
+                },
+            )
+        }
     }
 
     if (showGoalDialog) {
@@ -408,9 +437,28 @@ fun ResumoScreen(
         ContributeGoalDialog(
             goal = target,
             onDismiss = { contributeTarget = null },
+            onEditGoal = {
+                contributeTarget = null
+                editingGoal = target
+            },
             onContribute = { addCents ->
                 onContributeGoal(target, addCents)
                 contributeTarget = null
+            },
+        )
+    }
+
+    editingGoal?.let { target ->
+        EditGoalDialog(
+            goal = target,
+            onDismiss = { editingGoal = null },
+            onSave = { name, targetCents ->
+                onUpdateGoal(target, name, targetCents)
+                editingGoal = null
+            },
+            onDelete = {
+                onDeleteGoal(target.id)
+                editingGoal = null
             },
         )
     }
@@ -420,30 +468,48 @@ fun ResumoScreen(
 @Composable
 private fun BudgetDialog(
     categories: List<CategoryEntity>,
+    initialBudget: BudgetEntity?,
     onDismiss: () -> Unit,
     onSave: (String, Long) -> Unit,
+    onDelete: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf(categories.first()) }
-    var amountText by remember { mutableStateOf("") }
+    var selected by remember(initialBudget?.id) {
+        mutableStateOf(categories.firstOrNull { it.id == initialBudget?.categoryId } ?: categories.first())
+    }
+    var amountText by remember(initialBudget?.id) {
+        mutableStateOf(initialBudget?.let { PtBrNormalizer.formatMoneyCents(it.limitCents, includeSymbol = false) }.orEmpty())
+    }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Definir limite mensal") },
+        title = { Text(if (initialBudget == null) "Definir limite mensal" else "Editar limite mensal") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.md)) {
-                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                ExposedDropdownMenuBox(
+                    expanded = expanded && initialBudget == null,
+                    onExpandedChange = { if (initialBudget == null) expanded = it },
+                ) {
                     OutlinedTextField(
                         value = selected.name,
                         onValueChange = {},
                         readOnly = true,
+                        enabled = initialBudget == null,
                         label = { Text("Categoria") },
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                        trailingIcon = {
+                            if (initialBudget == null) {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
                     )
-                    ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                    ExposedDropdownMenu(
+                        expanded = expanded && initialBudget == null,
+                        onDismissRequest = { expanded = false },
+                    ) {
                         categories.forEach { cat ->
                             DropdownMenuItem(
                                 text = { Text(cat.name) },
@@ -460,8 +526,17 @@ private fun BudgetDialog(
                     onValueChange = { amountText = it },
                     label = { Text("Limite (ex.: 800,00)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (onDelete != null) {
+                    TextButton(
+                        onClick = { showDeleteConfirm = true },
+                        modifier = Modifier.align(Alignment.Start),
+                    ) {
+                        Text("Remover limite", color = JotaTheme.semantics.expense)
+                    }
+                }
             }
         },
         confirmButton = {
@@ -474,6 +549,25 @@ private fun BudgetDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+
+    if (showDeleteConfirm && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Remover limite?") },
+            text = { Text("Deseja remover o limite mensal de ${selected.name}?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete()
+                    },
+                ) { Text("Remover", color = JotaTheme.semantics.expense) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancelar") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -489,7 +583,13 @@ private fun NewGoalDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.md)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Nome da meta") }, singleLine = true)
-                OutlinedTextField(value = targetText, onValueChange = { targetText = it }, label = { Text("Valor-alvo (ex.: 5.000,00)") }, singleLine = true)
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = { targetText = it },
+                    label = { Text("Valor-alvo (ex.: 5.000,00)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
             }
         },
         confirmButton = {
@@ -509,6 +609,7 @@ private fun NewGoalDialog(
 private fun ContributeGoalDialog(
     goal: GoalEntity,
     onDismiss: () -> Unit,
+    onEditGoal: () -> Unit,
     onContribute: (Long) -> Unit,
 ) {
     var amountText by remember { mutableStateOf("") }
@@ -516,12 +617,22 @@ private fun ContributeGoalDialog(
         onDismissRequest = onDismiss,
         title = { Text("Aportar em ${goal.name}") },
         text = {
-            OutlinedTextField(
-                value = amountText,
-                onValueChange = { amountText = it },
-                label = { Text("Valor do aporte (ex.: 250,00)") },
-                singleLine = true,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                OutlinedTextField(
+                    value = amountText,
+                    onValueChange = { amountText = it },
+                    label = { Text("Valor do aporte (ex.: 250,00)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = onEditGoal,
+                    modifier = Modifier.align(Alignment.Start),
+                ) {
+                    Text("Editar ou excluir meta")
+                }
+            }
         },
         confirmButton = {
             TextButton(
@@ -533,4 +644,77 @@ private fun ContributeGoalDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+}
+
+@Composable
+private fun EditGoalDialog(
+    goal: GoalEntity,
+    onDismiss: () -> Unit,
+    onSave: (String, Long) -> Unit,
+    onDelete: () -> Unit,
+) {
+    var name by remember(goal.id) { mutableStateOf(goal.name) }
+    var targetText by remember(goal.id) {
+        mutableStateOf(PtBrNormalizer.formatMoneyCents(goal.targetCents, includeSymbol = false))
+    }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Editar meta") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Nome da meta") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = targetText,
+                    onValueChange = { targetText = it },
+                    label = { Text("Valor-alvo (ex.: 5.000,00)") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = { showDeleteConfirm = true },
+                    modifier = Modifier.align(Alignment.Start),
+                ) {
+                    Text("Excluir meta", color = JotaTheme.semantics.expense)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val cents = PtBrNormalizer.parsePositiveMoneyCents(targetText) ?: return@TextButton
+                    if (name.isBlank()) return@TextButton
+                    onSave(name.trim(), cents)
+                },
+            ) { Text("Salvar") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Excluir meta?") },
+            text = { Text("Deseja excluir a meta \"${goal.name}\"?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDelete()
+                    },
+                ) { Text("Excluir", color = JotaTheme.semantics.expense) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancelar") }
+            },
+        )
+    }
 }

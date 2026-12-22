@@ -41,6 +41,7 @@ import br.com.jotta.core.domain.model.ThemePreset
 import br.com.jotta.core.domain.model.TransactionDirection
 import br.com.jotta.core.domain.model.TransactionStatus
 import br.com.jotta.core.domain.model.TransactionSummaryItem
+import br.com.jotta.core.domain.normalize.PtBrNormalizer
 import br.com.jotta.core.domain.price.DosageUnit
 import br.com.jotta.core.domain.price.HistoricalProductPrice
 import br.com.jotta.core.domain.price.ParsedProductIdentity
@@ -208,18 +209,20 @@ class JotaAppState(
         categoryId: String?,
         subcategoryId: String?,
         notes: String?,
+        occurredAtEpochMs: Long? = null,
     ): IngestResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        val effectiveTime = occurredAtEpochMs ?: now
         val result = container.repository.ingestTransaction(
             IngestTransactionRequest(
                 accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
                 amountCents = amountCents,
                 direction = direction,
-                occurredAtEpochMs = now,
+                occurredAtEpochMs = effectiveTime,
                 counterpartyRaw = counterpartyRaw,
                 notes = notes?.takeIf { it.isNotBlank() },
                 sourceType = SourceType.MANUAL,
-                payloadHash = JotaRepository.sha256Hex("MANUAL|$now|$amountCents|$direction|$counterpartyRaw"),
+                payloadHash = JotaRepository.sha256Hex("MANUAL|$effectiveTime|$now|$amountCents|$direction|$counterpartyRaw"),
                 manualCategoryId = categoryId,
                 manualSubcategoryId = subcategoryId,
             ),
@@ -227,6 +230,69 @@ class JotaAppState(
         )
         _statusMessage.value = "Lançamento salvo."
         result
+    }
+
+    suspend fun updateTransaction(
+        transaction: TransactionEntity,
+        amountCents: Long,
+        direction: TransactionDirection,
+        occurredAtEpochMs: Long,
+        counterpartyRaw: String,
+        categoryId: String,
+        subcategoryId: String?,
+        notes: String?,
+        createLearnedRule: Boolean,
+    ) = withContext(Dispatchers.IO) {
+        require(amountCents > 0L) { "amountCents must be positive" }
+        val cleanCounterparty = counterpartyRaw.trim().ifEmpty { transaction.counterpartyRaw }
+        val counterpartyNorm = PtBrNormalizer.normalizeCounterparty(cleanCounterparty)
+        val now = System.currentTimeMillis()
+        val categoryChanged = categoryId != transaction.categoryId || subcategoryId != transaction.subcategoryId
+        val explanationJson = if (categoryChanged) {
+            JotaRepository.encodeExplanationJson(
+                RuleExplanation(
+                    ruleId = null,
+                    source = RuleSource.MANUAL_OVERRIDE,
+                    matchedToken = null,
+                    reasonText = "Editado manualmente.",
+                ),
+            )
+        } else {
+            transaction.explanationJson
+        }
+        container.database.transactionDao().updateDetails(
+            id = transaction.id,
+            amountCents = amountCents,
+            direction = direction.name,
+            occurredAtEpochMs = occurredAtEpochMs,
+            counterpartyRaw = cleanCounterparty,
+            counterpartyNorm = counterpartyNorm,
+            categoryId = categoryId,
+            subcategoryId = subcategoryId,
+            notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+            explanationJson = explanationJson,
+            updatedAt = now,
+        )
+        if (createLearnedRule && counterpartyNorm.isNotBlank()) {
+            container.repository.recordLearnedRule(
+                pattern = counterpartyNorm,
+                categoryId = categoryId,
+                subcategoryId = subcategoryId,
+                source = RuleSource.USER,
+                priority = 100,
+                nowEpochMs = now,
+            )
+        }
+        _statusMessage.value = if (createLearnedRule) {
+            "Lançamento atualizado e regra salva."
+        } else {
+            "Lançamento atualizado."
+        }
+    }
+
+    suspend fun deleteTransaction(transactionId: String) = withContext(Dispatchers.IO) {
+        container.database.transactionDao().deleteById(transactionId)
+        _statusMessage.value = "Lançamento excluído."
     }
 
     suspend fun reclassifyTransaction(
@@ -300,6 +366,11 @@ class JotaAppState(
         _statusMessage.value = "Limite mensal salvo."
     }
 
+    suspend fun deleteBudget(budgetId: String) = withContext(Dispatchers.IO) {
+        container.database.budgetDao().deleteById(budgetId)
+        _statusMessage.value = "Limite mensal removido."
+    }
+
     suspend fun createGoal(name: String, targetCents: Long) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         container.database.goalDao().upsert(
@@ -314,6 +385,24 @@ class JotaAppState(
             ),
         )
         _statusMessage.value = "Meta criada."
+    }
+
+    suspend fun updateGoal(goal: GoalEntity, name: String, targetCents: Long) = withContext(Dispatchers.IO) {
+        require(targetCents > 0L) { "targetCents must be positive" }
+        val status = if (goal.currentCents >= targetCents) GoalStatus.COMPLETED.name else GoalStatus.ACTIVE.name
+        container.database.goalDao().updateDetails(
+            id = goal.id,
+            name = name.trim(),
+            targetCents = targetCents,
+            status = status,
+            updatedAt = System.currentTimeMillis(),
+        )
+        _statusMessage.value = "Meta atualizada."
+    }
+
+    suspend fun deleteGoal(goalId: String) = withContext(Dispatchers.IO) {
+        container.database.goalDao().deleteById(goalId)
+        _statusMessage.value = "Meta excluída."
     }
 
     suspend fun contributeToGoal(goal: GoalEntity, addCents: Long) = withContext(Dispatchers.IO) {

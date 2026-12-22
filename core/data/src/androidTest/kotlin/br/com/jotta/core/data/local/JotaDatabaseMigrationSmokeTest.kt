@@ -4,6 +4,8 @@ import android.database.sqlite.SQLiteConstraintException
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import br.com.jotta.core.data.local.entity.BudgetEntity
+import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.local.entity.ProductAliasEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
@@ -25,6 +27,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -390,6 +393,68 @@ class JotaDatabaseMigrationSmokeTest {
                 assertEquals("SAME_PRODUCT", db.productAliasDao().getAll().first().relation)
                 db.productAliasDao().deleteByPair("key_b|m=5000000", "key_a|m=5000000")
                 assertEquals(0, db.productAliasDao().getAll().size)
+
+                // CRUD round-trip for transactions, budgets, and goals (#51).
+                val txId = (first as IngestResult.Inserted).transactionId
+                db.transactionDao().updateDetails(
+                    id = txId,
+                    amountCents = 3_490L,
+                    direction = TransactionDirection.EXPENSE.name,
+                    occurredAtEpochMs = baseTime + 172_800_000L,
+                    counterpartyRaw = "Mercado Editado",
+                    counterpartyNorm = "mercado editado",
+                    categoryId = DefaultPfCategories.ALIMENTACAO.id,
+                    subcategoryId = null,
+                    notes = "Nota editada",
+                    explanationJson = null,
+                    updatedAt = baseTime + 172_800_000L,
+                )
+                val updatedTx = db.transactionDao().getById(txId)
+                assertEquals(3_490L, updatedTx?.amountCents)
+                assertEquals("Mercado Editado", updatedTx?.counterpartyRaw)
+                assertEquals("Nota editada", updatedTx?.notes)
+                db.transactionDao().deleteById(txId)
+                assertNull(db.transactionDao().getById(txId))
+                assertTrue(db.transactionSourceDao().listForTransaction(txId).isEmpty())
+
+                val budgetId = EntityId.newUuidV4()
+                db.budgetDao().upsert(
+                    BudgetEntity(
+                        id = budgetId,
+                        categoryId = DefaultPfCategories.ALIMENTACAO.id,
+                        yearMonth = "2026-12",
+                        limitCents = 100_000L,
+                        updatedAt = baseTime,
+                    ),
+                )
+                assertEquals(1, db.budgetDao().listByMonth("2026-12").size)
+                db.budgetDao().deleteById(budgetId)
+                assertTrue(db.budgetDao().listByMonth("2026-12").isEmpty())
+
+                val goalId = EntityId.newUuidV4()
+                db.goalDao().upsert(
+                    GoalEntity(
+                        id = goalId,
+                        name = "Reserva Inicial",
+                        targetCents = 500_000L,
+                        currentCents = 50_000L,
+                        status = "ACTIVE",
+                        createdAt = baseTime,
+                        updatedAt = baseTime,
+                    ),
+                )
+                db.goalDao().updateDetails(
+                    id = goalId,
+                    name = "Reserva Atualizada",
+                    targetCents = 800_000L,
+                    status = "ACTIVE",
+                    updatedAt = baseTime + 1_000L,
+                )
+                val updatedGoal = db.goalDao().getById(goalId)
+                assertEquals("Reserva Atualizada", updatedGoal?.name)
+                assertEquals(800_000L, updatedGoal?.targetCents)
+                db.goalDao().deleteById(goalId)
+                assertNull(db.goalDao().getById(goalId))
             } finally {
                 db.close()
             }

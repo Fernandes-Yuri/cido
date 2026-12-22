@@ -393,8 +393,17 @@ private fun JotaMainScaffold(
                     onSaveBudget = { catId, limit ->
                         scope.launch { appState.saveBudget(catId, yearMonth, limit) }
                     },
+                    onDeleteBudget = { budgetId ->
+                        scope.launch { appState.deleteBudget(budgetId) }
+                    },
                     onCreateGoal = { name, target ->
                         scope.launch { appState.createGoal(name, target) }
+                    },
+                    onUpdateGoal = { goal, name, target ->
+                        scope.launch { appState.updateGoal(goal, name, target) }
+                    },
+                    onDeleteGoal = { goalId ->
+                        scope.launch { appState.deleteGoal(goalId) }
                     },
                     onContributeGoal = { goal, add ->
                         scope.launch { appState.contributeToGoal(goal, add) }
@@ -411,8 +420,13 @@ private fun JotaMainScaffold(
                     onSelectFilter = onSelectExtratoFilter,
                     onMergeDuplicate = { id -> scope.launch { appState.mergeDuplicate(id) } },
                     onResolveDuplicate = { id, res -> scope.launch { appState.resolveDuplicate(id, res) } },
-                    onReclassify = { tx, cat, sub, saveRule ->
-                        scope.launch { appState.reclassifyTransaction(tx, cat, sub, saveRule) }
+                    onUpdateTransaction = { tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule ->
+                        scope.launch {
+                            appState.updateTransaction(tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule)
+                        }
+                    },
+                    onDeleteTransaction = { txId ->
+                        scope.launch { appState.deleteTransaction(txId) }
                     },
                 )
 
@@ -532,10 +546,10 @@ private fun JotaMainScaffold(
         ManualTransactionDialog(
             categories = categories,
             onDismiss = { onShowManualDialogChange(false) },
-            onSave = { cents, dir, cp, catId, notes ->
+            onSave = { cents, dir, cp, catId, notes, occurredAtMs ->
                 onShowManualDialogChange(false)
                 scope.launch {
-                    appState.recordManualTransaction(cents, dir, cp, catId, null, notes)
+                    appState.recordManualTransaction(cents, dir, cp, catId, null, notes, occurredAtMs)
                 }
             },
         )
