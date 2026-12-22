@@ -49,6 +49,12 @@ jobs:
             exit 1
           fi
 
+          echo "3b. Checking :core:vault stays free of Google Play Services..."
+          if grep -rnE 'com\.google\.android\.gms|play-services|play\.services' core/vault/ 2>/dev/null; then
+            echo "::error:::core:vault must stay free of Google Play Services so LocalSafBackupProvider works offline/de-Googled."
+            exit 1
+          fi
+
           echo "4. Checking DI guardrails (no Hilt/Koin in v1.0)..."
           if grep -rnE 'dagger\.hilt|io\.insert-koin|org\.koin' gradle/libs.versions.toml app/ core/ 2>/dev/null; then
             echo "::error::Manual AppContainer is locked for v1.0 (no Hilt/Koin)."
@@ -121,7 +127,8 @@ jobs:
           set -euo pipefail
           for SCHEMA_FILE in \
             "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/1.json" \
-            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/2.json"; do
+            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/2.json" \
+            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/3.json"; do
             if [ ! -f "$SCHEMA_FILE" ]; then
               echo "::error::Missing versioned Room schema file: $SCHEMA_FILE"
               exit 1
@@ -133,4 +140,4 @@ jobs:
             git diff core/data/schemas
             exit 1
           fi
-          echo "Room schema check passed: all versioned schemas (1.json, 2.json) are up to date."
+          echo "Room schema check passed: all versioned schemas (1.json, 2.json, 3.json) are up to date."

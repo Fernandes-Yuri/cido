@@ -1,10 +1,12 @@
 package br.com.jotta.ui.cofre
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -49,6 +51,7 @@ import br.com.jotta.core.designsystem.theme.JotaSpacing
 import br.com.jotta.core.designsystem.theme.JotaTextStyles
 import br.com.jotta.core.designsystem.theme.JotaTheme
 import br.com.jotta.core.designsystem.theme.JotaThemeTokens
+import br.com.jotta.core.domain.model.BackupDestination
 import br.com.jotta.core.domain.model.OcrPricePreference
 import br.com.jotta.core.domain.model.ThemeMode
 import br.com.jotta.core.domain.model.ThemePreset
@@ -56,7 +59,10 @@ import br.com.jotta.core.domain.price.PriceComparisonWindow
 import br.com.jotta.core.vault.format.VaultCodec
 import br.com.jotta.core.vault.format.VaultPasswordPolicy
 import br.com.jotta.core.vault.manager.PreparedVaultRestore
+import br.com.jotta.core.vault.provider.BackupRemoteRef
 import br.com.jotta.ui.state.JotaAppState
+import br.com.jotta.vault.DriveAuthOutcome
+import br.com.jotta.vault.GoogleDriveAuthHelper
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -71,12 +77,32 @@ fun CofreScreen(
     val semantics = JotaTheme.semantics
     val backupHistory by appState.backupHistory.collectAsState(initial = emptyList())
     val allowlist by appState.notificationAllowlist.collectAsState(initial = emptyList())
+    val isDriveConnected by appState.isGoogleDriveConnected.collectAsState()
     val latestBackup = backupHistory.firstOrNull()
 
     var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
     var preparedRestore by remember { mutableStateOf<PreparedVaultRestore?>(null) }
+    var preparedRestoreMeta by remember { mutableStateOf("backup-restaurado.vault" to BackupDestination.LOCAL_SAF) }
+    var showDriveExportPassword by remember { mutableStateOf(false) }
+    var driveBackupList by remember { mutableStateOf<List<BackupRemoteRef>?>(null) }
+    var pendingDriveRestoreRef by remember { mutableStateOf<BackupRemoteRef?>(null) }
+    var isDriveBusy by remember { mutableStateOf(false) }
     var showAddAppDialog by remember { mutableStateOf(false) }
+
+    val driveAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { activityResult ->
+        if (activityResult.resultCode == Activity.RESULT_OK) {
+            when (val outcome = GoogleDriveAuthHelper.parseAuthorizationIntent(context, activityResult.data)) {
+                is DriveAuthOutcome.Authorized -> appState.setDriveAccessToken(outcome.accessToken)
+                is DriveAuthOutcome.Unavailable -> appState.showMessage(outcome.message)
+                is DriveAuthOutcome.NeedsResolution -> appState.showMessage("Autorização adicional necessária.")
+            }
+        } else {
+            appState.showMessage("Conexão com Google Drive cancelada.")
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
@@ -149,20 +175,107 @@ fun CofreScreen(
         item {
             Surface(
                 shape = JotaShapes.card,
-                color = neutrals.bgSurfaceMuted,
+                color = neutrals.bgSurface,
                 border = BorderStroke(1.dp, neutrals.borderHairline),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
                     modifier = Modifier.padding(JotaSpacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
                 ) {
-                    Text("Google Drive (em breve na v1.1)", style = JotaTextStyles.title, color = neutrals.textSecondary)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Google Drive (Zero-Knowledge)",
+                            style = JotaTextStyles.title,
+                            color = neutrals.textPrimary,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = JotaSpacing.sm),
+                        )
+                        Surface(
+                            shape = JotaShapes.pill,
+                            color = if (isDriveConnected) semantics.incomeContainer else neutrals.bgSurfaceMuted,
+                        ) {
+                            Text(
+                                text = if (isDriveConnected) "Conectado" else "Opcional",
+                                style = JotaTextStyles.label,
+                                color = if (isDriveConnected) semantics.income else neutrals.textSecondary,
+                                maxLines = 1,
+                                softWrap = false,
+                                modifier = Modifier.padding(horizontal = JotaSpacing.sm, vertical = JotaSpacing.xs),
+                            )
+                        }
+                    }
                     Text(
-                        "Backup opcional zero-knowledge em pasta privada do app (drive.appdata). Hoje seus backups ficam 100% locais via SAF.",
+                        "Backup opcional cifrado ponta a ponta na pasta privada do app (drive.appdata). Seus dados seguem 100% locais via SAF mesmo sem Play Services.",
                         style = JotaTextStyles.label,
                         color = neutrals.textSecondary,
                     )
+                    if (!isDriveConnected) {
+                        OutlinedButton(
+                            onClick = {
+                                GoogleDriveAuthHelper.requestAuthorization(context) { outcome ->
+                                    when (outcome) {
+                                        is DriveAuthOutcome.Authorized -> appState.setDriveAccessToken(outcome.accessToken)
+                                        is DriveAuthOutcome.NeedsResolution -> {
+                                            val req = IntentSenderRequest.Builder(outcome.intentSender).build()
+                                            driveAuthLauncher.launch(req)
+                                        }
+                                        is DriveAuthOutcome.Unavailable -> appState.showMessage(outcome.message)
+                                    }
+                                }
+                            },
+                            shape = JotaShapes.control,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = JotaSpacing.minTouchTarget),
+                        ) { Text("Conectar Google Drive", maxLines = 1) }
+                    } else {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                            verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                        ) {
+                            Button(
+                                onClick = { showDriveExportPassword = true },
+                                enabled = !isDriveBusy,
+                                shape = JotaShapes.control,
+                                modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                            ) { Text("Enviar .vault", maxLines = 1) }
+
+                            OutlinedButton(
+                                onClick = {
+                                    isDriveBusy = true
+                                    scope.launch {
+                                        try {
+                                            val refs = appState.listGoogleDriveBackups()
+                                            if (refs.isEmpty()) {
+                                                appState.showMessage("Nenhum backup .vault encontrado no Google Drive.")
+                                            } else {
+                                                driveBackupList = refs
+                                            }
+                                        } catch (e: Throwable) {
+                                            appState.showMessage(e.message ?: "Falha ao listar backups no Drive.")
+                                        } finally {
+                                            isDriveBusy = false
+                                        }
+                                    }
+                                },
+                                enabled = !isDriveBusy,
+                                shape = JotaShapes.control,
+                                modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                            ) { Text("Restaurar do Drive", maxLines = 1) }
+
+                            TextButton(
+                                onClick = { appState.disconnectGoogleDrive() },
+                                enabled = !isDriveBusy,
+                                modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                            ) { Text("Desconectar", maxLines = 1) }
+                        }
+                    }
                 }
             }
         }
@@ -424,6 +537,7 @@ fun CofreScreen(
                 pendingRestoreUri = null
                 scope.launch {
                     try {
+                        preparedRestoreMeta = "backup-local.vault" to BackupDestination.LOCAL_SAF
                         preparedRestore = appState.prepareVaultRestore(uri, password)
                     } catch (e: Throwable) {
                         appState.showMessage(e.message ?: "Falha ao abrir .vault.")
@@ -464,7 +578,8 @@ fun CofreScreen(
                         preparedRestore = null
                         scope.launch {
                             try {
-                                appState.commitVaultRestore(prepared, "backup-restaurado.vault")
+                                val (fileName, destination) = preparedRestoreMeta
+                                appState.commitVaultRestore(prepared, fileName, destination)
                             } catch (e: Throwable) {
                                 appState.showMessage(e.message ?: "Falha ao restaurar .vault.")
                             }
@@ -479,6 +594,90 @@ fun CofreScreen(
                         preparedRestore = null
                     },
                 ) { Text("Cancelar") }
+            },
+        )
+    }
+
+    if (showDriveExportPassword) {
+        VaultPasswordDialog(
+            title = "Senha-mestre para enviar .vault ao Drive",
+            confirmLabel = "Enviar",
+            enforceMinimum = true,
+            onDismiss = { showDriveExportPassword = false },
+            onConfirm = { password ->
+                showDriveExportPassword = false
+                isDriveBusy = true
+                scope.launch {
+                    try {
+                        appState.exportVaultToGoogleDrive(password)
+                    } catch (e: Throwable) {
+                        appState.showMessage(e.message ?: "Falha ao enviar .vault ao Google Drive.")
+                    } finally {
+                        password.fill('\u0000')
+                        isDriveBusy = false
+                    }
+                }
+            },
+        )
+    }
+
+    driveBackupList?.let { refs ->
+        AlertDialog(
+            onDismissRequest = { driveBackupList = null },
+            title = { Text("Backups no Google Drive") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs)) {
+                    refs.forEach { ref ->
+                        val dateLabel = ref.modifiedAtEpochMs?.let(JotaAppState::formatShortDatePtBr) ?: "Data desconhecida"
+                        val sizeKb = ref.byteSize?.let { "${it / 1024L} KB" }.orEmpty()
+                        OutlinedButton(
+                            onClick = {
+                                driveBackupList = null
+                                pendingDriveRestoreRef = ref
+                            },
+                            shape = JotaShapes.control,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = JotaSpacing.minTouchTarget),
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Text(ref.fileName, style = JotaTextStyles.body, maxLines = 1)
+                                Text(
+                                    listOfNotNull(dateLabel, sizeKb.takeIf { it.isNotEmpty() }).joinToString(" • "),
+                                    style = JotaTextStyles.label,
+                                    color = neutrals.textSecondary,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { driveBackupList = null }) { Text("Fechar") }
+            },
+        )
+    }
+
+    pendingDriveRestoreRef?.let { ref ->
+        VaultPasswordDialog(
+            title = "Senha-mestre de ${ref.fileName}",
+            confirmLabel = "Baixar e verificar",
+            enforceMinimum = false,
+            onDismiss = { pendingDriveRestoreRef = null },
+            onConfirm = { password ->
+                pendingDriveRestoreRef = null
+                isDriveBusy = true
+                scope.launch {
+                    try {
+                        preparedRestoreMeta = ref.fileName to BackupDestination.GDRIVE_APPDATA
+                        preparedRestore = appState.prepareVaultRestoreFromGoogleDrive(ref, password)
+                    } catch (e: Throwable) {
+                        appState.showMessage(e.message ?: "Falha ao baixar backup do Google Drive.")
+                    } finally {
+                        password.fill('\u0000')
+                        isDriveBusy = false
+                    }
+                }
             },
         )
     }
