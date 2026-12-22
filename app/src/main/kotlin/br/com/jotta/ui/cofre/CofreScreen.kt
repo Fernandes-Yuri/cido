@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,6 +49,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.core.app.NotificationManagerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import br.com.jotta.BuildConfig
 import br.com.jotta.core.data.local.JotaDatabase
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
@@ -63,11 +68,15 @@ import br.com.jotta.core.domain.model.OcrPricePreference
 import br.com.jotta.core.domain.model.ThemeMode
 import br.com.jotta.core.domain.model.ThemePreset
 import br.com.jotta.core.domain.notification.BrazilianBankCatalog
+import br.com.jotta.core.domain.notification.BrazilianBankDescriptor
+import br.com.jotta.core.domain.normalize.PtBrNormalizer
 import br.com.jotta.core.domain.price.PriceComparisonWindow
 import br.com.jotta.core.vault.format.VaultCodec
 import br.com.jotta.core.vault.format.VaultPasswordPolicy
 import br.com.jotta.core.vault.manager.PreparedVaultRestore
 import br.com.jotta.core.vault.provider.BackupRemoteRef
+import br.com.jotta.nls.NlsDiagnosticEvent
+import br.com.jotta.nls.NlsEventOutcome
 import br.com.jotta.ui.state.JotaAppState
 import br.com.jotta.vault.DriveAuthOutcome
 import br.com.jotta.vault.GoogleDriveAuthHelper
@@ -98,6 +107,26 @@ fun CofreScreen(
     var isDriveBusy by remember { mutableStateOf(false) }
     var showAddAppDialog by remember { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
+    var showNlsDiagSheet by remember { mutableStateOf(false) }
+    var nlsDiagEvents by remember { mutableStateOf<List<NlsDiagnosticEvent>>(emptyList()) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isNlsPermissionGranted by remember {
+        mutableStateOf(
+            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName),
+        )
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isNlsPermissionGranted = NotificationManagerCompat
+                    .getEnabledListenerPackages(context)
+                    .contains(context.packageName)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
@@ -454,10 +483,36 @@ fun CofreScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
             ) {
-                Text("Apps monitorados (NLS)", style = JotaTextStyles.title, color = neutrals.textPrimary)
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Apps monitorados (NLS)", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                    Surface(
+                        shape = JotaShapes.pill,
+                        color = if (isNlsPermissionGranted) semantics.incomeContainer else semantics.warningContainer,
+                    ) {
+                        Text(
+                            text = if (isNlsPermissionGranted) "Ativo" else "Pendente",
+                            style = JotaTextStyles.label,
+                            color = if (isNlsPermissionGranted) semantics.income else semantics.warning,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = JotaSpacing.sm, vertical = JotaSpacing.xs),
+                        )
+                    }
+                }
+                if (!isNlsPermissionGranted) {
+                    Text(
+                        "Ative o acesso às notificações do Jota. No Android 13+, se o botão estiver bloqueado, libere \"Configurações restritas\" nas infos do app e use bateria \"Sem restrições\".",
+                        style = JotaTextStyles.label,
+                        color = neutrals.textSecondary,
+                    )
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
                 ) {
                     TextButton(onClick = { showAddAppDialog = true }) {
                         Text("Adicionar", maxLines = 1, softWrap = false)
@@ -468,6 +523,14 @@ fun CofreScreen(
                         },
                     ) {
                         Text("Permissão", maxLines = 1, softWrap = false)
+                    }
+                    TextButton(
+                        onClick = {
+                            showNlsDiagSheet = true
+                            scope.launch { nlsDiagEvents = appState.readNlsDiagnosticEvents() }
+                        },
+                    ) {
+                        Text("Diagnóstico local", maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -739,7 +802,114 @@ fun CofreScreen(
                 showAddAppDialog = false
                 scope.launch { appState.saveNotificationPackage(pkg, label, true) }
             },
+            onSaveBank = { bank ->
+                showAddAppDialog = false
+                scope.launch { appState.saveNotificationPackages(bank.packageNames, bank.displayName, true) }
+            },
         )
+    }
+
+    if (showNlsDiagSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showNlsDiagSheet = false },
+            sheetState = sheetState,
+            containerColor = neutrals.bgSurface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = JotaSpacing.lg)
+                    .padding(bottom = JotaSpacing.xl),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+            ) {
+                Text("Diagnóstico de notificações (local)", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                Text(
+                    "Últimos 25 eventos criptografados apenas neste aparelho (somente apps da allowlist). Nenhum dado sai do celular.",
+                    style = JotaTextStyles.label,
+                    color = neutrals.textSecondary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                    OutlinedButton(
+                        onClick = { scope.launch { nlsDiagEvents = appState.readNlsDiagnosticEvents() } },
+                        shape = JotaShapes.control,
+                        modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                    ) { Text("Atualizar", maxLines = 1) }
+                    TextButton(
+                        onClick = {
+                            scope.launch {
+                                appState.clearNlsDiagnosticEvents()
+                                nlsDiagEvents = emptyList()
+                            }
+                        },
+                        enabled = nlsDiagEvents.isNotEmpty(),
+                        modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                    ) { Text("Limpar", maxLines = 1) }
+                }
+                if (nlsDiagEvents.isEmpty()) {
+                    Text(
+                        "Nenhum evento registrado ainda. Ative a permissão NLS e adicione Bradesco, Itaú ou Mercado Pago.",
+                        style = JotaTextStyles.body,
+                        color = neutrals.textSecondary,
+                    )
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    ) {
+                        items(nlsDiagEvents) { ev ->
+                            val badgeColor = when (ev.outcome) {
+                                NlsEventOutcome.CONFIRMED -> semantics.income
+                                NlsEventOutcome.PENDING_REVIEW -> semantics.warning
+                                NlsEventOutcome.DUPLICATE -> semantics.neutralInfo
+                                else -> neutrals.textSecondary
+                            }
+                            val preview = if (profile.hideBalancesDefault) {
+                                PtBrNormalizer.maskMonetaryAmountsInText(ev.previewText)
+                            } else {
+                                ev.previewText
+                            }
+                            Surface(
+                                shape = JotaShapes.control,
+                                color = neutrals.bgCanvas,
+                                border = BorderStroke(1.dp, neutrals.borderHairline),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(JotaSpacing.sm),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(
+                                            "${ev.appLabel} · ${ev.outcome.labelPtBr}",
+                                            style = JotaTextStyles.label,
+                                            color = badgeColor,
+                                        )
+                                        Text(
+                                            JotaAppState.formatShortDatePtBr(ev.timestampMs),
+                                            style = JotaTextStyles.monoMeta,
+                                            color = neutrals.textSecondary,
+                                        )
+                                    }
+                                    Text(ev.packageName, style = JotaTextStyles.monoMeta, color = neutrals.textSecondary)
+                                    if (ev.reason.isNotBlank()) {
+                                        Text(ev.reason, style = JotaTextStyles.label, color = neutrals.textPrimary)
+                                    }
+                                    if (preview.isNotBlank()) {
+                                        Text(preview, style = JotaTextStyles.label, color = neutrals.textSecondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showPrivacySheet) {
@@ -929,9 +1099,11 @@ private fun VaultPasswordDialog(
 private fun AddAllowlistAppDialog(
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit,
+    onSaveBank: (BrazilianBankDescriptor) -> Unit,
 ) {
     var packageName by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
+    var selectedBank by remember { mutableStateOf<BrazilianBankDescriptor?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Adicionar app bancário") },
@@ -941,7 +1113,7 @@ private fun AddAllowlistAppDialog(
                 verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
             ) {
                 Text(
-                    "Atalhos rápidos (10 bancos BR):",
+                    "Atalhos rápidos (10 bancos BR — ativa pacotes principais e cartões):",
                     style = JotaTextStyles.label,
                     color = JotaTheme.neutrals.textSecondary,
                 )
@@ -951,8 +1123,9 @@ private fun AddAllowlistAppDialog(
                 ) {
                     BrazilianBankCatalog.ALL.forEach { bank ->
                         FilterChip(
-                            selected = packageName == bank.primaryPackage,
+                            selected = selectedBank?.id == bank.id,
                             onClick = {
+                                selectedBank = bank
                                 label = bank.displayName
                                 packageName = bank.primaryPackage
                             },
@@ -960,16 +1133,29 @@ private fun AddAllowlistAppDialog(
                         )
                     }
                 }
+                selectedBank?.takeIf { it.packageNames.size > 1 }?.let { bank ->
+                    Text(
+                        "Pacotes incluídos: ${bank.packageNames.joinToString(", ")}",
+                        style = JotaTextStyles.monoMeta,
+                        color = JotaTheme.neutrals.textSecondary,
+                    )
+                }
                 OutlinedTextField(
                     value = label,
-                    onValueChange = { label = it },
+                    onValueChange = {
+                        label = it
+                        selectedBank = null
+                    },
                     label = { Text("Nome (ex.: Meu Banco)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = packageName,
-                    onValueChange = { packageName = it },
+                    onValueChange = {
+                        packageName = it
+                        selectedBank = null
+                    },
                     label = { Text("Pacote (ex.: br.com.banco.app)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -979,8 +1165,23 @@ private fun AddAllowlistAppDialog(
         confirmButton = {
             TextButton(
                 enabled = packageName.isNotBlank() && label.isNotBlank(),
-                onClick = { onSave(packageName.trim(), label.trim()) },
-            ) { Text("Salvar") }
+                onClick = {
+                    val bank = selectedBank
+                    if (bank != null) {
+                        onSaveBank(bank)
+                    } else {
+                        onSave(packageName.trim(), label.trim())
+                    }
+                },
+            ) {
+                Text(
+                    if ((selectedBank?.packageNames?.size ?: 1) > 1) {
+                        "Salvar (${selectedBank!!.packageNames.size} pacotes)"
+                    } else {
+                        "Salvar"
+                    },
+                )
+            }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )

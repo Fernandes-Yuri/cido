@@ -5,11 +5,14 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import br.com.jotta.JotaApplication
 import br.com.jotta.core.data.local.JotaInitialSeeder
+import br.com.jotta.core.data.repository.IngestResult
 import br.com.jotta.core.data.repository.IngestTransactionRequest
 import br.com.jotta.core.data.repository.JotaRepository
 import br.com.jotta.core.domain.model.SourceType
 import br.com.jotta.core.domain.model.TransactionStatus
 import br.com.jotta.core.domain.notification.BankNotificationRouter
+import br.com.jotta.core.domain.notification.NotificationRejectionReason
+import br.com.jotta.core.domain.notification.NotificationRouteDiagnosis
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -17,23 +20,36 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Strictly opt-in generic bank notification listener (NLS v1).
+ * Strictly opt-in generic bank notification listener (NLS v2).
  *
  * Only packages explicitly enabled inside `notification_allowlist` are read in memory.
- * High-confidence captures (`>= 0.75`) are inserted as `CONFIRMED`; ambiguous ones go to
- * `PENDING_REVIEW`. Zero data leaves the device.
+ * Group summary notifications are ignored, `EXTRA_TEXT_LINES` is supported for InboxStyle, and
+ * diagnostic outcomes are stored locally inside an encrypted ring buffer (`NlsDiagnosticLogStore`).
+ * Zero data leaves the device.
  */
 class JotaNotificationListenerService : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val diagStore by lazy { NlsDiagnosticLogStore(applicationContext) }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val posted = sbn ?: return
         val pkg = posted.packageName ?: return
-        val extras = posted.notification?.extras ?: return
+        val notification = posted.notification ?: return
+        val isGroupSummary = (notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        val extras = notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+        val rawBigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.mapNotNull { it?.toString()?.trim()?.takeIf(String::isNotEmpty) }
+            ?.joinToString("\n")
+            ?.takeIf(String::isNotEmpty)
+        val effectiveBigText = rawBigText?.takeIf { it.isNotBlank() } ?: textLines
         val postTime = posted.postTime
+        val preview = listOfNotNull(title, text, effectiveBigText)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString(" | ")
 
         scope.launch {
             runCatching {
@@ -42,17 +58,55 @@ class JotaNotificationListenerService : NotificationListenerService() {
                 val allowEntry = db.notificationAllowlistDao().getByPackage(pkg) ?: return@launch
                 if (!allowEntry.isEnabled) return@launch
 
-                val parsed = BankNotificationRouter.parse(
+                val now = System.currentTimeMillis()
+                if (isGroupSummary) {
+                    diagStore.append(
+                        NlsDiagnosticEvent(
+                            timestampMs = now,
+                            packageName = pkg,
+                            appLabel = allowEntry.appLabel,
+                            outcome = NlsEventOutcome.IGNORED_GROUP_SUMMARY,
+                            reason = "Resumo de grupo ignorado",
+                            previewText = preview,
+                        ),
+                    )
+                    return@launch
+                }
+
+                val diagnosis = BankNotificationRouter.diagnose(
                     packageName = pkg,
                     title = title,
                     text = text,
-                    bigText = bigText,
-                ) ?: return@launch
+                    bigText = effectiveBigText,
+                )
+                val parsed = when (diagnosis) {
+                    is NotificationRouteDiagnosis.Accepted -> diagnosis.result
+                    is NotificationRouteDiagnosis.Rejected -> {
+                        val (outcome, reason) = when (diagnosis.reason) {
+                            NotificationRejectionReason.MARKETING_OR_NON_TX ->
+                                NlsEventOutcome.IGNORED_MARKETING to "Promoção, OTP ou fatura fechada"
+                            NotificationRejectionReason.EMPTY ->
+                                NlsEventOutcome.IGNORED_NO_MATCH to "Conteúdo vazio"
+                            NotificationRejectionReason.NO_AMOUNT_OR_PATTERN ->
+                                NlsEventOutcome.IGNORED_NO_MATCH to "Sem valor BRL ou padrão reconhecido"
+                        }
+                        diagStore.append(
+                            NlsDiagnosticEvent(
+                                timestampMs = now,
+                                packageName = pkg,
+                                appLabel = allowEntry.appLabel,
+                                outcome = outcome,
+                                reason = reason,
+                                previewText = preview,
+                            ),
+                        )
+                        return@launch
+                    }
+                }
 
                 JotaInitialSeeder.seedIfNeeded(db)
-                val now = System.currentTimeMillis()
                 val rawPayload = "$pkg|$postTime|${parsed.amountCents}|${parsed.direction.name}|${parsed.counterpartyNorm}"
-                container.repository.ingestTransaction(
+                val ingest = container.repository.ingestTransaction(
                     request = IngestTransactionRequest(
                         accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
                         amountCents = parsed.amountCents,
@@ -68,10 +122,47 @@ class JotaNotificationListenerService : NotificationListenerService() {
                     nowEpochMs = now,
                 )
 
+                if (ingest is IngestResult.DiscardedExactDuplicate) {
+                    diagStore.append(
+                        NlsDiagnosticEvent(
+                            timestampMs = now,
+                            packageName = pkg,
+                            appLabel = allowEntry.appLabel,
+                            outcome = NlsEventOutcome.DUPLICATE,
+                            reason = "Evento duplicado descartado",
+                            amountCents = parsed.amountCents,
+                            previewText = preview,
+                        ),
+                    )
+                    return@launch
+                }
+
                 if (parsed.status == TransactionStatus.CONFIRMED) {
                     db.notificationAllowlistDao().incrementAccepted(pkg, now)
+                    diagStore.append(
+                        NlsDiagnosticEvent(
+                            timestampMs = now,
+                            packageName = pkg,
+                            appLabel = allowEntry.appLabel,
+                            outcome = NlsEventOutcome.CONFIRMED,
+                            reason = parsed.matchedKeywords.joinToString(", ").ifBlank { "Confirmada" },
+                            amountCents = parsed.amountCents,
+                            previewText = preview,
+                        ),
+                    )
                 } else {
                     db.notificationAllowlistDao().incrementReview(pkg, now)
+                    diagStore.append(
+                        NlsDiagnosticEvent(
+                            timestampMs = now,
+                            packageName = pkg,
+                            appLabel = allowEntry.appLabel,
+                            outcome = NlsEventOutcome.PENDING_REVIEW,
+                            reason = "Confiança ${parsed.confidenceMilli}/1000",
+                            amountCents = parsed.amountCents,
+                            previewText = preview,
+                        ),
+                    )
                 }
             }
         }

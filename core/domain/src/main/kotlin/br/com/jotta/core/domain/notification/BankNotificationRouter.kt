@@ -5,6 +5,17 @@ import br.com.jotta.core.domain.model.TransactionDirection
 import br.com.jotta.core.domain.model.TransactionStatus
 import br.com.jotta.core.domain.normalize.PtBrNormalizer
 
+enum class NotificationRejectionReason {
+    EMPTY,
+    MARKETING_OR_NON_TX,
+    NO_AMOUNT_OR_PATTERN,
+}
+
+sealed interface NotificationRouteDiagnosis {
+    data class Accepted(val result: ParsedNotificationResult) : NotificationRouteDiagnosis
+    data class Rejected(val reason: NotificationRejectionReason) : NotificationRouteDiagnosis
+}
+
 /**
  * Routes opt-in Android notifications through:
  * 1. Anti-marketing / OTP / invoice-closing filter.
@@ -54,8 +65,11 @@ object BankNotificationRouter {
         "boleto pago",
         "pagamento efetuado",
         "pagamento realizado",
+        "pagamento aprovado",
+        "compra no cartao",
         "estorno",
         "reembolso",
+        "devolucao",
         "voce recebeu um pix",
         "voce pagou",
     )
@@ -120,10 +134,10 @@ object BankNotificationRouter {
             counterpartyGroup = 1,
             confidenceMilli = 930,
         ),
-        // Itaú / iti
+        // Itaú / iti / Itaucard
         BankPattern(
             bankId = "itau",
-            regex = Regex("compra\\s+(?:no\\s+(?:credito|debito)\\s+)?aprovada\\s+no\\s+valor\\s+de\\s+r\\$\\s*[\\d.,]+\\s+(?:em|no|na)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            regex = Regex("compra\\s+(?:no\\s+(?:credito|debito)\\s+)?aprovada\\s+(?:no\\s+valor\\s+de\\s+|de\\s+)?r\\$\\s*[\\d.,]+\\s+(?:em|no|na)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
             direction = TransactionDirection.EXPENSE,
             keyword = "compra aprovada",
             counterpartyGroup = 1,
@@ -131,7 +145,55 @@ object BankNotificationRouter {
         ),
         BankPattern(
             bankId = "itau",
-            regex = Regex("estorno\\s+(?:recebido\\s+)?de\\s+r\\$\\s*[\\d.,]+\\s+(?:em|de)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            regex = Regex("compra\\s+no\\s+cartao[^\\n\\r]*?r\\$\\s*[\\d.,]+\\s+(?:em|no|na)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.EXPENSE,
+            keyword = "compra cartao",
+            counterpartyGroup = 1,
+            confidenceMilli = 930,
+        ),
+        BankPattern(
+            bankId = "itau",
+            regex = Regex("pix\\s+enviado\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+para\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.EXPENSE,
+            keyword = "pix enviado",
+            counterpartyGroup = 1,
+            confidenceMilli = 940,
+        ),
+        BankPattern(
+            bankId = "itau",
+            regex = Regex("pix\\s+recebido\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+de\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.INCOME,
+            keyword = "pix recebido",
+            counterpartyGroup = 1,
+            confidenceMilli = 940,
+        ),
+        BankPattern(
+            bankId = "itau",
+            regex = Regex("transferencia\\s+enviada\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+para\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.EXPENSE,
+            keyword = "transferencia enviada",
+            counterpartyGroup = 1,
+            confidenceMilli = 920,
+        ),
+        BankPattern(
+            bankId = "itau",
+            regex = Regex("transferencia\\s+recebida\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+de\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.INCOME,
+            keyword = "transferencia recebida",
+            counterpartyGroup = 1,
+            confidenceMilli = 920,
+        ),
+        BankPattern(
+            bankId = "itau",
+            regex = Regex("(?:boleto\\s+pago|pagamento\\s+efetuado)\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+(?:para|em)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.EXPENSE,
+            keyword = "boleto pago",
+            counterpartyGroup = 1,
+            confidenceMilli = 920,
+        ),
+        BankPattern(
+            bankId = "itau",
+            regex = Regex("(?:estorno|devolucao)\\s+(?:recebid[ao]\\s+)?(?:de\\s+)?r\\$\\s*[\\d.,]+\\s+(?:em|de)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
             direction = TransactionDirection.INCOME,
             keyword = "estorno",
             counterpartyGroup = 1,
@@ -154,22 +216,62 @@ object BankNotificationRouter {
             counterpartyGroup = 1,
             confidenceMilli = 930,
         ),
-        // Bradesco
+        // Bradesco / Bradesco Cartões / Prime / Next
         BankPattern(
             bankId = "bradesco",
-            regex = Regex("compra\\s+(?:aprovada|realizada)\\s+r\\$\\s*[\\d.,]+\\s+(?:em|no|na)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            regex = Regex("compra\\s+(?:(?:no\\s+)?(?:cartao|credito|debito)\\s+)?(?:aprovada|realizada)(?:\\s+(?:no\\s+)?(?:cartao|credito|debito))?\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+(?:em|no|na)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
             direction = TransactionDirection.EXPENSE,
             keyword = "compra aprovada",
             counterpartyGroup = 1,
-            confidenceMilli = 920,
+            confidenceMilli = 930,
         ),
         BankPattern(
             bankId = "bradesco",
-            regex = Regex("boleto\\s+pago\\s+r\\$\\s*[\\d.,]+\\s+(?:para|em)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            regex = Regex("pix\\s+enviado\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+para\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.EXPENSE,
+            keyword = "pix enviado",
+            counterpartyGroup = 1,
+            confidenceMilli = 930,
+        ),
+        BankPattern(
+            bankId = "bradesco",
+            regex = Regex("pix\\s+recebido\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+de\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.INCOME,
+            keyword = "pix recebido",
+            counterpartyGroup = 1,
+            confidenceMilli = 930,
+        ),
+        BankPattern(
+            bankId = "bradesco",
+            regex = Regex("transferencia\\s+enviada\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+para\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.EXPENSE,
+            keyword = "transferencia enviada",
+            counterpartyGroup = 1,
+            confidenceMilli = 910,
+        ),
+        BankPattern(
+            bankId = "bradesco",
+            regex = Regex("transferencia\\s+recebida\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+de\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.INCOME,
+            keyword = "transferencia recebida",
+            counterpartyGroup = 1,
+            confidenceMilli = 910,
+        ),
+        BankPattern(
+            bankId = "bradesco",
+            regex = Regex("boleto\\s+pago\\s*[:\\-]?\\s*(?:de\\s+)?r\\$\\s*[\\d.,]+\\s+(?:para|em)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
             direction = TransactionDirection.EXPENSE,
             keyword = "boleto pago",
             counterpartyGroup = 1,
             confidenceMilli = 910,
+        ),
+        BankPattern(
+            bankId = "bradesco",
+            regex = Regex("(?:estorno|devolucao)\\s+(?:recebid[ao]\\s+)?(?:de\\s+)?r\\$\\s*[\\d.,]+\\s+(?:de|em)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.INCOME,
+            keyword = "estorno",
+            counterpartyGroup = 1,
+            confidenceMilli = 920,
         ),
         // Santander
         BankPattern(
@@ -201,7 +303,7 @@ object BankNotificationRouter {
         // Mercado Pago
         BankPattern(
             bankId = "mercadopago",
-            regex = Regex("(?:voce\\s+pagou|pagamento\\s+aprovado)\\s+r\\$\\s*[\\d.,]+\\s+(?:para|em|no|na)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            regex = Regex("(?:voce\\s+pagou|pagamento\\s+aprovado|compra\\s+aprovada)\\s*(?:no\\s+(?:cartao|credito|debito)\\s+)?[:\\-]?\\s*(?:de\\s+)?r\\$\\s*[\\d.,]+\\s+(?:para|em|no|na)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
             direction = TransactionDirection.EXPENSE,
             keyword = "pagamento aprovado",
             counterpartyGroup = 1,
@@ -209,11 +311,35 @@ object BankNotificationRouter {
         ),
         BankPattern(
             bankId = "mercadopago",
-            regex = Regex("(?:voce\\s+recebeu|dinheiro\\s+recebido)\\s+r\\$\\s*[\\d.,]+\\s+de\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            regex = Regex("(?:pix\\s+enviado|transferencia\\s+enviada)\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+para\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.EXPENSE,
+            keyword = "pix enviado",
+            counterpartyGroup = 1,
+            confidenceMilli = 930,
+        ),
+        BankPattern(
+            bankId = "mercadopago",
+            regex = Regex("(?:pix\\s+recebido|transferencia\\s+recebida)\\s*[:\\-]?\\s*(?:de\\s+|no\\s+valor\\s+de\\s+)?r\\$\\s*[\\d.,]+\\s+de\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.INCOME,
+            keyword = "pix recebido",
+            counterpartyGroup = 1,
+            confidenceMilli = 930,
+        ),
+        BankPattern(
+            bankId = "mercadopago",
+            regex = Regex("(?:voce\\s+recebeu|dinheiro\\s+recebido)\\s*[:\\-]?\\s*(?:de\\s+)?r\\$\\s*[\\d.,]+\\s+de\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
             direction = TransactionDirection.INCOME,
             keyword = "recebido",
             counterpartyGroup = 1,
             confidenceMilli = 930,
+        ),
+        BankPattern(
+            bankId = "mercadopago",
+            regex = Regex("(?:estorno|devolucao|reembolso)\\s+(?:recebid[ao]\\s+)?(?:de\\s+)?r\\$\\s*[\\d.,]+\\s+(?:de|em)\\s+([^.,;\\n\\r]+)", RegexOption.IGNORE_CASE),
+            direction = TransactionDirection.INCOME,
+            keyword = "reembolso",
+            counterpartyGroup = 1,
+            confidenceMilli = 920,
         ),
         // PicPay
         BankPattern(
@@ -248,26 +374,30 @@ object BankNotificationRouter {
         return NON_TRANSACTIONAL_TERMS.any { normalized.contains(it) }
     }
 
-    fun parse(
+    fun diagnose(
         packageName: String?,
         title: String?,
         text: String?,
         bigText: String? = null,
-    ): ParsedNotificationResult? {
+    ): NotificationRouteDiagnosis {
         val combined = joinContent(title, text, bigText)
-        if (combined.isBlank()) return null
+        if (combined.isBlank()) {
+            return NotificationRouteDiagnosis.Rejected(NotificationRejectionReason.EMPTY)
+        }
 
         // Filter out marketing, OTP, cashback, and invoice-closing alerts before parsing.
-        if (isMarketingOrNonTransactional(title, text, bigText)) return null
+        if (isMarketingOrNonTransactional(title, text, bigText)) {
+            return NotificationRouteDiagnosis.Rejected(NotificationRejectionReason.MARKETING_OR_NON_TX)
+        }
 
         val bank = BrazilianBankCatalog.findByPackage(packageName)
         if (bank != null) {
-            parseForBank(bank, combined)?.let { return it }
+            parseForBank(bank, combined)?.let { return NotificationRouteDiagnosis.Accepted(it) }
         }
 
         val fallback = GenericNotificationParser.parse(title = title, text = text, bigText = bigText)
-            ?: return null
-        return if (bank != null && fallback.counterpartyNorm.isNotBlank()) {
+            ?: return NotificationRouteDiagnosis.Rejected(NotificationRejectionReason.NO_AMOUNT_OR_PATTERN)
+        val enriched = if (bank != null && fallback.counterpartyNorm.isNotBlank()) {
             fallback.copy(
                 confidenceMilli = maxOf(fallback.confidenceMilli, 850),
                 status = TransactionStatus.CONFIRMED,
@@ -276,6 +406,17 @@ object BankNotificationRouter {
         } else {
             fallback
         }
+        return NotificationRouteDiagnosis.Accepted(enriched)
+    }
+
+    fun parse(
+        packageName: String?,
+        title: String?,
+        text: String?,
+        bigText: String? = null,
+    ): ParsedNotificationResult? = when (val diagnosis = diagnose(packageName, title, text, bigText)) {
+        is NotificationRouteDiagnosis.Accepted -> diagnosis.result
+        is NotificationRouteDiagnosis.Rejected -> null
     }
 
     private fun parseForBank(bank: BrazilianBankDescriptor, combined: String): ParsedNotificationResult? {

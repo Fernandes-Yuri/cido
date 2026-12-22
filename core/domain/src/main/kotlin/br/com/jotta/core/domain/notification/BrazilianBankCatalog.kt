@@ -26,7 +26,13 @@ object BrazilianBankCatalog {
     val ITAU = BrazilianBankDescriptor(
         id = "itau",
         displayName = "Itaú / iti",
-        packageNames = listOf("com.itau", "com.itau.pers", "com.itau.iti"),
+        packageNames = listOf(
+            "com.itau",
+            "com.itau.pers",
+            "com.itau.iti",
+            "br.com.itau.itaucard",
+            "com.itau.cartoes",
+        ),
     )
     val BANCO_DO_BRASIL = BrazilianBankDescriptor(
         id = "bb",
@@ -36,7 +42,12 @@ object BrazilianBankCatalog {
     val BRADESCO = BrazilianBankDescriptor(
         id = "bradesco",
         displayName = "Bradesco",
-        packageNames = listOf("com.bradesco"),
+        packageNames = listOf(
+            "com.bradesco",
+            "br.com.bradesco.cartoes",
+            "com.bradesco.prime",
+            "br.com.bradesco.next",
+        ),
     )
     val SANTANDER = BrazilianBankDescriptor(
         id = "santander",

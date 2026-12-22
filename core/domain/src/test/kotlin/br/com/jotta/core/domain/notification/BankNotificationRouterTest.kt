@@ -366,6 +366,51 @@ class BankNotificationRouterTest {
     }
 
     @Test
+    fun `catalog maps secondary packages for bradesco and itau`() {
+        assertEquals("bradesco", BrazilianBankCatalog.findByPackage("br.com.bradesco.cartoes")?.id)
+        assertEquals("bradesco", BrazilianBankCatalog.findByPackage("com.bradesco.prime")?.id)
+        assertEquals("bradesco", BrazilianBankCatalog.findByPackage("br.com.bradesco.next")?.id)
+        assertEquals("itau", BrazilianBankCatalog.findByPackage("br.com.itau.itaucard")?.id)
+        assertEquals("itau", BrazilianBankCatalog.findByPackage("com.itau.cartoes")?.id)
+    }
+
+    @Test
+    fun `diagnose exposes explicit rejection reasons`() {
+        val empty = BankNotificationRouter.diagnose("com.bradesco", " ", "")
+        assertEquals(
+            NotificationRouteDiagnosis.Rejected(NotificationRejectionReason.EMPTY),
+            empty,
+        )
+        val marketing = BankNotificationRouter.diagnose(
+            "com.itau",
+            "Oferta exclusiva",
+            "Aproveite R$ 300,00 de cashback disponível hoje!",
+        )
+        assertEquals(
+            NotificationRouteDiagnosis.Rejected(NotificationRejectionReason.MARKETING_OR_NON_TX),
+            marketing,
+        )
+        val noAmount = BankNotificationRouter.diagnose(
+            "com.mercadopago.wallet",
+            "Mercado Pago",
+            "Seu extrato mensal está pronto para consulta.",
+        )
+        assertEquals(
+            NotificationRouteDiagnosis.Rejected(NotificationRejectionReason.NO_AMOUNT_OR_PATTERN),
+            noAmount,
+        )
+        val accepted = BankNotificationRouter.diagnose(
+            "br.com.bradesco.cartoes",
+            "Bradesco Cartões",
+            "Compra aprovada no credito R$ 145,80 em SUPERMERCADO VERDE",
+        )
+        assertTrue(accepted is NotificationRouteDiagnosis.Accepted)
+        val tx = (accepted as NotificationRouteDiagnosis.Accepted).result
+        assertEquals(14_580L, tx.amountCents)
+        assertEquals(TransactionDirection.EXPENSE, tx.direction)
+    }
+
+    @Test
     fun `synthetic json fixture validates every bank and negative case`() {
         val fixtureCandidates = listOf(
             File("../fixtures/notifications/br_banks_synthetic.json"),
