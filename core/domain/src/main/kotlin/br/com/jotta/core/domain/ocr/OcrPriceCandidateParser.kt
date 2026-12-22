@@ -1,6 +1,7 @@
 package br.com.jotta.core.domain.ocr
 
 import br.com.jotta.core.domain.model.ExactMoneyMath
+import br.com.jotta.core.domain.model.NormalizedBounds
 import br.com.jotta.core.domain.model.OcrPriceCandidate
 import br.com.jotta.core.domain.model.OcrPriceParseResult
 import br.com.jotta.core.domain.model.OcrPricePreference
@@ -46,6 +47,7 @@ object OcrPriceCandidateParser {
     fun parse(
         blocks: List<OcrTextBlock>,
         preference: OcrPricePreference = OcrPricePreference.ASK,
+        roi: NormalizedBounds? = null,
     ): OcrPriceParseResult {
         if (blocks.isEmpty()) {
             return OcrPriceParseResult(
@@ -55,6 +57,23 @@ object OcrPriceCandidateParser {
             )
         }
 
+        if (roi != null) {
+            val roiBlocks = blocks.filter { b ->
+                b.bounds.centerX in roi.left..roi.right && b.bounds.centerY in roi.top..roi.bottom
+            }
+            if (roiBlocks.isNotEmpty()) {
+                val roiResult = parseInternal(roiBlocks, preference)
+                if (roiResult.candidates.isNotEmpty()) return roiResult
+            }
+        }
+
+        return parseInternal(blocks, preference)
+    }
+
+    private fun parseInternal(
+        blocks: List<OcrTextBlock>,
+        preference: OcrPricePreference,
+    ): OcrPriceParseResult {
         val candidates = mutableListOf<OcrPriceCandidate>()
 
         for ((index, block) in blocks.withIndex()) {
@@ -90,6 +109,7 @@ object OcrPriceCandidateParser {
                     dePorNewPrices = dePorMatches.second,
                     confidenceMilli = 950,
                     contextSnippet = sameLineContext.take(80),
+                    bounds = block.bounds,
                 )
                 candidates.add(candidate)
             }
@@ -114,6 +134,7 @@ object OcrPriceCandidateParser {
                     dePorNewPrices = dePorMatches.second,
                     confidenceMilli = 820,
                     contextSnippet = sameLineContext.take(80),
+                    bounds = block.bounds,
                 )
                 candidates.add(candidate)
             }
@@ -160,6 +181,7 @@ object OcrPriceCandidateParser {
         dePorNewPrices: Set<Long>,
         confidenceMilli: Int,
         contextSnippet: String,
+        bounds: NormalizedBounds,
     ): OcrPriceCandidate {
         val isOldDePor = priceCents in dePorOldPrices ||
             (Regex("\\bde:?\\s*$").containsMatchIn(localPrefix) && lineNorm.contains("por"))
@@ -194,6 +216,7 @@ object OcrPriceCandidateParser {
             minQuantityMilli = minQtyMilli,
             contextSnippet = contextSnippet,
             confidenceMilli = confidenceMilli,
+            bounds = bounds,
         )
     }
 
@@ -259,11 +282,14 @@ object OcrPriceCandidateParser {
     private fun gatherSameLineContext(blocks: List<OcrTextBlock>, targetIndex: Int): String {
         val target = blocks[targetIndex].bounds
         val toleranceY = max(target.height * 0.8, 0.025)
+        val maxHorizontalGap = 0.12
         return blocks
             .filter { block ->
                 val b = block.bounds
-                val overlap = min(target.bottom, b.bottom) - max(target.top, b.top)
-                overlap > 0.0 || abs(target.centerY - b.centerY) <= toleranceY
+                val overlapY = min(target.bottom, b.bottom) - max(target.top, b.top)
+                val sameRow = overlapY > 0.0 || abs(target.centerY - b.centerY) <= toleranceY
+                val gapX = max(0.0, max(target.left, b.left) - min(target.right, b.right))
+                sameRow && gapX <= maxHorizontalGap
             }
             .sortedBy { it.bounds.left }
             .joinToString(" ") { it.text.trim() }
@@ -271,8 +297,8 @@ object OcrPriceCandidateParser {
 
     private fun gatherNearbyContext(blocks: List<OcrTextBlock>, targetIndex: Int): String {
         val target = blocks[targetIndex].bounds
-        val radiusY = max(target.height * 2.2, 0.08)
-        val radiusX = max(target.width * 1.5, 0.25)
+        val radiusY = max(target.height * 1.8, 0.07)
+        val radiusX = max(target.width * 1.1, 0.18)
         return blocks
             .filter { block ->
                 val b = block.bounds

@@ -2,9 +2,12 @@ package br.com.jotta.ui.ocr
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.view.MotionEvent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -12,6 +15,7 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +68,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -124,6 +134,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 private const val GRAM_STEP_MILLI = 100L
+private val SHELF_ROI = NormalizedBounds(left = 0.08, top = 0.24, right = 0.92, bottom = 0.68)
 
 private enum class ScannerMode(val label: String) {
     SHELF_LABEL("Etiqueta"),
@@ -188,6 +199,8 @@ fun OcrScannerScreen(
     }
     var scannerMode by remember { mutableStateOf(ScannerMode.SHELF_LABEL) }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
+    var cameraRef by remember { mutableStateOf<Camera?>(null) }
+    var isZoom2x by remember { mutableStateOf(false) }
     var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
     var isProcessing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -308,12 +321,20 @@ fun OcrScannerScreen(
                         textRecognizer.process(inputImage)
                             .addOnSuccessListener(mainExecutor) { visionText ->
                                 val blocks = visionText.toOcrTextBlocks(uprightWidth, uprightHeight)
-                                val parsed = OcrPriceCandidateParser.parse(blocks, ocrPreference)
+                                val parsed = OcrPriceCandidateParser.parse(
+                                    blocks = blocks,
+                                    preference = ocrPreference,
+                                    roi = SHELF_ROI,
+                                )
                                 parseResult = parsed
+                                val anchorBounds = parsed.suggestedCandidate?.bounds
+                                    ?: parsed.candidates.firstOrNull()?.bounds
                                 shelfDraft = OcrShelfLabelParser.parse(
                                     blocks = blocks,
                                     knownUserBrands = historyContext.knownUserBrands,
                                     selectedPriceKind = parsed.suggestedCandidate?.priceKind,
+                                    roi = SHELF_ROI,
+                                    anchorBounds = anchorBounds,
                                 )
                                 showConfirmationSheet = true
                                 if (parsed.candidates.isEmpty()) {
@@ -417,21 +438,76 @@ fun OcrScannerScreen(
                                             .build()
                                         imageCapture = capture
                                         cameraProvider.unbindAll()
-                                        cameraProvider.bindToLifecycle(
+                                        cameraRef = cameraProvider.bindToLifecycle(
                                             lifecycleOwner,
                                             CameraSelector.DEFAULT_BACK_CAMERA,
                                             preview,
                                             capture,
                                         )
+                                        cameraRef?.cameraControl?.setZoomRatio(if (isZoom2x) 2f else 1f)
                                     }.onFailure {
                                         errorMessage = "Não foi possível iniciar a câmera traseira."
                                     }
                                 },
                                 mainExecutor,
                             )
+                            previewView.setOnTouchListener { view, event ->
+                                if (event.action == MotionEvent.ACTION_UP) {
+                                    val camera = cameraRef
+                                    if (camera != null) {
+                                        val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                                        val action = FocusMeteringAction.Builder(point).build()
+                                        camera.cameraControl.startFocusAndMetering(action)
+                                    }
+                                    view.performClick()
+                                }
+                                true
+                            }
                             previewView
                         },
                     )
+
+                    if (scannerMode == ScannerMode.SHELF_LABEL) {
+                        val guideColor = MaterialTheme.colorScheme.primary
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val scrim = Color.Black.copy(alpha = 0.42f)
+                            val left = (SHELF_ROI.left * size.width).toFloat()
+                            val top = (SHELF_ROI.top * size.height).toFloat()
+                            val right = (SHELF_ROI.right * size.width).toFloat()
+                            val bottom = (SHELF_ROI.bottom * size.height).toFloat()
+                            val boxW = right - left
+                            val boxH = bottom - top
+
+                            // Outer dimmed bands around the central shelf-label ROI
+                            drawRect(color = scrim, topLeft = Offset.Zero, size = Size(size.width, top))
+                            drawRect(color = scrim, topLeft = Offset(0f, bottom), size = Size(size.width, size.height - bottom))
+                            drawRect(color = scrim, topLeft = Offset(0f, top), size = Size(left, boxH))
+                            drawRect(color = scrim, topLeft = Offset(right, top), size = Size(size.width - right, boxH))
+
+                            drawRoundRect(
+                                color = Color.White.copy(alpha = 0.75f),
+                                topLeft = Offset(left, top),
+                                size = Size(boxW, boxH),
+                                cornerRadius = CornerRadius(14.dp.toPx()),
+                                style = Stroke(width = 1.5.dp.toPx()),
+                            )
+
+                            val cornerLen = 24.dp.toPx()
+                            val strokeW = 3.5.dp.toPx()
+                            // Top-left
+                            drawLine(guideColor, Offset(left, top), Offset(left + cornerLen, top), strokeW, StrokeCap.Round)
+                            drawLine(guideColor, Offset(left, top), Offset(left, top + cornerLen), strokeW, StrokeCap.Round)
+                            // Top-right
+                            drawLine(guideColor, Offset(right - cornerLen, top), Offset(right, top), strokeW, StrokeCap.Round)
+                            drawLine(guideColor, Offset(right, top), Offset(right, top + cornerLen), strokeW, StrokeCap.Round)
+                            // Bottom-left
+                            drawLine(guideColor, Offset(left, bottom), Offset(left + cornerLen, bottom), strokeW, StrokeCap.Round)
+                            drawLine(guideColor, Offset(left, bottom - cornerLen), Offset(left, bottom), strokeW, StrokeCap.Round)
+                            // Bottom-right
+                            drawLine(guideColor, Offset(right - cornerLen, bottom), Offset(right, bottom), strokeW, StrokeCap.Round)
+                            drawLine(guideColor, Offset(right, bottom - cornerLen), Offset(right, bottom), strokeW, StrokeCap.Round)
+                        }
+                    }
 
                     // Subtle alignment guide & status banner
                     Column(
@@ -452,6 +528,16 @@ fun OcrScannerScreen(
                                     label = { Text(mode.label, maxLines = 1) },
                                 )
                             }
+                            if (scannerMode == ScannerMode.SHELF_LABEL) {
+                                FilterChip(
+                                    selected = isZoom2x,
+                                    onClick = {
+                                        isZoom2x = !isZoom2x
+                                        cameraRef?.cameraControl?.setZoomRatio(if (isZoom2x) 2f else 1f)
+                                    },
+                                    label = { Text(if (isZoom2x) "2x" else "1x", maxLines = 1) },
+                                )
+                            }
                         }
                         Surface(
                             shape = JotaShapes.pill,
@@ -459,7 +545,7 @@ fun OcrScannerScreen(
                         ) {
                             Text(
                                 text = if (scannerMode == ScannerMode.SHELF_LABEL) {
-                                    "Enquadre a etiqueta com o preço e toque em capturar"
+                                    "Centralize a etiqueta na mira e toque para focar"
                                 } else {
                                     "Enquadre os itens ou o QR Code do cupom NFC-e"
                                 },

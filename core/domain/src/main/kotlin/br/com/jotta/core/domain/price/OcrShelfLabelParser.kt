@@ -1,9 +1,11 @@
 package br.com.jotta.core.domain.price
 
+import br.com.jotta.core.domain.model.NormalizedBounds
 import br.com.jotta.core.domain.model.OcrTextBlock
 import br.com.jotta.core.domain.model.PriceKind
 import br.com.jotta.core.domain.normalize.PtBrNormalizer
 import java.util.Locale
+import kotlin.math.abs
 
 /**
  * Extracts a clean product title, brand and physical measure draft from raw supermarket shelf-label
@@ -27,33 +29,54 @@ object OcrShelfLabelParser {
         blocks: List<OcrTextBlock>,
         knownUserBrands: Set<String> = emptySet(),
         selectedPriceKind: PriceKind? = null,
+        roi: NormalizedBounds? = null,
+        anchorBounds: NormalizedBounds? = null,
     ): ShelfLabelDraft? {
         if (blocks.isEmpty()) return null
 
-        val candidateLines = mutableListOf<Pair<Double, String>>()
-        val measureCompanionLines = mutableListOf<Pair<Double, String>>()
+        if (roi != null) {
+            val roiBlocks = blocks.filter { b ->
+                b.bounds.centerX in roi.left..roi.right && b.bounds.centerY in roi.top..roi.bottom
+            }
+            if (roiBlocks.isNotEmpty()) {
+                val roiDraft = parseInternal(roiBlocks, knownUserBrands, selectedPriceKind, anchorBounds)
+                if (roiDraft != null) return roiDraft
+            }
+        }
+
+        return parseInternal(blocks, knownUserBrands, selectedPriceKind, anchorBounds)
+    }
+
+    private fun parseInternal(
+        blocks: List<OcrTextBlock>,
+        knownUserBrands: Set<String>,
+        selectedPriceKind: PriceKind?,
+        anchorBounds: NormalizedBounds?,
+    ): ShelfLabelDraft? {
+        val candidateLines = mutableListOf<Pair<NormalizedBounds, String>>()
+        val measureCompanionLines = mutableListOf<Pair<NormalizedBounds, String>>()
         for (block in blocks) {
-            val top = block.bounds.top
+            val bounds = block.bounds
             block.text.lineSequence()
                 .map { it.trim() }
                 .filter { it.length >= 2 }
                 .forEach { rawLine ->
                     val cleanedLine = cleanNoiseFromLine(rawLine)
                     if (isCandidateProductLine(cleanedLine)) {
-                        candidateLines.add(top to cleanedLine)
+                        candidateLines.add(bounds to cleanedLine)
                     } else if (isMeasureCompanionLine(cleanedLine)) {
-                        measureCompanionLines.add(top to cleanedLine)
+                        measureCompanionLines.add(bounds to cleanedLine)
                     }
                 }
         }
 
         if (candidateLines.isEmpty()) return null
 
-        // Prefer lines near the top of the shelf label that have rich letter content.
-        val sortedByPosition = candidateLines.sortedBy { it.first }
-        val primary = sortedByPosition.maxByOrNull { (top, line) ->
-            scoreProductLine(line, top)
-        }?.second ?: return null
+        val sortedByPosition = candidateLines.sortedBy { it.first.top }
+        val primaryEntry = sortedByPosition.maxByOrNull { (bounds, line) ->
+            scoreProductLine(line, bounds, anchorBounds)
+        } ?: return null
+        val primary = primaryEntry.second
 
         // If a companion line carries a net measure/count (including short lines like "1L" or "5kg")
         // and the primary didn't include one, append it so the parser captures both title and measure.
@@ -65,7 +88,11 @@ object OcrShelfLabelParser {
         )
         if (!primaryIdentity.measureSignature.hasExplicitMeasure) {
             val allCompanions = (measureCompanionLines + sortedByPosition)
-                .sortedBy { it.first }
+                .sortedBy { (bounds, _) ->
+                    val dy = abs(bounds.centerY - primaryEntry.first.centerY)
+                    val dx = abs(bounds.centerX - primaryEntry.first.centerX)
+                    dy * 2.0 + dx
+                }
                 .map { it.second }
             val companion = allCompanions.firstOrNull { line ->
                 line != primary && ProductIdentityParser.parse(
@@ -130,11 +157,24 @@ object OcrShelfLabelParser {
         return ProductIdentityParser.parse(line).measureSignature.hasExplicitMeasure
     }
 
-    private fun scoreProductLine(line: String, top: Double): Int {
+    private fun scoreProductLine(line: String, bounds: NormalizedBounds, anchorBounds: NormalizedBounds?): Int {
         val letters = line.count(Char::isLetter)
         val hasMeasureBonus = if (ProductIdentityParser.parse(line).measureSignature.hasExplicitMeasure) 18 else 0
-        val topBonus = ((1.0 - top.coerceIn(0.0, 1.0)) * 20.0).toInt()
         val lengthBonus = letters.coerceAtMost(35)
-        return lengthBonus + hasMeasureBonus + topBonus
+        val spatialScore = if (anchorBounds != null) {
+            val dx = abs(bounds.centerX - anchorBounds.centerX)
+            val dy = anchorBounds.centerY - bounds.centerY // positive when line is above price
+            val horizontalBonus = if (dx <= 0.28) 25 else (-((dx - 0.28) * 100.0).toInt()).coerceAtLeast(-45)
+            val verticalBonus = when {
+                dy in 0.0..0.28 -> 28 - (dy * 45.0).toInt() // right above price
+                dy in -0.08..0.0 -> 20 // same line as price
+                dy > 0.28 -> (10 - ((dy - 0.28) * 90.0).toInt()).coerceAtLeast(-40)
+                else -> (6 - (abs(dy) * 70.0).toInt()).coerceAtLeast(-30)
+            }
+            horizontalBonus + verticalBonus
+        } else {
+            ((1.0 - bounds.top.coerceIn(0.0, 1.0)) * 20.0).toInt()
+        }
+        return lengthBonus + hasMeasureBonus + spatialScore
     }
 }

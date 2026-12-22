@@ -141,6 +141,7 @@ data class OcrPriceCandidate(
     val minQuantityMilli: Long = ExactMoneyMath.MILLI_SCALE,
     val contextSnippet: String = "",
     val confidenceMilli: Int = 1_000,
+    val bounds: NormalizedBounds? = null,
 ) {
     init {
         require(priceCents > 0L) { "priceCents must be positive" }
