@@ -20,11 +20,41 @@ android {
         buildConfigField("boolean", "ALLOW_SCREENSHOT_CAPTURE", "false")
     }
 
+    val jotaKeystorePath = System.getenv("JOTA_KEYSTORE_PATH")
+    val jotaKeystorePassword = System.getenv("JOTA_KEYSTORE_PASSWORD")
+    val jotaKeyAlias = System.getenv("JOTA_KEY_ALIAS")
+    val jotaKeyPassword = System.getenv("JOTA_KEY_PASSWORD")
+    val hasReleaseSigning = !jotaKeystorePath.isNullOrBlank() &&
+        !jotaKeystorePassword.isNullOrBlank() &&
+        !jotaKeyAlias.isNullOrBlank() &&
+        !jotaKeyPassword.isNullOrBlank() &&
+        file(jotaKeystorePath).exists()
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(jotaKeystorePath!!)
+                storePassword = jotaKeystorePassword
+                keyAlias = jotaKeyAlias
+                keyPassword = jotaKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         getByName("debug") {
             buildConfigField("boolean", "ALLOW_SCREENSHOT_CAPTURE", "false")
         }
         getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
             buildConfigField("boolean", "ALLOW_SCREENSHOT_CAPTURE", "false")
         }
         create("ftlCapture") {
