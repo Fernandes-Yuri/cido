@@ -14,10 +14,11 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,18 +38,20 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -558,6 +561,7 @@ private fun CameraPermissionRationale(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun OcrConfirmationDialog(
     parseResult: OcrPriceParseResult,
@@ -591,150 +595,169 @@ private fun OcrConfirmationDialog(
         ?: if (isWeightMode) PriceKind.PER_KG else PriceKind.REGULAR
     val effectiveMinQty = selectedCandidate?.minQuantityMilli ?: ExactMoneyMath.MILLI_SCALE
 
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
+        sheetState = sheetState,
+        containerColor = JotaTheme.neutrals.bgSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = JotaSpacing.lg)
+                .padding(bottom = JotaSpacing.xl),
+            verticalArrangement = Arrangement.spacedBy(JotaSpacing.md),
+        ) {
             Text(
                 text = if (parseResult.requiresUserSelection) {
                     "Escolha o preço correto"
                 } else {
                     "Confirmar item"
                 },
+                style = JotaTextStyles.title,
+                color = JotaTheme.neutrals.textPrimary,
             )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(JotaSpacing.md),
-            ) {
-                if (parseResult.candidates.isNotEmpty()) {
-                    Text(
-                        text = if (parseResult.requiresUserSelection) {
-                            "Detectamos mais de um preço na etiqueta. Toque no correto:"
-                        } else {
-                            "Preços detectados:"
-                        },
-                        style = JotaTextStyles.label,
-                        color = JotaTheme.neutrals.textSecondary,
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
-                    ) {
-                        parseResult.candidates.forEach { candidate ->
-                            PriceCandidateChip(
-                                candidate = candidate,
-                                selected = selectedCandidate == candidate,
-                                onClick = {
-                                    selectedCandidate = candidate
-                                    priceText = PtBrNormalizer.formatMoneyCents(
-                                        candidate.priceCents,
-                                        includeSymbol = false,
-                                    )
-                                    isWeightMode = candidate.priceKind == PriceKind.PER_KG
-                                    quantityMilli = if (candidate.priceKind == PriceKind.WHOLESALE) {
-                                        candidate.minQuantityMilli
-                                    } else {
-                                        ExactMoneyMath.MILLI_SCALE
-                                    }
-                                },
-                            )
-                        }
-                    }
-                } else {
-                    Text(
-                        text = "Nenhum preço identificado automaticamente. Digite o valor abaixo.",
-                        style = JotaTextStyles.label,
-                        color = JotaTheme.semantics.warning,
-                    )
-                }
 
-                OutlinedTextField(
-                    value = priceText,
-                    onValueChange = {
-                        priceText = it
-                        selectedCandidate = null
+            if (parseResult.candidates.isNotEmpty()) {
+                Text(
+                    text = if (parseResult.requiresUserSelection) {
+                        "Detectamos mais de um preço na etiqueta. Toque no correto:"
+                    } else {
+                        "Preços detectados:"
                     },
-                    label = { Text("Preço unitário (R$)") },
-                    placeholder = { Text("Ex.: 12,99") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
+                    style = JotaTextStyles.label,
+                    color = JotaTheme.neutrals.textSecondary,
                 )
-
-                OutlinedTextField(
-                    value = labelText,
-                    onValueChange = { labelText = it },
-                    label = { Text("Descrição (opcional)") },
-                    placeholder = { Text("Ex.: Arroz 5kg") },
-                    singleLine = true,
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
-                    FilterChip(
-                        selected = !isWeightMode,
-                        onClick = {
-                            isWeightMode = false
-                            quantityMilli = ExactMoneyMath.MILLI_SCALE
-                        },
-                        label = { Text("Unidade (un)") },
-                    )
-                    FilterChip(
-                        selected = isWeightMode,
-                        onClick = {
-                            isWeightMode = true
-                            if (quantityMilli < GRAM_STEP_MILLI) quantityMilli = GRAM_STEP_MILLI
-                        },
-                        label = { Text("Peso (kg)") },
-                    )
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
+                    parseResult.candidates.forEach { candidate ->
+                        PriceCandidateChip(
+                            candidate = candidate,
+                            selected = selectedCandidate == candidate,
+                            onClick = {
+                                selectedCandidate = candidate
+                                priceText = PtBrNormalizer.formatMoneyCents(
+                                    candidate.priceCents,
+                                    includeSymbol = false,
+                                )
+                                isWeightMode = candidate.priceKind == PriceKind.PER_KG
+                                quantityMilli = if (candidate.priceKind == PriceKind.WHOLESALE) {
+                                    candidate.minQuantityMilli
+                                } else {
+                                    ExactMoneyMath.MILLI_SCALE
+                                }
+                            },
+                        )
+                    }
                 }
+            } else {
+                Text(
+                    text = "Nenhum preço identificado automaticamente. Digite o valor abaixo.",
+                    style = JotaTextStyles.label,
+                    color = JotaTheme.semantics.warning,
+                )
+            }
 
-                QuantityStepper(
-                    quantityMilli = quantityMilli,
-                    unitPriceCents = parsedPriceCents ?: 0L,
-                    stepMilli = if (isWeightMode) GRAM_STEP_MILLI else ExactMoneyMath.MILLI_SCALE,
-                    unitLabel = if (isWeightMode) "kg" else "un",
-                    onQuantityChange = { quantityMilli = it },
-                )
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onRetake) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = null,
-                    modifier = Modifier.padding(end = JotaSpacing.xs),
-                )
-                Text("Refazer foto")
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val cents = parsedPriceCents ?: return@Button
-                    onAddToCart(
-                        labelText.trim().ifEmpty { "Item" },
-                        cents,
-                        quantityMilli,
-                        effectiveKind,
-                        effectiveMinQty,
-                    )
+            OutlinedTextField(
+                value = priceText,
+                onValueChange = {
+                    priceText = it
+                    selectedCandidate = null
                 },
-                enabled = parsedPriceCents != null && quantityMilli > 0L,
-                shape = JotaShapes.control,
-                modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                label = { Text("Preço unitário (R$)") },
+                placeholder = { Text("Ex.: 12,99") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedTextField(
+                value = labelText,
+                onValueChange = { labelText = it },
+                label = { Text("Descrição (opcional)") },
+                placeholder = { Text("Ex.: Arroz 5kg") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
             ) {
-                Text("Adicionar ao carrinho")
+                FilterChip(
+                    selected = !isWeightMode,
+                    onClick = {
+                        isWeightMode = false
+                        quantityMilli = ExactMoneyMath.MILLI_SCALE
+                    },
+                    label = { Text("Unidade (un)") },
+                )
+                FilterChip(
+                    selected = isWeightMode,
+                    onClick = {
+                        isWeightMode = true
+                        if (quantityMilli < GRAM_STEP_MILLI) quantityMilli = GRAM_STEP_MILLI
+                    },
+                    label = { Text("Peso (kg)") },
+                )
             }
-        },
-    )
+
+            QuantityStepper(
+                quantityMilli = quantityMilli,
+                unitPriceCents = parsedPriceCents ?: 0L,
+                stepMilli = if (isWeightMode) GRAM_STEP_MILLI else ExactMoneyMath.MILLI_SCALE,
+                unitLabel = if (isWeightMode) "kg" else "un",
+                onQuantityChange = { quantityMilli = it },
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onRetake,
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.padding(end = JotaSpacing.xs),
+                    )
+                    Text("Refazer", maxLines = 1)
+                }
+                Button(
+                    onClick = {
+                        val cents = parsedPriceCents ?: return@Button
+                        onAddToCart(
+                            labelText.trim().ifEmpty { "Item" },
+                            cents,
+                            quantityMilli,
+                            effectiveKind,
+                            effectiveMinQty,
+                        )
+                    },
+                    enabled = parsedPriceCents != null && quantityMilli > 0L,
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) {
+                    Text("Adicionar ao carrinho", maxLines = 1)
+                }
+            }
+        }
+    }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ShoppingCartDialog(
     initialStoreName: String,
@@ -757,140 +780,158 @@ private fun ShoppingCartDialog(
     var selectedCategoryId by remember(defaultCatId) { mutableStateOf(defaultCatId) }
     val totalCents = remember(items) { items.sumOf { it.lineTotalCents } }
 
-    AlertDialog(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = { Text("Carrinho da compra") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(JotaSpacing.md),
-            ) {
-                OutlinedTextField(
-                    value = storeName,
-                    onValueChange = { storeName = it },
-                    label = { Text("Estabelecimento (opcional)") },
-                    placeholder = { Text("Ex.: Mercado Bairro") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+        sheetState = sheetState,
+        containerColor = JotaTheme.neutrals.bgSurface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = JotaSpacing.lg)
+                .padding(bottom = JotaSpacing.xl),
+            verticalArrangement = Arrangement.spacedBy(JotaSpacing.md),
+        ) {
+            Text(
+                text = "Carrinho da compra",
+                style = JotaTextStyles.title,
+                color = JotaTheme.neutrals.textPrimary,
+            )
 
-                if (expenseCategories.isNotEmpty()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
-                    ) {
-                        expenseCategories.forEach { cat ->
-                            FilterChip(
-                                selected = selectedCategoryId == cat.id,
-                                onClick = { selectedCategoryId = cat.id },
-                                label = { Text(cat.name) },
-                            )
-                        }
+            OutlinedTextField(
+                value = storeName,
+                onValueChange = { storeName = it },
+                label = { Text("Estabelecimento (opcional)") },
+                placeholder = { Text("Ex.: Mercado Bairro") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            if (expenseCategories.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
+                    expenseCategories.forEach { cat ->
+                        FilterChip(
+                            selected = selectedCategoryId == cat.id,
+                            onClick = { selectedCategoryId = cat.id },
+                            label = { Text(cat.name) },
+                        )
                     }
                 }
+            }
 
-                if (items.isEmpty()) {
-                    Text(
-                        text = "Nenhum item adicionado ainda.",
-                        style = JotaTextStyles.body,
-                        color = JotaTheme.neutrals.textSecondary,
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 220.dp),
-                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
-                    ) {
-                        items(items, key = { it.id }) { item ->
-                            val qtyLabel = formatQuantityMilli(item.quantityMilli, item.priceKind == PriceKind.PER_KG.name)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = item.label,
-                                        style = JotaTextStyles.body,
-                                        color = JotaTheme.neutrals.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "$qtyLabel × ${PtBrNormalizer.formatMoneyCents(item.unitPriceCents)}",
-                                        style = JotaTextStyles.label.copy(fontFeatureSettings = "tnum"),
-                                        color = JotaTheme.neutrals.textSecondary,
-                                    )
-                                }
-                                MoneyText(
-                                    amountCents = item.lineTotalCents,
-                                    masked = false,
-                                    style = JotaTextStyles.moneyRow,
+            if (items.isEmpty()) {
+                Text(
+                    text = "Nenhum item adicionado ainda.",
+                    style = JotaTextStyles.body,
+                    color = JotaTheme.neutrals.textSecondary,
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 260.dp),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
+                    items(items, key = { it.id }) { item ->
+                        val qtyLabel = formatQuantityMilli(item.quantityMilli, item.priceKind == PriceKind.PER_KG.name)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.label,
+                                    style = JotaTextStyles.body,
                                     color = JotaTheme.neutrals.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                                IconButton(
-                                    onClick = { onRemoveItem(item.id) },
-                                    modifier = Modifier
-                                        .heightIn(min = JotaSpacing.minTouchTarget)
-                                        .widthIn(min = JotaSpacing.minTouchTarget),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Delete,
-                                        contentDescription = "Remover ${item.label}",
-                                        tint = JotaTheme.semantics.expense,
-                                    )
-                                }
+                                Text(
+                                    text = "$qtyLabel × ${PtBrNormalizer.formatMoneyCents(item.unitPriceCents)}",
+                                    style = JotaTextStyles.label.copy(fontFeatureSettings = "tnum"),
+                                    color = JotaTheme.neutrals.textSecondary,
+                                )
+                            }
+                            MoneyText(
+                                amountCents = item.lineTotalCents,
+                                masked = false,
+                                style = JotaTextStyles.moneyRow,
+                                color = JotaTheme.neutrals.textPrimary,
+                            )
+                            IconButton(
+                                onClick = { onRemoveItem(item.id) },
+                                modifier = Modifier
+                                    .heightIn(min = JotaSpacing.minTouchTarget)
+                                    .widthIn(min = JotaSpacing.minTouchTarget),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "Remover ${item.label}",
+                                    tint = JotaTheme.semantics.expense,
+                                )
                             }
                         }
                     }
                 }
+            }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Total da sessão", style = JotaTextStyles.title, color = JotaTheme.neutrals.textPrimary)
-                    MoneyText(
-                        amountCents = totalCents,
-                        masked = false,
-                        style = JotaTextStyles.title,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        },
-        dismissButton = {
-            Row {
-                if (items.isNotEmpty()) {
-                    TextButton(onClick = onCancelSession) {
-                        Text("Cancelar", color = JotaTheme.semantics.expense)
-                    }
-                }
-                TextButton(onClick = onDismiss) { Text("Voltar") }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val subId = if (selectedCategoryId == DefaultPfCategories.ALIMENTACAO.id) {
-                        DefaultPfCategories.ALIMENTACAO_MERCADO.id
-                    } else {
-                        null
-                    }
-                    onFinalize(storeName, selectedCategoryId, subId)
-                },
-                enabled = items.isNotEmpty() && totalCents > 0L,
-                shape = JotaShapes.control,
-                modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Finalizar compra")
+                Text("Total da sessão", style = JotaTextStyles.title, color = JotaTheme.neutrals.textPrimary)
+                MoneyText(
+                    amountCents = totalCents,
+                    masked = false,
+                    style = JotaTextStyles.title,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
-        },
-    )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (items.isNotEmpty()) {
+                    TextButton(
+                        onClick = onCancelSession,
+                        modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                    ) {
+                        Text("Cancelar", color = JotaTheme.semantics.expense, maxLines = 1)
+                    }
+                }
+                TextButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Voltar", maxLines = 1) }
+                Button(
+                    onClick = {
+                        val subId = if (selectedCategoryId == DefaultPfCategories.ALIMENTACAO.id) {
+                            DefaultPfCategories.ALIMENTACAO_MERCADO.id
+                        } else {
+                            null
+                        }
+                        onFinalize(storeName, selectedCategoryId, subId)
+                    },
+                    enabled = items.isNotEmpty() && totalCents > 0L,
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) {
+                    Text("Finalizar compra", maxLines = 1)
+                }
+            }
+        }
+    }
 }
 
 private fun formatQuantityMilli(quantityMilli: Long, isWeight: Boolean): String {

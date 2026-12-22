@@ -20,12 +20,13 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -37,6 +38,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -280,6 +282,7 @@ fun JotaAppRoot(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun JotaMainScaffold(
     appState: JotaAppState,
@@ -440,67 +443,83 @@ private fun JotaMainScaffold(
     }
 
     if (showFabMenu) {
-        AlertDialog(
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
             onDismissRequest = { onShowFabMenuChange(false) },
-            title = { Text("Adicionar ao Jota") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
-                    Button(
-                        onClick = {
-                            onShowFabMenuChange(false)
-                            onShowOcrScannerChange(true)
-                        },
-                        shape = JotaShapes.control,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = JotaSpacing.minTouchTarget),
-                    ) { Text("Escanear etiqueta (OCR)") }
-                    OutlinedButton(
-                        onClick = {
-                            onShowFabMenuChange(false)
-                            onShowManualDialogChange(true)
-                        },
-                        shape = JotaShapes.control,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = JotaSpacing.minTouchTarget),
-                    ) { Text("Lançamento manual") }
-                    OutlinedButton(
-                        onClick = {
-                            onShowFabMenuChange(false)
-                            onLaunchOfx()
-                        },
-                        shape = JotaShapes.control,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = JotaSpacing.minTouchTarget),
-                    ) { Text("Importar extrato .OFX") }
-                    OutlinedButton(
-                        onClick = {
-                            onShowFabMenuChange(false)
-                            onLaunchCsv()
-                        },
-                        shape = JotaShapes.control,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = JotaSpacing.minTouchTarget),
-                    ) { Text("Importar extrato .CSV (;)") }
-                    OutlinedButton(
-                        onClick = {
-                            onShowFabMenuChange(false)
-                            onLaunchReceipt()
-                        },
-                        shape = JotaShapes.control,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = JotaSpacing.minTouchTarget),
-                    ) { Text("Importar comprovante (.PDF / foto)") }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { onShowFabMenuChange(false) }) { Text("Fechar") }
-            },
-        )
+            sheetState = sheetState,
+            containerColor = JotaTheme.neutrals.bgSurface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = JotaSpacing.lg)
+                    .padding(bottom = JotaSpacing.xl),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+            ) {
+                Text(
+                    text = "Adicionar ao Jota",
+                    style = JotaTextStyles.title,
+                    color = JotaTheme.neutrals.textPrimary,
+                    modifier = Modifier.padding(bottom = JotaSpacing.xs),
+                )
+                Button(
+                    onClick = {
+                        onShowFabMenuChange(false)
+                        onShowOcrScannerChange(true)
+                    },
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Escanear etiqueta (OCR)", maxLines = 1) }
+                OutlinedButton(
+                    onClick = {
+                        onShowFabMenuChange(false)
+                        onShowManualDialogChange(true)
+                    },
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Lançamento manual", maxLines = 1) }
+                OutlinedButton(
+                    onClick = {
+                        onShowFabMenuChange(false)
+                        onLaunchOfx()
+                    },
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Importar extrato .OFX", maxLines = 1) }
+                OutlinedButton(
+                    onClick = {
+                        onShowFabMenuChange(false)
+                        onLaunchCsv()
+                    },
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Importar extrato .CSV (;)", maxLines = 1) }
+                OutlinedButton(
+                    onClick = {
+                        onShowFabMenuChange(false)
+                        onLaunchReceipt()
+                    },
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Importar comprovante (.PDF / foto)", maxLines = 1) }
+                TextButton(
+                    onClick = { onShowFabMenuChange(false) },
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Fechar") }
+            }
+        }
     }
 
     if (showManualDialog) {

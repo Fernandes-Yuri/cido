@@ -64,6 +64,35 @@ object PtBrNormalizer {
         RegexOption.IGNORE_CASE,
     )
 
+    private val YEAR_MONTH_PARSE_REGEX = Regex("^(\\d{4})-(0[1-9]|1[0-2])$")
+    private val PT_MONTH_NAMES_FULL = arrayOf(
+        "",
+        "Janeiro",
+        "Fevereiro",
+        "Março",
+        "Abril",
+        "Maio",
+        "Junho",
+        "Julho",
+        "Agosto",
+        "Setembro",
+        "Outubro",
+        "Novembro",
+        "Dezembro",
+    )
+
+    /**
+     * Formats an ISO `YYYY-MM` month string into human-readable PT-BR (`"2026-12" -> "Dezembro 2026"`).
+     * Returns the original input unchanged if malformed.
+     */
+    fun formatYearMonthPtBr(yearMonth: String): String {
+        val trimmed = yearMonth.trim()
+        val match = YEAR_MONTH_PARSE_REGEX.matchEntire(trimmed) ?: return yearMonth
+        val year = match.groupValues[1]
+        val month = match.groupValues[2].toInt()
+        return "${PT_MONTH_NAMES_FULL[month]} $year"
+    }
+
     /**
      * Replaces any monetary amount formatted in PT-BR (`R$ 0,00`, `-R$ 1.234,56`, etc.) inside
      * free-form text with the masked placeholder `R$ •••,••`.

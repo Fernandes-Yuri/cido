@@ -130,8 +130,8 @@ fun ResumoScreen(
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Mês anterior")
                     }
                     Text(
-                        text = yearMonth,
-                        style = JotaTextStyles.title.copy(fontFeatureSettings = "tnum"),
+                        text = PtBrNormalizer.formatYearMonthPtBr(yearMonth),
+                        style = JotaTextStyles.title,
                         color = neutrals.textPrimary,
                     )
                     IconButton(onClick = onNextMonth) {
@@ -244,7 +244,7 @@ fun ResumoScreen(
         if (budgets.isEmpty()) {
             item {
                 Text(
-                    "Nenhum limite mensal definido para $yearMonth.",
+                    "Nenhum limite mensal definido para ${PtBrNormalizer.formatYearMonthPtBr(yearMonth)}.",
                     style = JotaTextStyles.body,
                     color = neutrals.textSecondary,
                 )
@@ -338,7 +338,7 @@ fun ResumoScreen(
         if (monthTxs.isEmpty()) {
             item {
                 Text(
-                    "Nenhum lançamento neste mês. Use o botão + para registrar, escanear ou importar um extrato.",
+                    "Nenhum lançamento neste mês. Use o carrinho para escanear etiquetas ou o botão + para registrar e importar.",
                     style = JotaTextStyles.body,
                     color = neutrals.textSecondary,
                 )
