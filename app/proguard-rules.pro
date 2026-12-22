@@ -5,12 +5,7 @@
 -keep class net.zetetic.** { *; }
 -dontwarn net.zetetic.**
 
-# Argon2kt + JNA native KDF bridge (isolated inside :core:vault)
--keep class com.lambdapioneer.argon2kt.** { *; }
--keep class com.sun.jna.** { *; }
--keep class * implements com.sun.jna.** { *; }
--dontwarn com.sun.jna.**
--dontwarn java.awt.**
+# Note: Argon2id/JNA consumer keep rules are encapsulated in core/vault/consumer-rules.pro.
 
 # Room database, entities, DAOs and generated implementations
 -keep class br.com.jotta.core.data.local.** { *; }
