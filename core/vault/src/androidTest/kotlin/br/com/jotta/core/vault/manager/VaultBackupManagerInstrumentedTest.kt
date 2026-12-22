@@ -9,6 +9,7 @@ import br.com.jotta.core.data.local.JotaInitialSeeder
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.repository.IngestTransactionRequest
 import br.com.jotta.core.data.repository.JotaRepository
+import br.com.jotta.core.domain.model.BackupDestination
 import br.com.jotta.core.domain.model.BackupOperation
 import br.com.jotta.core.domain.model.SourceType
 import br.com.jotta.core.domain.model.TransactionDirection
@@ -17,6 +18,10 @@ import br.com.jotta.core.vault.format.VaultException
 import br.com.jotta.core.vault.kdf.Argon2IdPasswordKdf
 import br.com.jotta.core.vault.kdf.KdfParams
 import br.com.jotta.core.vault.provider.DirectoryBackupProvider
+import br.com.jotta.core.vault.provider.DriveHttpRequest
+import br.com.jotta.core.vault.provider.DriveHttpResponse
+import br.com.jotta.core.vault.provider.DriveHttpTransport
+import br.com.jotta.core.vault.provider.GoogleDriveAppDataProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -406,6 +411,136 @@ class VaultBackupManagerInstrumentedTest {
             assertEquals(1, aliases.size)
             assertEquals("SAME_PRODUCT", aliases.first().relation)
             assertEquals(BackupOperation.RESTORE.name, restoredDb.backupHistoryDao().getLatest()?.operation)
+        } finally {
+            restoredDb.close()
+        }
+
+        assertTrue(stagingRoot.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun exportAndRestore_viaGoogleDriveAppDataProvider_preservesZeroKnowledgeAndReencryptsWithLocalDek() = runBlocking {
+        val sourceDbName = "vault-gdrive-source.db".also(createdDbNames::add)
+        val restoredDbName = "vault-gdrive-restored.db".also(createdDbNames::add)
+        val dekSource = newDek()
+        val dekTarget = newDek()
+        val stagingRoot = newTempDir("vault_gdrive_staging")
+        val password = "SenhaDriveZeroKnowledge#26".toCharArray()
+        val now = 1_766_335_000_000L
+
+        val storedFiles = mutableMapOf<String, Pair<String, ByteArray>>()
+        val fakeTransport = object : DriveHttpTransport {
+            override suspend fun execute(request: DriveHttpRequest): DriveHttpResponse {
+                return when {
+                    request.method == "POST" && request.url.contains("upload/drive/v3/files") -> {
+                        val bodyBytes = request.body ?: ByteArray(0)
+                        val bodyStr = String(bodyBytes, StandardCharsets.ISO_8859_1)
+                        val fileName = Regex("\"name\":\"([^\"]+)\"").find(bodyStr)?.groupValues?.get(1) ?: "backup.vault"
+                        val marker = "Content-Type: application/octet-stream\r\n\r\n"
+                        val endMarker = "\r\n--${GoogleDriveAppDataProvider.MULTIPART_BOUNDARY}--"
+                        val start = bodyStr.indexOf(marker) + marker.length
+                        val end = bodyStr.lastIndexOf(endMarker)
+                        val payload = bodyBytes.copyOfRange(start, end)
+                        val id = "gdrive_test_1"
+                        storedFiles[id] = fileName to payload
+                        DriveHttpResponse(
+                            200,
+                            """{"id":"$id","name":"$fileName","size":"${payload.size}"}""".toByteArray(StandardCharsets.UTF_8),
+                        )
+                    }
+                    request.method == "GET" && request.url.contains("spaces=appDataFolder") -> {
+                        val entries = storedFiles.entries.joinToString(",") { (id, pair) ->
+                            """{"id":"$id","name":"${pair.first}","size":"${pair.second.size}","modifiedTime":"2026-12-22T14:00:00Z"}"""
+                        }
+                        DriveHttpResponse(200, """{"files":[$entries]}""".toByteArray(StandardCharsets.UTF_8))
+                    }
+                    request.method == "GET" && request.url.contains("?alt=media") -> {
+                        val id = request.url.substringAfter("/files/").substringBefore("?alt=media")
+                        val pair = storedFiles[id]
+                        if (pair != null) DriveHttpResponse(200, pair.second) else DriveHttpResponse(404, ByteArray(0))
+                    }
+                    else -> DriveHttpResponse(400, ByteArray(0))
+                }
+            }
+        }
+
+        val provider = GoogleDriveAppDataProvider(
+            tokenProvider = { "fake-oauth-token" },
+            transport = fakeTransport,
+        )
+        val manager = VaultBackupManager(context = context, codec = codec, stagingRootDir = stagingRoot)
+
+        val sourceDb = JotaDatabaseFactory.open(context, dekSource.copyOf(), sourceDbName)
+        val exportResult = try {
+            JotaInitialSeeder.seedIfNeeded(sourceDb, nowEpochMs = now)
+            val profile = sourceDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)!!
+            sourceDb.localProfileDao().upsert(profile.copy(displayName = "Cofre Drive ZK", themePreset = "PETROL_SAND"))
+            JotaRepository(sourceDb).ingestTransaction(
+                IngestTransactionRequest(
+                    accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    amountCents = 12_345L,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = now,
+                    counterpartyRaw = "Mercado Drive",
+                    sourceType = SourceType.MANUAL,
+                    payloadHash = JotaRepository.sha256Hex("gdrive-zk-tx-1"),
+                ),
+                nowEpochMs = now,
+            )
+            val result = manager.export(
+                db = sourceDb,
+                password = password,
+                provider = provider,
+                appVersion = "1.0",
+                appVersionCode = 10_000,
+                kdfParams = fastKdfParams,
+                nowEpochMs = now,
+            )
+            val audit = sourceDb.backupHistoryDao().getLatest()
+            assertEquals(BackupOperation.EXPORT.name, audit?.operation)
+            assertEquals(BackupDestination.GDRIVE_APPDATA.name, audit?.destination)
+            result
+        } finally {
+            sourceDb.close()
+        }
+
+        // Verify zero-knowledge: uploaded payload is encrypted .vault, never plaintext SQLite.
+        val uploadedBytes = storedFiles["gdrive_test_1"]!!.second
+        assertEquals("JOTAVLT\u0001", String(uploadedBytes, 0, 8, StandardCharsets.ISO_8859_1))
+        assertFalse(String(uploadedBytes, 0, 16, StandardCharsets.ISO_8859_1).startsWith("SQLite format 3"))
+
+        val refs = provider.listAvailable()
+        assertEquals(1, refs.size)
+        val downloadedOut = ByteArrayOutputStream()
+        provider.read(refs.first(), downloadedOut)
+
+        val prepared = manager.prepareRestore(
+            vaultStream = ByteArrayInputStream(downloadedOut.toByteArray()),
+            password = password,
+            maxSupportedSchemaVersion = JotaDatabase.CURRENT_SCHEMA_VERSION,
+        )
+        assertEquals(1, prepared.preview.transactionCount)
+
+        manager.commitRestore(
+            prepared = prepared,
+            localDek = dekTarget.copyOf(),
+            targetDatabaseName = restoredDbName,
+            activeDatabase = null,
+            appVersion = "1.0",
+            destination = BackupDestination.GDRIVE_APPDATA,
+            fileName = exportResult.writeResult.fileName,
+            nowEpochMs = now + 5_000L,
+        )
+
+        val restoredDb = JotaDatabaseFactory.open(context, dekTarget.copyOf(), restoredDbName)
+        try {
+            val profile = restoredDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
+            assertEquals("Cofre Drive ZK", profile?.displayName)
+            assertEquals("PETROL_SAND", profile?.themePreset)
+            assertEquals(12_345L, restoredDb.transactionDao().listAll().first().amountCents)
+            val latestAudit = restoredDb.backupHistoryDao().getLatest()
+            assertEquals(BackupOperation.RESTORE.name, latestAudit?.operation)
+            assertEquals(BackupDestination.GDRIVE_APPDATA.name, latestAudit?.destination)
         } finally {
             restoredDb.close()
         }

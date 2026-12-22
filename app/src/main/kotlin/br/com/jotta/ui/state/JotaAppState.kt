@@ -52,9 +52,14 @@ import br.com.jotta.core.domain.receipt.ReceiptDocumentParser
 import br.com.jotta.core.vault.manager.PreparedVaultRestore
 import br.com.jotta.core.vault.manager.VaultExportResult
 import br.com.jotta.core.vault.manager.VaultRestoreResult
+import br.com.jotta.core.vault.provider.BackupRemoteRef
+import br.com.jotta.core.vault.provider.DriveProviderException
+import br.com.jotta.core.vault.provider.GoogleDriveAppDataProvider
 import br.com.jotta.core.vault.provider.LocalSafBackupProvider
 import br.com.jotta.di.AppContainer
 import br.com.jotta.importing.OfflineReceiptExtractor
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -99,6 +104,11 @@ class JotaAppState(
 
     private val _statusMessage = MutableStateFlow<String?>(null)
     val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+
+    // In-memory only: OAuth token is never written to SQLCipher or SharedPreferences.
+    private val _driveAccessToken = MutableStateFlow<String?>(null)
+    private val _isGoogleDriveConnected = MutableStateFlow(false)
+    val isGoogleDriveConnected: StateFlow<Boolean> = _isGoogleDriveConnected.asStateFlow()
 
     private val readyDatabaseGeneration: Flow<Int> = _isReady
         .filter { it }
@@ -696,7 +706,80 @@ class JotaAppState(
             }
         }
 
-    suspend fun commitVaultRestore(prepared: PreparedVaultRestore, fileName: String): VaultRestoreResult =
+    fun setDriveAccessToken(token: String?) {
+        val clean = token?.trim()?.takeIf { it.isNotEmpty() }
+        _driveAccessToken.value = clean
+        _isGoogleDriveConnected.value = clean != null
+        if (clean != null) {
+            _statusMessage.value = "Google Drive conectado (escopo privado drive.appdata)."
+        }
+    }
+
+    fun disconnectGoogleDrive(message: String? = "Google Drive desconectado.") {
+        _driveAccessToken.value = null
+        _isGoogleDriveConnected.value = false
+        if (message != null) {
+            _statusMessage.value = message
+        }
+    }
+
+    private fun requireGoogleDriveProvider(): GoogleDriveAppDataProvider {
+        val token = _driveAccessToken.value
+            ?: throw DriveProviderException.AuthExpired("Conecte o Google Drive primeiro.")
+        return GoogleDriveAppDataProvider(tokenProvider = { token })
+    }
+
+    suspend fun exportVaultToGoogleDrive(password: CharArray): VaultExportResult = withContext(Dispatchers.IO) {
+        val provider = requireGoogleDriveProvider()
+        try {
+            val result = container.vaultBackupManager.export(
+                db = container.database,
+                password = password,
+                provider = provider,
+                appVersion = BuildConfig.VERSION_NAME,
+                appVersionCode = BuildConfig.VERSION_CODE,
+            )
+            _statusMessage.value = "Backup .vault enviado para a pasta privada do Google Drive."
+            result
+        } catch (e: DriveProviderException.AuthExpired) {
+            disconnectGoogleDrive(e.message)
+            throw e
+        }
+    }
+
+    suspend fun listGoogleDriveBackups(): List<BackupRemoteRef> = withContext(Dispatchers.IO) {
+        val provider = requireGoogleDriveProvider()
+        try {
+            provider.listAvailable()
+        } catch (e: DriveProviderException.AuthExpired) {
+            disconnectGoogleDrive(e.message)
+            throw e
+        }
+    }
+
+    suspend fun prepareVaultRestoreFromGoogleDrive(
+        ref: BackupRemoteRef,
+        password: CharArray,
+    ): PreparedVaultRestore = withContext(Dispatchers.IO) {
+        val provider = requireGoogleDriveProvider()
+        val out = ByteArrayOutputStream()
+        try {
+            provider.read(ref, out)
+        } catch (e: DriveProviderException.AuthExpired) {
+            disconnectGoogleDrive(e.message)
+            throw e
+        }
+        container.vaultBackupManager.prepareRestore(
+            vaultStream = ByteArrayInputStream(out.toByteArray()),
+            password = password,
+        )
+    }
+
+    suspend fun commitVaultRestore(
+        prepared: PreparedVaultRestore,
+        fileName: String,
+        destination: BackupDestination = BackupDestination.LOCAL_SAF,
+    ): VaultRestoreResult =
         withContext(Dispatchers.IO) {
             val dek = container.keyManager.useDek { it.copyOf() }
             val result = try {
@@ -706,7 +789,7 @@ class JotaAppState(
                     activeDatabase = container.database,
                     closeActiveDatabase = { container.closeDatabase() },
                     appVersion = BuildConfig.VERSION_NAME,
-                    destination = BackupDestination.LOCAL_SAF,
+                    destination = destination,
                     fileName = fileName,
                 )
             } finally {
