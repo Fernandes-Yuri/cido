@@ -118,4 +118,29 @@ class OcrPriceCandidateParserTest {
         assertEquals(1, result.candidates.size)
         assertEquals(PriceKind.REGULAR, result.candidates.first().priceKind)
     }
+
+    @Test
+    fun `same line product and price before or after parses regular without false per-kg or promo`() {
+        val cases = listOf(
+            "Arroz Branco 5kg R$ 27,90" to 2_790L,
+            "R$ 27,90 Arroz Branco 5kg" to 2_790L,
+            "Arroz Branco 5kg R$ 27.90" to 2_790L,
+            "R$ 27.90 Arroz Branco 5kg" to 2_790L,
+            "Sabonete Dove 90g 4,99" to 499L,
+            "4,99 Sabonete Dove 90g" to 499L,
+            "Creme Leve 200g R$ 9,90" to 990L,
+            "Cafe Pilao 500g R$ 19, 90" to 1_990L,
+            "Agua 500ml R$ 3" to 300L,
+            "Sabonete Mais Suave 90g RS 5,49" to 549L,
+        )
+        for ((text, expectedCents) in cases) {
+            val result = OcrPriceCandidateParser.parse(
+                listOf(block(text, 0.08, 0.40, 0.92, 0.48)),
+                preference = OcrPricePreference.ASK,
+            )
+            assertEquals("Expected 1 price for '$text'", 1, result.candidates.size)
+            assertEquals("Wrong price for '$text'", expectedCents, result.candidates.first().priceCents)
+            assertEquals("Expected REGULAR for '$text'", PriceKind.REGULAR, result.candidates.first().priceKind)
+        }
+    }
 }

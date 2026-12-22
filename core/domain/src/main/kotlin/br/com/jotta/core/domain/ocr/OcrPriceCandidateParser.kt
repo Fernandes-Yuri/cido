@@ -21,18 +21,30 @@ import kotlin.math.min
  */
 object OcrPriceCandidateParser {
     private val CURRENCY_PRICE_REGEX = Regex(
-        "R\\$\\s*(\\d{1,5}(?:\\.\\d{3})*,\\d{2}|\\d{1,5}\\.\\d{2})",
+        "R\\$\\s*(\\d{1,5}(?:\\.\\d{3})*,\\d{2}|\\d{1,5}\\.\\d{2}|\\d{1,5})(?![\\d.,])",
         RegexOption.IGNORE_CASE,
     )
-    private val DECIMAL_PRICE_REGEX = Regex("(?<![\\d.,])(\\d{1,4},\\d{2})(?![\\d.,])")
+    private val DECIMAL_PRICE_REGEX = Regex(
+        "(?<![\\d.,])(\\d{1,4}[.,]\\d{2})(?!\\s*(?:kg|g|gr|mg|mcg|ml|l|lt|cm|mm|m)\\b|[\\d.,])",
+        RegexOption.IGNORE_CASE,
+    )
+    private val OCR_RS_PREFIX_REGEX = Regex("\\b(?:r\\s*\\$|rs)\\s+(?=\\d)", RegexOption.IGNORE_CASE)
+    private val OCR_DECIMAL_SPACE_REGEX = Regex("(\\d)\\s*([.,])\\s*(\\d{2})(?!\\d)")
 
     private val CLUB_KEYWORDS = listOf(
-        "clube", "app", "fidelidade", "meu ", "economize", "vc ", "voce", "mais ", "cliente", "desconto",
+        "clube", "app", "fidelidade", "meu ", "economize", "desconto",
     )
     private val WHOLESALE_KEYWORDS = listOf(
-        "atacado", "a partir", "leve", "cx", "caixa", "pack", "fardo",
+        "atacado", "a partir", "cx c/", "caixa c/",
     )
-    private val PER_KG_REGEX = Regex("(?:(?:/|\\bpor\\s+)kg\\b|\\b100\\s*g\\b|\\bquilo\\b|\\bpor\\s+litro\\b|/l\\b|\\bkg\\b)", RegexOption.IGNORE_CASE)
+    private val WHOLESALE_LEVE_REGEX = Regex(
+        "\\bleve\\s+\\d{1,2}(?!\\d|\\s*(?:kg|g|gr|mg|mcg|ml|l|lt|cm|mm|m)\\b)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val PER_KG_REGEX = Regex(
+        "(?:(?:/|\\bpor\\s+|\\bp/\\s*|\\bo\\s+)kg\\b|\\b100\\s*g\\b|\\bquilo\\b|\\bpor\\s+litro\\b|/l\\b)",
+        RegexOption.IGNORE_CASE,
+    )
     private val WHOLESALE_QTY_REGEX = Regex(
         "(?:a\\s+partir\\s+(?:de\\s+)?|leve\\s+|min(?:imo)?\\s*:?\\s*|cx\\s*(?:c/|com)?\\s*)(\\d{1,3})\\s*(?:un|und|unid|unidades|pecas|pcs|pct|garrafas|latas)?",
         RegexOption.IGNORE_CASE,
@@ -76,12 +88,13 @@ object OcrPriceCandidateParser {
     ): OcrPriceParseResult {
         val candidates = mutableListOf<OcrPriceCandidate>()
 
-        for ((index, block) in blocks.withIndex()) {
+        val normalizedBlocks = blocks.map { it.copy(text = normalizeOcrPriceText(it.text)) }
+        for ((index, block) in normalizedBlocks.withIndex()) {
             val blockText = block.text.trim()
             if (blockText.isEmpty()) continue
 
-            val sameLineContext = gatherSameLineContext(blocks, index)
-            val nearbyContext = gatherNearbyContext(blocks, index)
+            val sameLineContext = gatherSameLineContext(normalizedBlocks, index)
+            val nearbyContext = gatherNearbyContext(normalizedBlocks, index)
             val blockNorm = PtBrNormalizer.stripAccents(blockText).lowercase()
             val lineNorm = PtBrNormalizer.stripAccents(sameLineContext).lowercase()
             val nearbyNorm = PtBrNormalizer.stripAccents(nearbyContext).lowercase()
@@ -114,10 +127,12 @@ object OcrPriceCandidateParser {
                 candidates.add(candidate)
             }
 
-            // Fallback for bare PT-BR decimals (e.g., "12,99") when contextual hints exist nearby.
+            // Fallback for bare decimals (e.g., "12,99" or "4.99") when contextual hints exist
+            // OR when no explicit currency price was found in this block.
             DECIMAL_PRICE_REGEX.findAll(blockText).forEach { match ->
                 if (matchedRanges.any { match.range.first in it || match.range.last in it }) return@forEach
-                if (!PRICE_CONTEXT_HINT_REGEX.containsMatchIn(nearbyNorm)) return@forEach
+                val hasHint = PRICE_CONTEXT_HINT_REGEX.containsMatchIn(nearbyNorm)
+                if (!hasHint && matchedRanges.isNotEmpty()) return@forEach
                 val cents = PtBrNormalizer.parsePositiveMoneyCents(match.groupValues[1]) ?: return@forEach
                 val windowStart = (match.range.first - 24).coerceAtLeast(0)
                 val windowEnd = (match.range.last + 1 + 32).coerceAtMost(blockNorm.length)
@@ -220,8 +235,15 @@ object OcrPriceCandidateParser {
         )
     }
 
+    private fun normalizeOcrPriceText(raw: String): String {
+        var text = OCR_RS_PREFIX_REGEX.replace(raw, "R$ ")
+        text = OCR_DECIMAL_SPACE_REGEX.replace(text, "$1$2$3")
+        return text
+    }
+
     private fun isWholesaleContext(localWindow: String, lineNorm: String): Boolean {
         if (WHOLESALE_KEYWORDS.any { localWindow.contains(it) || lineNorm.contains(it) }) return true
+        if (WHOLESALE_LEVE_REGEX.containsMatchIn(localWindow) || WHOLESALE_LEVE_REGEX.containsMatchIn(lineNorm)) return true
         val qtyMatch = UN_QTY_REGEX.find(lineNorm)
         val qty = qtyMatch?.groupValues?.get(1)?.toIntOrNull()
         return qty != null && qty >= 2
