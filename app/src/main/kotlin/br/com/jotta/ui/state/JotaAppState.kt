@@ -858,7 +858,7 @@ class JotaAppState(
                     updatedAt = System.currentTimeMillis(),
                 ),
             )
-            _statusMessage.value = "App atualizado na allowlist de notificações."
+            _statusMessage.value = "Permissão de leitura atualizada."
         }
 
     suspend fun saveNotificationPackages(packages: List<String>, appLabel: String, enabled: Boolean = true) =
@@ -877,9 +877,9 @@ class JotaAppState(
                 )
             }
             _statusMessage.value = if (cleanPackages.size > 1) {
-                "${cleanPackages.size} pacotes de $appLabel adicionados à allowlist."
+                "Leitura de notificações de $appLabel ativada."
             } else {
-                "App atualizado na allowlist de notificações."
+                "Permissão de leitura atualizada."
             }
         }
 
@@ -932,7 +932,7 @@ class JotaAppState(
         _driveAccessToken.value = clean
         _isGoogleDriveConnected.value = clean != null
         if (clean != null) {
-            _statusMessage.value = "Google Drive conectado (escopo privado drive.appdata)."
+            _statusMessage.value = "Google Drive conectado."
         }
     }
 

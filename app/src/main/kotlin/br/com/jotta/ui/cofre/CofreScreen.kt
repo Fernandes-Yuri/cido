@@ -181,9 +181,12 @@ fun CofreScreen(
                 lastBackupLabel = latestBackup?.let {
                     "Última operação (${it.operation}): ${JotaAppState.formatShortDatePtBr(it.createdAt)} • ${it.fileName}"
                 },
-                sha256Hex = latestBackup?.sha256Hex,
-                schemaVersion = JotaDatabase.CURRENT_SCHEMA_VERSION,
-                sqlCipherActive = true,
+            )
+            CofreHelp(
+                "(i) Segurança do cofre",
+                "O SQLCipher protege os dados no aparelho. O backup usa Argon2id e AES-256-GCM com sua senha. " +
+                    "Versão da base: ${JotaDatabase.CURRENT_SCHEMA_VERSION}." +
+                    (latestBackup?.sha256Hex?.let { " SHA-256: $it" } ?: ""),
             )
         }
 
@@ -212,6 +215,15 @@ fun CofreScreen(
                         .heightIn(min = JotaSpacing.minTouchTarget),
                 ) { Text("Restaurar .vault") }
             }
+        }
+
+        item {
+            CofreHelp(
+                "Como funciona o backup manual?",
+                "1. Toque em Exportar .vault e escolha onde salvar.\n" +
+                    "2. Crie uma senha e guarde-a separadamente. Sem ela, não há como recuperar a cópia.\n" +
+                    "3. Para recuperar, toque em Restaurar .vault, escolha o arquivo, digite a mesma senha e confira os dados antes de substituir os atuais.",
+            )
         }
 
         if (isDriveBusy || busyMessage != null) {
@@ -253,7 +265,7 @@ fun CofreScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            "Google Drive (Zero-Knowledge)",
+                            "Backup no Google Drive",
                             style = JotaTextStyles.title,
                             color = neutrals.textPrimary,
                             modifier = Modifier
@@ -275,9 +287,13 @@ fun CofreScreen(
                         }
                     }
                     Text(
-                        "Backup opcional cifrado ponta a ponta na pasta privada do app (drive.appdata). Seus dados seguem 100% locais via SAF mesmo sem Play Services.",
+                        "Salve uma cópia protegida no Drive ou use o backup manual sem internet.",
                         style = JotaTextStyles.label,
                         color = neutrals.textSecondary,
+                    )
+                    CofreHelp(
+                        "(i) Privacidade no Drive",
+                        "O acesso se limita à pasta privada do Jota (drive.appdata). O arquivo é protegido antes do envio.",
                     )
                     if (!isDriveConnected) {
                         OutlinedButton(
@@ -352,7 +368,7 @@ fun CofreScreen(
 
         item {
             SettingsToggleCard(
-                title = "Proteção de tela (FLAG_SECURE)",
+                title = "Proteção de tela",
                 subtitle = "Bloqueia capturas de tela e oculta no seletor de apps.",
                 checked = profile.flagSecureEnabled,
                 onCheckedChange = { enabled ->
@@ -516,7 +532,7 @@ fun CofreScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Apps monitorados (NLS)", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                    Text("Notificações de bancos", style = JotaTextStyles.title, color = neutrals.textPrimary)
                     Surface(
                         shape = JotaShapes.pill,
                         color = if (isNlsPermissionGranted) semantics.incomeContainer else semantics.warningContainer,
@@ -531,6 +547,10 @@ fun CofreScreen(
                         )
                     }
                 }
+                CofreHelp(
+                    "(i) Como funciona a leitura?",
+                    "O Android concede acesso às notificações. O Jota processa apenas os apps que você autorizar, no próprio celular.",
+                )
                 if (!isNlsPermissionGranted) {
                     Text(
                         "Ative o acesso às notificações do Jota. No Android 13+, se o botão estiver bloqueado, libere \"Configurações restritas\" nas infos do app e use bateria \"Sem restrições\".",
@@ -656,7 +676,7 @@ fun CofreScreen(
             onConfirm = { password ->
                 pendingExportUri = null
                 isDriveBusy = true
-                busyMessage = "Cifrando (Argon2id) e exportando .vault local..."
+                busyMessage = "Protegendo os dados e exportando .vault local..."
                 scope.launch {
                     try {
                         appState.exportVaultToUri(uri, password)
@@ -707,16 +727,16 @@ fun CofreScreen(
             title = { Text("Confirmar restauração") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs)) {
-                    Text("Backup validado com sucesso (SHA-256 + integridade SQLite).")
+                    Text("Backup validado com sucesso.")
                     Text("Transações: ${prepared.preview.transactionCount}")
                     Text("Listas / Itens de compra: ${prepared.preview.shoppingSessionCount} / ${prepared.preview.shoppingItemCount}")
                     Text("Orçamentos / Metas: ${prepared.preview.budgetCount} / ${prepared.preview.goalCount}")
-                    Text("Apps monitorados (NLS): ${prepared.preview.allowlistCount}")
+                    Text("Notificações de bancos: ${prepared.preview.allowlistCount}")
                     Text("Contas: ${prepared.preview.accountCount} • Categorias: ${prepared.preview.categoryCount}")
-                    Text("schemaVersion=${prepared.preview.header.schemaVersion}", style = JotaTextStyles.monoMeta)
+                    Text("Versão dos dados: ${prepared.preview.header.schemaVersion}", style = JotaTextStyles.monoMeta)
                     if (prepared.preview.requiresSchemaMigration) {
                         Text(
-                            "O backup será migrado automaticamente em staging antes da troca.",
+                            "O backup será atualizado em uma cópia temporária antes da troca.",
                             style = JotaTextStyles.label,
                             color = semantics.warning,
                         )
@@ -763,7 +783,7 @@ fun CofreScreen(
             onConfirm = { password ->
                 showDriveExportPassword = false
                 isDriveBusy = true
-                busyMessage = "Cifrando (Argon2id) e enviando .vault ao Google Drive..."
+                busyMessage = "Protegendo os dados e enviando .vault ao Google Drive..."
                 scope.launch {
                     try {
                         appState.exportVaultToGoogleDrive(password)
@@ -872,7 +892,7 @@ fun CofreScreen(
             ) {
                 Text("Diagnóstico de notificações (local)", style = JotaTextStyles.title, color = neutrals.textPrimary)
                 Text(
-                    "Últimos 25 eventos criptografados apenas neste aparelho (somente apps da allowlist). Nenhum dado sai do celular.",
+                    "Últimos 25 eventos criptografados apenas neste aparelho (somente apps autorizados). Nenhum dado sai do celular.",
                     style = JotaTextStyles.label,
                     color = neutrals.textSecondary,
                 )
@@ -895,7 +915,7 @@ fun CofreScreen(
                 }
                 if (nlsDiagEvents.isEmpty()) {
                     Text(
-                        "Nenhum evento registrado ainda. Ative a permissão NLS e adicione Bradesco, Itaú ou Mercado Pago.",
+                        "Nenhum evento registrado ainda. Ative o acesso às notificações e adicione Bradesco, Itaú ou Mercado Pago.",
                         style = JotaTextStyles.body,
                         color = neutrals.textSecondary,
                     )
@@ -982,23 +1002,23 @@ fun CofreScreen(
                     Text("Privacidade no Jota", style = JotaTextStyles.title, color = neutrals.textPrimary)
                 }
                 Text(
-                    "Seus dados financeiros ficam exclusivamente neste aparelho em um banco SQLCipher criptografado. Não existem servidores próprios, login, anúncios ou telemetria.",
+                    "Seus dados financeiros ficam exclusivamente neste aparelho em um banco de dados protegido. Não existem servidores próprios, login, anúncios ou telemetria.",
                     style = JotaTextStyles.body,
                     color = neutrals.textPrimary,
                 )
                 Text("Permissões utilizadas", style = JotaTextStyles.title, color = neutrals.textPrimary)
                 Text(
-                    "• Câmera (opt-in): lê etiquetas, cupons e QR Code NFC-e offline. Nenhuma imagem sai do aparelho.",
+                    "• Câmera (opcional): lê etiquetas, cupons e QR Code NFC-e offline. Nenhuma imagem sai do aparelho.",
                     style = JotaTextStyles.body,
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "• Notificações (opt-in): monitora apenas os apps bancários que você adicionar à allowlist acima.",
+                    "• Notificações (opcional): monitora apenas os apps bancários que você autorizar.",
                     style = JotaTextStyles.body,
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "• Internet (opcional): usada somente quando você conecta o Google Drive (drive.appdata) para enviar ou restaurar seu .vault já cifrado.",
+                    "• Internet (opcional): usada somente quando você conecta o Google Drive para enviar ou restaurar seu .vault já cifrado.",
                     style = JotaTextStyles.body,
                     color = neutrals.textSecondary,
                 )
@@ -1232,4 +1252,15 @@ private fun AddAllowlistAppDialog(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+}
+
+@Composable
+private fun CofreHelp(label: String, details: String) {
+    var expanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    Column {
+        TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "$label ▴" else "$label ▾")
+        }
+        if (expanded) Text(details, style = JotaTextStyles.body, color = JotaTheme.neutrals.textSecondary)
+    }
 }

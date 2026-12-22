@@ -100,7 +100,7 @@ fun OnboardingScreen(
         }
 
         Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
-            PrincipleCard("100% local", "Seus dados ficam apenas neste aparelho, criptografados com SQLCipher.", semantics.neutralInfoContainer, semantics.neutralInfo)
+            PrincipleCard("100% local", "Seus dados ficam apenas neste aparelho, criptografados.", semantics.neutralInfoContainer, semantics.neutralInfo)
             PrincipleCard("Sem servidor", "Nenhuma conta, rastreador ou envio automático para a nuvem.", semantics.incomeContainer, semantics.income)
             PrincipleCard("Gratuito", "Sem anúncios, assinaturas ou funcionalidades travadas.", semantics.neutralInfoContainer, semantics.neutralInfo)
         }

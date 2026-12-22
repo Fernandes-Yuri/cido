@@ -523,8 +523,6 @@ fun DuplicateComparisonCard(
 @Composable
 fun VaultStatusCard(
     lastBackupLabel: String?,
-    sha256Hex: String?,
-    schemaVersion: Int,
     modifier: Modifier = Modifier,
     sqlCipherActive: Boolean = true,
 ) {
@@ -559,7 +557,7 @@ fun VaultStatusCard(
                     color = if (sqlCipherActive) semantics.incomeContainer else semantics.warningContainer,
                 ) {
                     Text(
-                        text = if (sqlCipherActive) "SQLCipher ativo" else "Verificar",
+                        text = if (sqlCipherActive) "Protegido" else "Verificar",
                         style = JotaTextStyles.label,
                         color = if (sqlCipherActive) semantics.income else semantics.warning,
                         maxLines = 1,
@@ -573,20 +571,6 @@ fun VaultStatusCard(
                 style = JotaTextStyles.body,
                 color = neutrals.textSecondary,
             )
-            Text(
-                text = "Base local criptografada · formato v$schemaVersion",
-                style = JotaTextStyles.monoMeta,
-                color = neutrals.textSecondary,
-            )
-            if (!sha256Hex.isNullOrBlank()) {
-                Text(
-                    text = "sha256: ${sha256Hex.take(16)}…${sha256Hex.takeLast(8)}",
-                    style = JotaTextStyles.monoMeta,
-                    color = neutrals.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
     }
 }
