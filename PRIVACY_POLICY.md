@@ -2,6 +2,9 @@
 
 - **Última atualização:** 22 de dezembro de 2026
 - **Aplicativo:** Jota (`br.com.jotta`)
+- **Site oficial:** https://jota-br.web.app
+- **Versão web desta política:** https://jota-br.web.app/privacidade
+- **Termos de Uso:** https://jota-br.web.app/termos
 - **Licença do código-fonte:** Apache License 2.0
 - **Contato oficial:** [GitHub Issues — Fernandes-Yuri/jota](https://github.com/Fernandes-Yuri/jota/issues)
 

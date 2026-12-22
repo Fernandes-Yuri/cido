@@ -31,7 +31,9 @@ O arquivo enviado é exatamente o mesmo snapshot `.vault` v1 cifrado no aparelho
 - Commits seguindo Conventional Commits.
 - Nunca envie credenciais, keystores ou extratos financeiros reais em Pull Requests.
 
-## Privacidade e Licença
+## Site Oficial, Privacidade e Licença
 
-- **Política de Privacidade:** veja [PRIVACY_POLICY.md](PRIVACY_POLICY.md) (PT-BR + EN summary, alinhada ao formulário Data Safety do Google Play Console).
+- **Site oficial:** https://jota-br.web.app
+- **Política de Privacidade:** https://jota-br.web.app/privacidade (também em [PRIVACY_POLICY.md](PRIVACY_POLICY.md), alinhada ao formulário Data Safety do Google Play Console).
+- **Termos de Uso:** https://jota-br.web.app/termos
 - **Licença:** distribuído sob a licença **Apache License 2.0** — veja [LICENSE](LICENSE).

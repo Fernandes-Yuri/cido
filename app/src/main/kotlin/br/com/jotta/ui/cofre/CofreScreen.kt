@@ -796,7 +796,7 @@ fun CofreScreen(
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "Política pública: github.com/Fernandes-Yuri/jota/blob/main/PRIVACY_POLICY.md",
+                    "Privacidade: https://jota-br.web.app/privacidade\nTermos: https://jota-br.web.app/termos",
                     style = JotaTextStyles.monoMeta,
                     color = semantics.neutralInfo,
                 )

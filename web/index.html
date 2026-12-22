@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Jota — Finanças Pessoais 100% no seu aparelho</title>
+  <meta name="description" content="Jota é um app Android gratuito, de código aberto (Apache-2.0) e 100% offline para finanças pessoais: SQLCipher, backup .vault zero-knowledge, OCR de etiquetas/NFC-e e zero telemetria.">
+  <meta name="theme-color" content="#11161D">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/">
+        <svg class="brand-mark" viewBox="0 0 108 108" aria-hidden="true">
+          <defs>
+            <linearGradient id="jotaBg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#11161D"/>
+              <stop offset="1" stop-color="#1E2633"/>
+            </linearGradient>
+          </defs>
+          <rect width="108" height="108" rx="24" fill="url(#jotaBg)"/>
+          <circle cx="38" cy="39" r="5.5" fill="#F4F6F8"/>
+          <path d="M 71 33 L 57 39 L 71 45" fill="none" stroke="#A3B1C2" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M 27 59 H 68 C 77.5 59 83 64 83 70.5 C 83 77 77.5 81 68 81 H 61" fill="none" stroke="#F4F6F8" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <span>Jota</span>
+      </a>
+      <nav class="nav" aria-label="Navegação principal">
+        <a href="#sobre">O App</a>
+        <a href="#recursos">Recursos</a>
+        <a href="#transparencia">Transparência</a>
+        <a href="/privacidade">Privacidade</a>
+        <a href="/termos">Termos</a>
+        <a href="https://github.com/Fernandes-Yuri/jota" target="_blank" rel="noopener noreferrer">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section id="sobre" class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="pill-row">
+            <span class="pill pill--income">100% offline e local-first</span>
+            <span class="pill pill--info">Apache License 2.0</span>
+            <span class="pill">Zero login · Zero anúncios</span>
+          </div>
+          <h1>Suas finanças pessoais, guardadas só no seu aparelho.</h1>
+          <p class="lead">
+            O <strong>Jota</strong> é um aplicativo Android gratuito e de código aberto para controle financeiro pessoal (PF). Sem servidores próprios, sem rastreadores, sem assinatura e com criptografia forte desde o primeiro toque.
+          </p>
+          <div class="actions">
+            <a class="btn btn--primary" href="https://github.com/Fernandes-Yuri/jota" target="_blank" rel="noopener noreferrer">Ver código no GitHub</a>
+            <a class="btn btn--secondary" href="/privacidade">Política de Privacidade</a>
+            <a class="btn btn--secondary" href="/termos">Termos de Uso</a>
+          </div>
+        </div>
+        <aside class="hero-card" aria-label="Resumo técnico do aplicativo">
+          <img class="hero-icon" src="/assets/jota-icon-512.png" alt="Ícone oficial do aplicativo Jota (;J)" width="112" height="112">
+          <div>
+            <strong>Jota v1.0</strong>
+            <p class="hero-meta"><span class="mono">br.com.jotta</span></p>
+          </div>
+          <p class="hero-meta">
+            Android 8.0+ · Kotlin + Jetpack Compose<br>
+            SQLCipher AES-256 · Backup <span class="mono">.vault</span>
+          </p>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section" aria-label="Compromissos principais">
+      <div class="container stats-grid">
+        <div class="stat">
+          <strong>0 servidores</strong>
+          <span>Nenhum backend próprio ou banco na nuvem.</span>
+        </div>
+        <div class="stat">
+          <strong>0 coleta</strong>
+          <span>Sem analytics, telemetria ou venda de dados.</span>
+        </div>
+        <div class="stat">
+          <strong>AES-256</strong>
+          <span>Banco local SQLCipher protegido pelo Android Keystore.</span>
+        </div>
+        <div class="stat">
+          <strong>100% grátis</strong>
+          <span>Sem paywalls, planos pagos ou anúncios.</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="recursos" class="section">
+      <div class="container">
+        <h2 class="section-title">Recursos da v1.0</h2>
+        <p class="section-subtitle">
+          Projetado no conceito <em>Cofre Silencioso</em>: informações claras, sem culpa financeira, com controle total sobre seus dados.
+        </p>
+        <div class="grid">
+          <article class="card">
+            <h3>Cofre SQLCipher &amp; .vault</h3>
+            <p>
+              Persistência criptografada no dispositivo com <code>allowBackup="false"</code>. Exporte e restaure backups <code>.vault</code> cifrados com Argon2id + AES-256-GCM via SAF local ou Google Drive opcional (<code>drive.appdata</code> zero-knowledge).
+            </p>
+          </article>
+          <article class="card">
+            <h3>Scanner OCR &amp; NFC-e offline</h3>
+            <p>
+              Leia etiquetas de preço (Regular, Clube, Atacado, <code>/kg</code>), cupons DANFE/NFC-e inteiros e QR Codes NFC-e (27 UFs, validação SEFAZ Módulo 11) direto na câmera com ML Kit offline.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Inteligência Local de Preços</h3>
+            <p>
+              Cruza o preço atual com compras anteriores (mesma medida e variante, aceitando troca de marca), converte <code>1kg = 1000g</code> e <code>1L = 1000ml</code> e bloqueia comparações de dosagens distintas.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Extratos &amp; 10 Bancos BR</h3>
+            <p>
+              Importe <code>.OFX</code>, <code>.CSV</code> e comprovantes <code>.PDF</code>/foto. Leitura de notificações estritamente opt-in com parsers dedicados para 10 bancos brasileiros, filtro anti-marketing e deduplicação híbrida sem perda.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Consultor Local determinístico</h3>
+            <p>
+              Respostas rápidas, projeção do mês, limites e metas calculados 100% offline com regras explicáveis (<code>DeclarativeKotlinRuleEngine</code> e <code>HornClauseRuleEngine</code>), sem IA em nuvem.
+            </p>
+          </article>
+          <article class="card">
+            <h3>Visual white-label &amp; proteção</h3>
+            <p>
+              5 paletas WCAG AA, modo Claro/Escuro/Sistema, botão para ocultar valores (<code>R$ •••,••</code>), proteção de captura de tela (<code>FLAG_SECURE</code>) e bloqueio biométrico opcional.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section id="transparencia" class="section">
+      <div class="container">
+        <div class="card">
+          <h2 class="section-title">Transparência e Código Aberto</h2>
+          <p class="section-subtitle" style="margin-bottom: 16px;">
+            Este site também não utiliza cookies, Google Analytics, fontes externas ou scripts de rastreamento. Todo o código-fonte do aplicativo é auditável publicamente sob a licença <strong>Apache License 2.0</strong>.
+          </p>
+          <div class="actions">
+            <a class="btn btn--secondary" href="/privacidade">Ler Política de Privacidade</a>
+            <a class="btn btn--secondary" href="/termos">Ler Termos de Uso</a>
+            <a class="btn btn--secondary" href="https://github.com/Fernandes-Yuri/jota/issues" target="_blank" rel="noopener noreferrer">Reportar problema ou dúvida</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Jota (<span class="mono">br.com.jotta</span>) · Apache License 2.0</span>
+      <div class="footer-links">
+        <a href="/privacidade">Política de Privacidade</a>
+        <a href="/termos">Termos de Uso</a>
+        <a href="https://github.com/Fernandes-Yuri/jota" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <a href="https://github.com/Fernandes-Yuri/jota/issues" target="_blank" rel="noopener noreferrer">Contato</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
