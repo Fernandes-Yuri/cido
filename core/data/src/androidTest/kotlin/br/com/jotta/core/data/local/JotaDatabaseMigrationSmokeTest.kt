@@ -462,4 +462,100 @@ class JotaDatabaseMigrationSmokeTest {
             context.deleteDatabase(v2DbName)
         }
     }
+
+    @Test
+    fun shoppingSessionUpdates_doNotCascadeDeleteItems_withForeignKeysEnabled() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "jota-shopping-cascade-test.db"
+        try {
+            val db = JotaDatabaseFactory.open(
+                context = context,
+                passphrase = testPassphrase.copyOf(),
+                databaseName = dbName,
+            )
+            try {
+                val baseTime = 1_766_336_000_000L
+                JotaInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val dao = db.shoppingSessionDao()
+                val sessionId = EntityId.newUuidV4()
+
+                dao.upsertSession(
+                    ShoppingSessionEntity(
+                        id = sessionId,
+                        storeName = null,
+                        status = "OPEN",
+                        totalCents = 0L,
+                        startedAt = baseTime,
+                    ),
+                )
+
+                val item1Id = EntityId.newUuidV4()
+                val item2Id = EntityId.newUuidV4()
+                dao.upsertItem(
+                    ShoppingSessionItemEntity(
+                        id = item1Id,
+                        sessionId = sessionId,
+                        label = "Arroz Branco 5kg",
+                        unitPriceCents = 2_790L,
+                        quantityMilli = 1_000L,
+                        lineTotalCents = 2_790L,
+                        priceKind = "REGULAR",
+                        createdAt = baseTime,
+                    ),
+                )
+                dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
+                assertEquals(1, dao.listItems(sessionId).size)
+                assertEquals(2_790L, dao.getById(sessionId)?.totalCents)
+
+                dao.upsertItem(
+                    ShoppingSessionItemEntity(
+                        id = item2Id,
+                        sessionId = sessionId,
+                        label = "Feijao Carioca 1kg",
+                        unitPriceCents = 890L,
+                        quantityMilli = 2_000L,
+                        lineTotalCents = 1_780L,
+                        priceKind = "REGULAR",
+                        createdAt = baseTime + 1_000L,
+                    ),
+                )
+                dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
+                assertEquals(2, dao.listItems(sessionId).size)
+                assertEquals(4_570L, dao.getById(sessionId)?.totalCents)
+
+                // Updating store_name via upsertSession (@Upsert) or updateStoreName must never wipe items.
+                val currentSession = dao.getById(sessionId)!!
+                dao.upsertSession(currentSession.copy(storeName = "Mercado Central"))
+                assertEquals(2, dao.listItems(sessionId).size)
+
+                dao.updateStoreName(sessionId, "Mercado Bairro")
+                assertEquals(2, dao.listItems(sessionId).size)
+                assertEquals("Mercado Bairro", dao.getById(sessionId)?.storeName)
+
+                // Removing one item and updating total preserves the remaining item.
+                dao.deleteItem(item2Id)
+                dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
+                val remaining = dao.listItems(sessionId)
+                assertEquals(1, remaining.size)
+                assertEquals(item1Id, remaining.first().id)
+
+                val txId = JotaRepository(db).finalizeShoppingSession(
+                    sessionId = sessionId,
+                    accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    categoryId = DefaultPfCategories.ALIMENTACAO.id,
+                    subcategoryId = DefaultPfCategories.ALIMENTACAO_MERCADO.id,
+                    nowEpochMs = baseTime + 2_000L,
+                )
+                assertNotNull(txId)
+                val tx = db.transactionDao().getById(txId!!)
+                assertEquals(2_790L, tx?.amountCents)
+                assertEquals(TransactionStatus.CONFIRMED.name, tx?.status)
+                assertEquals("Mercado Bairro", tx?.counterpartyRaw)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
 }

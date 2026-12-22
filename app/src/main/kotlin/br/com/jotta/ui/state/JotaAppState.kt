@@ -75,6 +75,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.withContext
 
 data class ImportSummary(
@@ -145,6 +146,9 @@ class JotaAppState(
     }
     val openShoppingSession: Flow<ShoppingSessionEntity?> = readyDatabaseGeneration.flatMapLatest {
         container.database.shoppingSessionDao().observeCurrentOpen()
+    }
+    val openShoppingItems: Flow<List<ShoppingSessionItemEntity>> = openShoppingSession.flatMapLatest { session ->
+        if (session == null) flowOf(emptyList()) else observeShoppingItems(session.id)
     }
 
     fun observeShoppingItems(sessionId: String): Flow<List<ShoppingSessionItemEntity>> =
@@ -424,7 +428,7 @@ class JotaAppState(
         val existing = dao.observeCurrentOpen().firstOrNull()
         if (existing != null) {
             if (!storeName.isNullOrBlank() && existing.storeName != storeName.trim()) {
-                dao.upsertSession(existing.copy(storeName = storeName.trim()))
+                dao.updateStoreName(existing.id, storeName.trim())
             }
             return@withContext existing.id
         }
@@ -443,8 +447,7 @@ class JotaAppState(
 
     suspend fun updateShoppingSessionStoreName(sessionId: String, storeName: String) = withContext(Dispatchers.IO) {
         val dao = container.database.shoppingSessionDao()
-        val session = dao.getById(sessionId) ?: return@withContext
-        dao.upsertSession(session.copy(storeName = storeName.trim().takeIf { it.isNotEmpty() }))
+        dao.updateStoreName(sessionId, storeName.trim().takeIf { it.isNotEmpty() })
     }
 
     suspend fun addShoppingSessionItem(
@@ -491,8 +494,8 @@ class JotaAppState(
         )
         dao.upsertItem(item)
         val total = dao.listItems(sessionId).sumOf { it.lineTotalCents }
-        dao.upsertSession(session.copy(totalCents = total))
-        _statusMessage.value = "Item adicionado ao carrinho."
+        dao.updateTotal(sessionId, total)
+        _statusMessage.value = "Item adicionado à lista (rascunho)."
     }
 
     suspend fun loadPriceHistoryContext(limit: Int = 1000): PriceHistoryContext = withContext(Dispatchers.IO) {
@@ -588,9 +591,8 @@ class JotaAppState(
     suspend fun removeShoppingSessionItem(sessionId: String, itemId: String) = withContext(Dispatchers.IO) {
         val dao = container.database.shoppingSessionDao()
         dao.deleteItem(itemId)
-        val session = dao.getById(sessionId) ?: return@withContext
         val total = dao.listItems(sessionId).sumOf { it.lineTotalCents }
-        dao.upsertSession(session.copy(totalCents = total))
+        dao.updateTotal(sessionId, total)
     }
 
     suspend fun cancelShoppingSession(sessionId: String) = withContext(Dispatchers.IO) {
