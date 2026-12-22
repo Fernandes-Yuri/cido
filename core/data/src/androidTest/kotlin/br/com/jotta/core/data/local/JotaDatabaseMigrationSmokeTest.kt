@@ -5,6 +5,7 @@ import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
+import br.com.jotta.core.data.local.entity.ProductAliasEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionSourceEntity
@@ -78,6 +79,13 @@ class JotaDatabaseMigrationSmokeTest {
             2,
             true,
             JotaMigrations.MIGRATION_1_2,
+        ).close()
+
+        helper.runMigrationsAndValidate(
+            testDbName,
+            3,
+            true,
+            JotaMigrations.MIGRATION_2_3,
         ).close()
 
         val dbFile = context.getDatabasePath(testDbName)
@@ -224,6 +232,169 @@ class JotaDatabaseMigrationSmokeTest {
             assertEquals(DuplicateStatus.MERGED.name, db.duplicateCandidateDao().getById(openDups.first().id)?.status)
         } finally {
             db.close()
+        }
+    }
+
+    @Test
+    fun migrateV2ToV3WithSqlCipher_dropsLegacyPartialIndex_preservesShoppingItems_andSupportsAliases() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val v2DbName = "jota-migration-v2-v3.db"
+        context.deleteDatabase(v2DbName)
+        val baseTime = 1_766_335_000_000L
+
+        try {
+            helper.createDatabase(v2DbName, 2).use { sqliteDb ->
+                // Simulate production v1.0 DB containing the partial unique index (Issue #23).
+                sqliteDb.execSQL(JotaMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+                sqliteDb.execSQL(
+                    """
+                    INSERT INTO local_profile (
+                        id, device_uuid, display_name, theme_preset, theme_mode,
+                        dynamic_color_enabled, flag_secure_enabled, biometric_lock_enabled,
+                        biometric_grace_seconds, ocr_price_preference, hide_balances_default,
+                        onboarding_completed_at, created_at, updated_at
+                    ) VALUES (
+                        'local', '00000000-0000-4000-8000-000000000002', 'Usuario v2', 'SLATE_INDIGO', 'DARK',
+                        0, 1, 0,
+                        60, 'ASK', 0,
+                        $baseTime, $baseTime, $baseTime
+                    )
+                    """.trimIndent(),
+                )
+                sqliteDb.execSQL(
+                    """
+                    INSERT INTO shopping_sessions (id, transaction_id, store_name, status, total_cents, started_at, finished_at)
+                    VALUES ('sess-v2-1', NULL, 'Mercado Legado', 'COMPLETED', 2490, $baseTime, $baseTime)
+                    """.trimIndent(),
+                )
+                sqliteDb.execSQL(
+                    """
+                    INSERT INTO shopping_session_items (
+                        id, session_id, label, unit_price_cents, quantity_milli,
+                        line_total_cents, price_kind, min_qty_milli, ocr_candidates_json, created_at
+                    ) VALUES (
+                        'item-v2-1', 'sess-v2-1', 'Arroz Branco Tipo 1 Camil 5kg', 2490, 1000,
+                        2490, 'REGULAR', 1000, NULL, $baseTime
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            helper.runMigrationsAndValidate(
+                v2DbName,
+                3,
+                true,
+                JotaMigrations.MIGRATION_2_3,
+            ).close()
+
+            val db = JotaDatabaseFactory.open(
+                context = context,
+                passphrase = testPassphrase.copyOf(),
+                databaseName = v2DbName,
+            )
+            try {
+                val profile = db.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
+                assertEquals("Usuario v2", profile?.displayName)
+                assertEquals("LAST_PURCHASE", profile?.priceComparisonWindow)
+
+                // Existing v2 shopping items are preserved with expected defaults.
+                val legacyItems = db.shoppingSessionDao().listItems("sess-v2-1")
+                assertEquals(1, legacyItems.size)
+                assertEquals("Arroz Branco Tipo 1 Camil 5kg", legacyItems.first().label)
+                assertEquals("", legacyItems.first().canonicalProductKey)
+                assertEquals(false, legacyItems.first().isPerKg)
+
+                // Insert new structured v3 shopping session item & query completed history + distinct brands.
+                val v3SessionId = EntityId.newUuidV4()
+                db.shoppingSessionDao().upsertSession(
+                    ShoppingSessionEntity(
+                        id = v3SessionId,
+                        storeName = "Atacadão Sintético",
+                        status = "COMPLETED",
+                        totalCents = 2_690L,
+                        startedAt = baseTime + 86_400_000L,
+                        finishedAt = baseTime + 86_400_000L,
+                    ),
+                )
+                db.shoppingSessionDao().upsertItem(
+                    ShoppingSessionItemEntity(
+                        id = EntityId.newUuidV4(),
+                        sessionId = v3SessionId,
+                        label = "Arroz Branco Tipo 1 Tio João 5kg",
+                        unitPriceCents = 2_690L,
+                        quantityMilli = 1_000L,
+                        lineTotalCents = 2_690L,
+                        priceKind = "REGULAR",
+                        brandRaw = "Tio Joao",
+                        brandNorm = "tio joao",
+                        canonicalProductKey = "arroz branco tipo_1|m=5000000",
+                        massMg = 5_000_000L,
+                        createdAt = baseTime + 86_400_000L,
+                    ),
+                )
+
+                val history = db.shoppingSessionDao().getCompletedHistoryItems(limit = 20)
+                assertEquals(2, history.size)
+                assertEquals("Atacadão Sintético", history.first().storeName)
+                assertEquals(5_000_000L, history.first().massMg)
+                val brands = db.shoppingSessionDao().getDistinctBrands()
+                assertTrue("tio joao" in brands)
+
+                // Partial unique index must still be active after normal Room open callback.
+                JotaInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val repo = JotaRepository(db)
+                val first = repo.ingestTransaction(
+                    IngestTransactionRequest(
+                        accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                        amountCents = 2_690L,
+                        direction = TransactionDirection.EXPENSE,
+                        occurredAtEpochMs = baseTime + 86_400_000L,
+                        counterpartyRaw = "Atacadão Sintético",
+                        sourceType = SourceType.OFX,
+                        externalId = "FITID-V3-DUP",
+                        payloadHash = "hash-v3-1",
+                    ),
+                    nowEpochMs = baseTime + 86_400_000L,
+                )
+                assertTrue(first is IngestResult.Inserted)
+                var rejected = false
+                try {
+                    db.transactionSourceDao().insert(
+                        TransactionSourceEntity(
+                            id = EntityId.newUuidV4(),
+                            transactionId = (first as IngestResult.Inserted).transactionId,
+                            sourceType = SourceType.OFX.name,
+                            externalId = "FITID-V3-DUP",
+                            payloadHash = "hash-v3-2",
+                            ingestedAt = baseTime + 90_000_000L,
+                        ),
+                    )
+                } catch (e: RuntimeException) {
+                    rejected = e is SQLiteConstraintException ||
+                        e.cause is SQLiteConstraintException ||
+                        (e.message?.contains("UNIQUE constraint failed", ignoreCase = true) == true)
+                }
+                assertTrue("Partial unique index must be active after MIGRATION_2_3 open", rejected)
+
+                // ProductAliasDao round-trip.
+                val alias = ProductAliasEntity(
+                    id = EntityId.newUuidV4(),
+                    sourceKey = "key_a|m=5000000",
+                    targetKey = "key_b|m=5000000",
+                    relation = "SAME_PRODUCT",
+                    knownBrandNorm = "regional sul",
+                    createdAt = baseTime + 86_400_000L,
+                )
+                db.productAliasDao().upsert(alias)
+                assertEquals(1, db.productAliasDao().getAll().size)
+                assertEquals("SAME_PRODUCT", db.productAliasDao().getAll().first().relation)
+                db.productAliasDao().deleteByPair("key_b|m=5000000", "key_a|m=5000000")
+                assertEquals(0, db.productAliasDao().getAll().size)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(v2DbName)
         }
     }
 }

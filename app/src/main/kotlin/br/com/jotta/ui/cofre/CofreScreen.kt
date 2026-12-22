@@ -52,6 +52,7 @@ import br.com.jotta.core.designsystem.theme.JotaThemeTokens
 import br.com.jotta.core.domain.model.OcrPricePreference
 import br.com.jotta.core.domain.model.ThemeMode
 import br.com.jotta.core.domain.model.ThemePreset
+import br.com.jotta.core.domain.price.PriceComparisonWindow
 import br.com.jotta.core.vault.format.VaultCodec
 import br.com.jotta.core.vault.format.VaultPasswordPolicy
 import br.com.jotta.core.vault.manager.PreparedVaultRestore
@@ -93,6 +94,9 @@ fun CofreScreen(
     }
     val currentOcrPref = remember(profile.ocrPricePreference) {
         runCatching { OcrPricePreference.valueOf(profile.ocrPricePreference) }.getOrDefault(OcrPricePreference.ASK)
+    }
+    val currentPriceWindow = remember(profile.priceComparisonWindow) {
+        PriceComparisonWindow.fromStored(profile.priceComparisonWindow)
     }
 
     LazyColumn(
@@ -216,6 +220,43 @@ fun CofreScreen(
                                     scope.launch { appState.updateProfile { it.copy(ocrPricePreference = pref.name) } }
                                 },
                                 label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Surface(
+                shape = JotaShapes.card,
+                color = neutrals.bgSurface,
+                border = BorderStroke(1.dp, neutrals.borderHairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(JotaSpacing.lg),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                ) {
+                    Text("Comparação de preços (OCR)", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                    Text(
+                        "Janela padrão usada ao comparar o preço de uma etiqueta com compras anteriores (mesma medida e variante).",
+                        style = JotaTextStyles.label,
+                        color = neutrals.textSecondary,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    ) {
+                        PriceComparisonWindow.entries.forEach { window ->
+                            FilterChip(
+                                selected = currentPriceWindow == window,
+                                onClick = {
+                                    scope.launch {
+                                        appState.updateProfile { it.copy(priceComparisonWindow = window.name) }
+                                    }
+                                },
+                                label = { Text(window.labelPtBr) },
                             )
                         }
                     }

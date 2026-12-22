@@ -27,6 +27,8 @@ data class LocalProfileEntity(
     val biometricGraceSeconds: Int = 60,
     @ColumnInfo(name = "ocr_price_preference", defaultValue = "'ASK'")
     val ocrPricePreference: String = "ASK",
+    @ColumnInfo(name = "price_comparison_window", defaultValue = "'LAST_PURCHASE'")
+    val priceComparisonWindow: String = "LAST_PURCHASE",
     @ColumnInfo(name = "hide_balances_default", defaultValue = "0")
     val hideBalancesDefault: Boolean = false,
     @ColumnInfo(name = "onboarding_completed_at")

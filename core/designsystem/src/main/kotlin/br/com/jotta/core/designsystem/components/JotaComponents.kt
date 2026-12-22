@@ -39,6 +39,14 @@ import br.com.jotta.core.domain.model.OcrPriceCandidate
 import br.com.jotta.core.domain.model.PriceKind
 import br.com.jotta.core.domain.model.RuleSource
 import br.com.jotta.core.domain.normalize.PtBrNormalizer
+import br.com.jotta.core.domain.price.MatchConfidence
+import br.com.jotta.core.domain.price.PriceComparisonResult
+import br.com.jotta.core.domain.price.PriceComparisonStatus
+import br.com.jotta.core.domain.price.PriceTrend
+import br.com.jotta.core.domain.price.ProductPriceHistoryMatcher
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Tabular monetary display with built-in masking and accessible content description.
@@ -510,6 +518,143 @@ fun VaultStatusCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+    }
+}
+
+/**
+ * Compact "Cofre Silencioso" price-comparison banner displayed inside the OCR confirmation sheet
+ * and Consultor price history summaries.
+ */
+@Composable
+fun PriceVariationBanner(
+    comparison: PriceComparisonResult,
+    masked: Boolean,
+    modifier: Modifier = Modifier,
+    onConfirmSameProduct: (() -> Unit)? = null,
+    onRejectComparison: (() -> Unit)? = null,
+) {
+    val semantics = JotaTheme.semantics
+    val neutrals = JotaTheme.neutrals
+
+    if (comparison.status == PriceComparisonStatus.NO_HISTORY || comparison.referencePriceCents == null) {
+        Surface(
+            shape = JotaShapes.control,
+            color = neutrals.bgSurfaceMuted,
+            modifier = modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = "Sem histórico anterior compatível (mesma medida e variante).",
+                style = JotaTextStyles.label,
+                color = neutrals.textSecondary,
+                modifier = Modifier.padding(horizontal = JotaSpacing.md, vertical = JotaSpacing.sm),
+            )
+        }
+        return
+    }
+
+    val (bgColor, fgColor, arrow) = when (comparison.trend) {
+        PriceTrend.HIGHER -> Triple(semantics.expenseContainer, semantics.expense, "↑")
+        PriceTrend.LOWER -> Triple(semantics.incomeContainer, semantics.income, "↓")
+        else -> Triple(neutrals.bgSurfaceMuted, neutrals.textSecondary, "•")
+    }
+
+    val headline = when {
+        comparison.trend == PriceTrend.SAME_PRICE -> "Mesmo preço"
+        comparison.deltaBps != null -> {
+            val pct = ProductPriceHistoryMatcher.formatDeltaPercentPtBr(comparison.deltaBps!!)
+            val deltaMoney = if (masked || comparison.deltaCents == null) {
+                if (masked) "R$ •••,••" else ""
+            } else {
+                val absFmt = PtBrNormalizer.formatMoneyCents(kotlin.math.abs(comparison.deltaCents!!))
+                if (comparison.deltaCents!! > 0L) "+$absFmt" else "−$absFmt"
+            }
+            if (deltaMoney.isEmpty()) "$arrow $pct" else "$arrow $pct ($deltaMoney)"
+        }
+        else -> "Comparado"
+    }
+
+    val refDate = comparison.referenceDateEpochMs?.let { epoch ->
+        Instant.ofEpochMilli(epoch)
+            .atZone(ZoneId.systemDefault())
+            .toLocalDate()
+            .format(DateTimeFormatter.ofPattern("dd/MM"))
+    }
+    val refPriceText = PtBrNormalizer.formatMoneyCents(comparison.referencePriceCents!!, masked = masked)
+    val metaParts = buildList {
+        if (comparison.status == PriceComparisonStatus.OUTSIDE_WINDOW) {
+            add("Fora de ${comparison.windowUsed.labelPtBr} · última: $refPriceText")
+        } else {
+            add("Antes: $refPriceText")
+        }
+        refDate?.let { add(it) }
+        comparison.referenceStoreName?.takeIf { it.isNotBlank() }?.let { add(it) }
+    }
+
+    Surface(
+        shape = JotaShapes.control,
+        color = bgColor,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(JotaSpacing.md),
+            verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = headline,
+                    style = JotaTextStyles.title.copy(fontFeatureSettings = "tnum"),
+                    color = fgColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                if (comparison.brandChanged && !comparison.referenceBrandRaw.isNullOrBlank()) {
+                    Surface(
+                        shape = JotaShapes.pill,
+                        color = neutrals.bgSurface,
+                    ) {
+                        Text(
+                            text = "outra marca: ${comparison.referenceBrandRaw}",
+                            style = JotaTextStyles.label,
+                            color = neutrals.textSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = JotaSpacing.sm, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+            Text(
+                text = metaParts.joinToString(" · "),
+                style = JotaTextStyles.label,
+                color = neutrals.textSecondary,
+            )
+            if (comparison.matchConfidence == MatchConfidence.FUZZY_BRAND_CANDIDATE &&
+                onConfirmSameProduct != null &&
+                onRejectComparison != null
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = onConfirmSameProduct,
+                        modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                    ) {
+                        Text("Mesmo produto", maxLines = 1)
+                    }
+                    TextButton(
+                        onClick = onRejectComparison,
+                        modifier = Modifier.heightIn(min = JotaSpacing.minTouchTarget),
+                    ) {
+                        Text("Não comparar", color = neutrals.textSecondary, maxLines = 1)
+                    }
+                }
             }
         }
     }

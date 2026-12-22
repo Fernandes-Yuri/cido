@@ -2,9 +2,10 @@ package br.com.jotta.ui.consultor
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -22,10 +22,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.designsystem.components.MoneyText
+import br.com.jotta.core.designsystem.components.PriceVariationBanner
 import br.com.jotta.core.designsystem.theme.JotaShapes
 import br.com.jotta.core.designsystem.theme.JotaSpacing
 import br.com.jotta.core.designsystem.theme.JotaTextStyles
@@ -36,13 +38,18 @@ import br.com.jotta.core.domain.model.InsightSeverity
 import br.com.jotta.core.domain.model.LocalQueryIntent
 import br.com.jotta.core.domain.model.QueryAnswer
 import br.com.jotta.core.domain.normalize.PtBrNormalizer
+import br.com.jotta.core.domain.price.PriceComparisonWindow
+import br.com.jotta.core.domain.price.ProductPriceHistoryMatcher
+import br.com.jotta.core.domain.price.ProductPriceSummary
 import br.com.jotta.ui.state.JotaAppState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConsultorScreen(
     appState: JotaAppState,
     yearMonth: String,
     hideBalances: Boolean,
+    defaultPriceWindow: PriceComparisonWindow = PriceComparisonWindow.LAST_PURCHASE,
     categories: List<CategoryEntity>,
     openDuplicatesCount: Int,
     refreshKey: Int,
@@ -52,6 +59,9 @@ fun ConsultorScreen(
     var snapshot by remember { mutableStateOf<FinancialSnapshot?>(null) }
     var insights by remember { mutableStateOf<List<InsightCard>>(emptyList()) }
     var selectedIntent by remember { mutableStateOf<LocalQueryIntent>(LocalQueryIntent.MonthBalance) }
+    var showPriceHistory by remember { mutableStateOf(false) }
+    var selectedPriceWindow by remember(defaultPriceWindow) { mutableStateOf(defaultPriceWindow) }
+    var priceSummaries by remember { mutableStateOf<List<ProductPriceSummary>>(emptyList()) }
     var answer by remember { mutableStateOf<QueryAnswer?>(null) }
 
     LaunchedEffect(yearMonth, categories, openDuplicatesCount, refreshKey) {
@@ -59,6 +69,18 @@ fun ConsultorScreen(
         snapshot = snap
         insights = appState.ruleEngine.evaluateInsights(snap)
         answer = appState.ruleEngine.answerQuery(selectedIntent, snap)
+    }
+
+    LaunchedEffect(showPriceHistory, selectedPriceWindow, refreshKey) {
+        if (showPriceHistory) {
+            val ctx = appState.loadPriceHistoryContext()
+            priceSummaries = ProductPriceHistoryMatcher.buildRecentSummaries(
+                history = ctx.history,
+                window = selectedPriceWindow,
+                aliases = ctx.aliases,
+                knownUserBrands = ctx.knownUserBrands,
+            )
+        }
     }
 
     LaunchedEffect(selectedIntent, snapshot) {
@@ -96,53 +118,141 @@ fun ConsultorScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
             ) {
                 quickQueries.forEach { (label, intent) ->
                     FilterChip(
-                        selected = selectedIntent == intent,
-                        onClick = { selectedIntent = intent },
+                        selected = !showPriceHistory && selectedIntent == intent,
+                        onClick = {
+                            showPriceHistory = false
+                            selectedIntent = intent
+                        },
                         label = { Text(label) },
                     )
                 }
+                FilterChip(
+                    selected = showPriceHistory,
+                    onClick = { showPriceHistory = true },
+                    label = { Text("Histórico de preços") },
+                )
             }
         }
 
-        answer?.let { current ->
+        if (showPriceHistory) {
             item {
-                Surface(
-                    shape = JotaShapes.card,
-                    color = neutrals.bgSurface,
-                    border = BorderStroke(1.dp, neutrals.borderHairline),
-                    modifier = Modifier.fillMaxWidth(),
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(JotaSpacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                    PriceComparisonWindow.entries.forEach { window ->
+                        FilterChip(
+                            selected = selectedPriceWindow == window,
+                            onClick = { selectedPriceWindow = window },
+                            label = { Text(window.labelPtBr) },
+                        )
+                    }
+                }
+            }
+            if (priceSummaries.isEmpty()) {
+                item {
+                    Surface(
+                        shape = JotaShapes.card,
+                        color = neutrals.bgSurface,
+                        border = BorderStroke(1.dp, neutrals.borderHairline),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(current.title, style = JotaTextStyles.title, color = neutrals.textPrimary)
-                        current.headlineValueCents?.let { value ->
-                            MoneyText(
-                                amountCents = value,
+                        Text(
+                            text = "Nenhum item de compra finalizado ainda. Use o scanner de etiquetas para montar seu histórico local.",
+                            style = JotaTextStyles.body,
+                            color = neutrals.textSecondary,
+                            modifier = Modifier.padding(JotaSpacing.lg),
+                        )
+                    }
+                }
+            } else {
+                items(priceSummaries, key = { it.canonicalProductKey + it.latestRecordedAtEpochMs }) { summary ->
+                    Surface(
+                        shape = JotaShapes.card,
+                        color = neutrals.bgSurface,
+                        border = BorderStroke(1.dp, neutrals.borderHairline),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(JotaSpacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(summary.displayLabel, style = JotaTextStyles.title, color = neutrals.textPrimary)
+                                    val subParts = buildList {
+                                        summary.brandRaw?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                        if (summary.measureSummary.isNotBlank()) add(summary.measureSummary)
+                                        summary.storeName?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    }
+                                    if (subParts.isNotEmpty()) {
+                                        Text(
+                                            text = subParts.joinToString(" · "),
+                                            style = JotaTextStyles.label,
+                                            color = neutrals.textSecondary,
+                                        )
+                                    }
+                                }
+                                MoneyText(
+                                    amountCents = summary.latestPriceCents,
+                                    masked = hideBalances,
+                                    style = JotaTextStyles.moneyRow,
+                                    color = neutrals.textPrimary,
+                                )
+                            }
+                            PriceVariationBanner(
+                                comparison = summary.comparison,
                                 masked = hideBalances,
-                                style = JotaTextStyles.moneyHero,
-                                color = if (value >= 0L) neutrals.textPrimary else semantics.expense,
                             )
                         }
-                        val renderedBody = if (hideBalances) {
-                            PtBrNormalizer.maskMonetaryAmountsInText(current.bodyText)
-                        } else {
-                            current.bodyText
+                    }
+                }
+            }
+        } else {
+            answer?.let { current ->
+                item {
+                    Surface(
+                        shape = JotaShapes.card,
+                        color = neutrals.bgSurface,
+                        border = BorderStroke(1.dp, neutrals.borderHairline),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(JotaSpacing.lg),
+                            verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                        ) {
+                            Text(current.title, style = JotaTextStyles.title, color = neutrals.textPrimary)
+                            current.headlineValueCents?.let { value ->
+                                MoneyText(
+                                    amountCents = value,
+                                    masked = hideBalances,
+                                    style = JotaTextStyles.moneyHero,
+                                    color = if (value >= 0L) neutrals.textPrimary else semantics.expense,
+                                )
+                            }
+                            val renderedBody = if (hideBalances) {
+                                PtBrNormalizer.maskMonetaryAmountsInText(current.bodyText)
+                            } else {
+                                current.bodyText
+                            }
+                            val renderedFooter = if (hideBalances) {
+                                PtBrNormalizer.maskMonetaryAmountsInText(current.footerNote)
+                            } else {
+                                current.footerNote
+                            }
+                            Text(renderedBody, style = JotaTextStyles.body, color = neutrals.textPrimary)
+                            Text(renderedFooter, style = JotaTextStyles.label, color = neutrals.textSecondary)
                         }
-                        val renderedFooter = if (hideBalances) {
-                            PtBrNormalizer.maskMonetaryAmountsInText(current.footerNote)
-                        } else {
-                            current.footerNote
-                        }
-                        Text(renderedBody, style = JotaTextStyles.body, color = neutrals.textPrimary)
-                        Text(renderedFooter, style = JotaTextStyles.label, color = neutrals.textSecondary)
                     }
                 }
             }

@@ -12,6 +12,7 @@ import br.com.jotta.core.data.local.dao.ImportProfileDao
 import br.com.jotta.core.data.local.dao.LocalProfileDao
 import br.com.jotta.core.data.local.dao.MerchantRuleDao
 import br.com.jotta.core.data.local.dao.NotificationAllowlistDao
+import br.com.jotta.core.data.local.dao.ProductAliasDao
 import br.com.jotta.core.data.local.dao.ShoppingSessionDao
 import br.com.jotta.core.data.local.dao.TransactionDao
 import br.com.jotta.core.data.local.dao.TransactionSourceDao
@@ -25,6 +26,7 @@ import br.com.jotta.core.data.local.entity.ImportProfileEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.local.entity.MerchantRuleEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
+import br.com.jotta.core.data.local.entity.ProductAliasEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
@@ -49,6 +51,7 @@ import br.com.jotta.core.data.local.entity.TransactionSourceEntity
         DuplicateCandidateEntity::class,
         ShoppingSessionEntity::class,
         ShoppingSessionItemEntity::class,
+        ProductAliasEntity::class,
         MerchantRuleEntity::class,
         ImportProfileEntity::class,
         NotificationAllowlistEntity::class,
@@ -67,6 +70,7 @@ abstract class JotaDatabase : RoomDatabase() {
     abstract fun transactionSourceDao(): TransactionSourceDao
     abstract fun duplicateCandidateDao(): DuplicateCandidateDao
     abstract fun shoppingSessionDao(): ShoppingSessionDao
+    abstract fun productAliasDao(): ProductAliasDao
     abstract fun merchantRuleDao(): MerchantRuleDao
     abstract fun importProfileDao(): ImportProfileDao
     abstract fun notificationAllowlistDao(): NotificationAllowlistDao
@@ -74,6 +78,6 @@ abstract class JotaDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "jota.db"
-        const val CURRENT_SCHEMA_VERSION = 2
+        const val CURRENT_SCHEMA_VERSION = 3
     }
 }

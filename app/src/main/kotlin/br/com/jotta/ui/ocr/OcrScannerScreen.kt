@@ -75,6 +75,7 @@ import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.designsystem.components.MoneyText
 import br.com.jotta.core.designsystem.components.PriceCandidateChip
+import br.com.jotta.core.designsystem.components.PriceVariationBanner
 import br.com.jotta.core.designsystem.components.QuantityStepper
 import br.com.jotta.core.designsystem.theme.JotaShapes
 import br.com.jotta.core.designsystem.theme.JotaSpacing
@@ -91,7 +92,20 @@ import br.com.jotta.core.domain.model.OcrTextBlock
 import br.com.jotta.core.domain.model.PriceKind
 import br.com.jotta.core.domain.normalize.PtBrNormalizer
 import br.com.jotta.core.domain.ocr.OcrPriceCandidateParser
+import br.com.jotta.core.domain.price.DosageUnit
+import br.com.jotta.core.domain.price.HistoricalProductPrice
+import br.com.jotta.core.domain.price.OcrShelfLabelParser
+import br.com.jotta.core.domain.price.ParsedProductIdentity
+import br.com.jotta.core.domain.price.PriceComparisonStatus
+import br.com.jotta.core.domain.price.PriceComparisonWindow
+import br.com.jotta.core.domain.price.PriceTrend
+import br.com.jotta.core.domain.price.ProductAliasRelation
+import br.com.jotta.core.domain.price.ProductIdentityParser
+import br.com.jotta.core.domain.price.ProductMeasureSignature
+import br.com.jotta.core.domain.price.ProductPriceHistoryMatcher
+import br.com.jotta.core.domain.price.ShelfLabelDraft
 import br.com.jotta.ui.state.JotaAppState
+import br.com.jotta.ui.state.PriceHistoryContext
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -111,6 +125,8 @@ fun OcrScannerScreen(
     appState: JotaAppState,
     categories: List<CategoryEntity>,
     ocrPreference: OcrPricePreference,
+    defaultPriceWindow: PriceComparisonWindow = PriceComparisonWindow.LAST_PURCHASE,
+    hideBalances: Boolean = false,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -153,8 +169,15 @@ fun OcrScannerScreen(
     var isProcessing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var parseResult by remember { mutableStateOf<OcrPriceParseResult?>(null) }
+    var shelfDraft by remember { mutableStateOf<ShelfLabelDraft?>(null) }
+    var historyContext by remember { mutableStateOf(PriceHistoryContext()) }
+    var selectedPriceWindow by remember(defaultPriceWindow) { mutableStateOf(defaultPriceWindow) }
     var showConfirmationSheet by remember { mutableStateOf(false) }
     var showCartDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        historyContext = appState.loadPriceHistoryContext()
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -213,6 +236,11 @@ fun OcrScannerScreen(
                             val blocks = visionText.toOcrTextBlocks(uprightWidth, uprightHeight)
                             val parsed = OcrPriceCandidateParser.parse(blocks, ocrPreference)
                             parseResult = parsed
+                            shelfDraft = OcrShelfLabelParser.parse(
+                                blocks = blocks,
+                                knownUserBrands = historyContext.knownUserBrands,
+                                selectedPriceKind = parsed.suggestedCandidate?.priceKind,
+                            )
                             showConfirmationSheet = true
                             if (parsed.candidates.isEmpty()) {
                                 errorMessage = "Nenhum preço detectado. Digite o valor ou refaça a foto."
@@ -276,6 +304,7 @@ fun OcrScannerScreen(
                             suggestedCandidate = null,
                             requiresUserSelection = false,
                         )
+                        shelfDraft = null
                         showConfirmationSheet = true
                     },
                     modifier = Modifier
@@ -391,6 +420,7 @@ fun OcrScannerScreen(
                         onRequestPermission = { permissionLauncher.launch(Manifest.permission.CAMERA) },
                         onManualEntry = {
                             parseResult = OcrPriceParseResult(emptyList(), null, false)
+                            shelfDraft = null
                             showConfirmationSheet = true
                         },
                     )
@@ -451,12 +481,24 @@ fun OcrScannerScreen(
     if (showConfirmationSheet && parseResult != null) {
         OcrConfirmationDialog(
             parseResult = parseResult!!,
+            shelfDraft = shelfDraft,
+            historyContext = historyContext,
+            selectedWindow = selectedPriceWindow,
+            onWindowChange = { selectedPriceWindow = it },
+            hideBalances = hideBalances,
+            onSaveAlias = { sourceKey, targetKey, relation, brandNorm ->
+                scope.launch {
+                    appState.saveProductAlias(sourceKey, targetKey, relation, brandNorm)
+                    historyContext = appState.loadPriceHistoryContext()
+                }
+            },
             onDismiss = { showConfirmationSheet = false },
             onRetake = {
                 showConfirmationSheet = false
+                shelfDraft = null
                 errorMessage = null
             },
-            onAddToCart = { label, unitPriceCents, quantityMilli, priceKind, minQtyMilli ->
+            onAddToCart = { label, unitPriceCents, quantityMilli, priceKind, minQtyMilli, identity ->
                 showConfirmationSheet = false
                 scope.launch {
                     val sessionId = appState.getOrCreateOpenShoppingSession(openSession?.storeName)
@@ -468,7 +510,9 @@ fun OcrScannerScreen(
                         priceKind = priceKind,
                         minQtyMilli = minQtyMilli,
                         candidates = parseResult?.candidates.orEmpty(),
+                        identity = identity,
                     )
+                    historyContext = appState.loadPriceHistoryContext()
                 }
             },
         )
@@ -479,6 +523,9 @@ fun OcrScannerScreen(
             initialStoreName = openSession?.storeName.orEmpty(),
             items = sessionItems,
             categories = categories,
+            historyContext = historyContext,
+            priceWindow = selectedPriceWindow,
+            hideBalances = hideBalances,
             onDismiss = { showCartDialog = false },
             onRemoveItem = { itemId ->
                 val sessionId = openSession?.id ?: return@ShoppingCartDialog
@@ -565,9 +612,15 @@ private fun CameraPermissionRationale(
 @Composable
 private fun OcrConfirmationDialog(
     parseResult: OcrPriceParseResult,
+    shelfDraft: ShelfLabelDraft?,
+    historyContext: PriceHistoryContext,
+    selectedWindow: PriceComparisonWindow,
+    onWindowChange: (PriceComparisonWindow) -> Unit,
+    hideBalances: Boolean,
+    onSaveAlias: (String, String, ProductAliasRelation, String?) -> Unit,
     onDismiss: () -> Unit,
     onRetake: () -> Unit,
-    onAddToCart: (String, Long, Long, PriceKind, Long) -> Unit,
+    onAddToCart: (String, Long, Long, PriceKind, Long, ParsedProductIdentity) -> Unit,
 ) {
     val initialCandidate = parseResult.suggestedCandidate
         ?: parseResult.candidates.firstOrNull { it.priceKind != PriceKind.STRIKETHROUGH_OLD }
@@ -579,7 +632,12 @@ private fun OcrConfirmationDialog(
             initialCandidate?.let { PtBrNormalizer.formatMoneyCents(it.priceCents, includeSymbol = false) }.orEmpty(),
         )
     }
-    var labelText by remember(parseResult) { mutableStateOf("") }
+    var labelText by remember(parseResult, shelfDraft) {
+        mutableStateOf(shelfDraft?.productName.orEmpty())
+    }
+    var brandText by remember(parseResult, shelfDraft) {
+        mutableStateOf(shelfDraft?.brand.orEmpty())
+    }
     var isWeightMode by remember(parseResult) {
         mutableStateOf(initialCandidate?.priceKind == PriceKind.PER_KG)
     }
@@ -594,6 +652,36 @@ private fun OcrConfirmationDialog(
     val effectiveKind = selectedCandidate?.priceKind
         ?: if (isWeightMode) PriceKind.PER_KG else PriceKind.REGULAR
     val effectiveMinQty = selectedCandidate?.minQuantityMilli ?: ExactMoneyMath.MILLI_SCALE
+
+    val currentIdentity = remember(labelText, brandText, isWeightMode, historyContext.knownUserBrands) {
+        ProductIdentityParser.parse(
+            rawLabel = labelText.trim(),
+            explicitBrand = brandText.trim().takeIf { it.isNotEmpty() },
+            knownUserBrands = historyContext.knownUserBrands,
+            isPerKgHint = isWeightMode,
+        )
+    }
+    val measureSummary = currentIdentity.measureSignature.formatCompactPtBr()
+    val priceComparison = remember(
+        currentIdentity,
+        parsedPriceCents,
+        selectedWindow,
+        historyContext,
+    ) {
+        if (parsedPriceCents == null || labelText.isBlank()) {
+            null
+        } else {
+            ProductPriceHistoryMatcher.compare(
+                current = currentIdentity,
+                currentPriceCents = parsedPriceCents,
+                currentTimestampMs = System.currentTimeMillis(),
+                history = historyContext.history,
+                window = selectedWindow,
+                aliases = historyContext.aliases,
+                knownUserBrands = historyContext.knownUserBrands,
+            )
+        }
+    }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -678,11 +766,82 @@ private fun OcrConfirmationDialog(
             OutlinedTextField(
                 value = labelText,
                 onValueChange = { labelText = it },
-                label = { Text("Descrição (opcional)") },
-                placeholder = { Text("Ex.: Arroz 5kg") },
+                label = { Text("Produto") },
+                placeholder = { Text("Ex.: Arroz Branco Tipo 1 5kg") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = brandText,
+                    onValueChange = { brandText = it },
+                    label = { Text("Marca (opcional)") },
+                    placeholder = { Text("Ex.: Camil") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                if (measureSummary.isNotBlank()) {
+                    Surface(
+                        shape = JotaShapes.pill,
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = measureSummary,
+                            style = JotaTextStyles.label,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = JotaSpacing.sm, vertical = JotaSpacing.xs),
+                        )
+                    }
+                }
+            }
+
+            if (labelText.isNotBlank() && parsedPriceCents != null) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
+                    PriceComparisonWindow.entries.forEach { window ->
+                        FilterChip(
+                            selected = selectedWindow == window,
+                            onClick = { onWindowChange(window) },
+                            label = { Text(window.labelPtBr) },
+                        )
+                    }
+                }
+                priceComparison?.let { comparison ->
+                    PriceVariationBanner(
+                        comparison = comparison,
+                        masked = hideBalances,
+                        onConfirmSameProduct = comparison.referenceCanonicalKey?.let { refKey ->
+                            {
+                                onSaveAlias(
+                                    currentIdentity.canonicalProductKey,
+                                    refKey,
+                                    ProductAliasRelation.SAME_PRODUCT,
+                                    currentIdentity.brandNorm,
+                                )
+                            }
+                        },
+                        onRejectComparison = comparison.referenceCanonicalKey?.let { refKey ->
+                            {
+                                onSaveAlias(
+                                    currentIdentity.canonicalProductKey,
+                                    refKey,
+                                    ProductAliasRelation.NOT_SAME,
+                                    currentIdentity.brandNorm,
+                                )
+                            }
+                        },
+                    )
+                }
+            }
 
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
@@ -736,12 +895,14 @@ private fun OcrConfirmationDialog(
                 Button(
                     onClick = {
                         val cents = parsedPriceCents ?: return@Button
+                        val finalLabel = labelText.trim().ifEmpty { "Item" }
                         onAddToCart(
-                            labelText.trim().ifEmpty { "Item" },
+                            finalLabel,
                             cents,
                             quantityMilli,
                             effectiveKind,
                             effectiveMinQty,
+                            currentIdentity,
                         )
                     },
                     enabled = parsedPriceCents != null && quantityMilli > 0L,
@@ -763,6 +924,9 @@ private fun ShoppingCartDialog(
     initialStoreName: String,
     items: List<ShoppingSessionItemEntity>,
     categories: List<CategoryEntity>,
+    historyContext: PriceHistoryContext,
+    priceWindow: PriceComparisonWindow,
+    hideBalances: Boolean,
     onDismiss: () -> Unit,
     onRemoveItem: (String) -> Unit,
     onCancelSession: () -> Unit,
@@ -838,7 +1002,40 @@ private fun ShoppingCartDialog(
                     verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
                 ) {
                     items(items, key = { it.id }) { item ->
-                        val qtyLabel = formatQuantityMilli(item.quantityMilli, item.priceKind == PriceKind.PER_KG.name)
+                        val qtyLabel = formatQuantityMilli(item.quantityMilli, item.isPerKg || item.priceKind == PriceKind.PER_KG.name)
+                        val itemComparison = remember(item, historyContext, priceWindow) {
+                            val parsed = ProductIdentityParser.parse(
+                                rawLabel = item.label,
+                                explicitBrand = item.brandRaw,
+                                knownUserBrands = historyContext.knownUserBrands,
+                                isPerKgHint = item.isPerKg || item.priceKind == PriceKind.PER_KG.name,
+                            )
+                            val dosageUnit = item.dosageUnit?.let { raw -> runCatching { DosageUnit.valueOf(raw) }.getOrNull() }
+                            val storedIdentity = if (item.canonicalProductKey.isNotBlank()) {
+                                parsed.copy(
+                                    canonicalProductKey = item.canonicalProductKey,
+                                    measureSignature = ProductMeasureSignature(
+                                        dosageMcg = item.dosageMcg,
+                                        dosageUnit = dosageUnit,
+                                        massMg = item.massMg,
+                                        volumeMicroL = item.volumeMicroL,
+                                        packCount = item.packCount,
+                                        isPerKg = item.isPerKg,
+                                    ),
+                                )
+                            } else {
+                                parsed
+                            }
+                            ProductPriceHistoryMatcher.compare(
+                                current = storedIdentity,
+                                currentPriceCents = item.unitPriceCents,
+                                currentTimestampMs = item.createdAt,
+                                history = historyContext.history,
+                                window = priceWindow,
+                                aliases = historyContext.aliases,
+                                knownUserBrands = historyContext.knownUserBrands,
+                            )
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -852,15 +1049,28 @@ private fun ShoppingCartDialog(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                val deltaBadge = if (itemComparison.status != PriceComparisonStatus.NO_HISTORY &&
+                                    itemComparison.deltaBps != null &&
+                                    itemComparison.trend != PriceTrend.SAME_PRICE
+                                ) {
+                                    val arrow = if (itemComparison.trend == PriceTrend.HIGHER) "↑" else "↓"
+                                    " · $arrow ${ProductPriceHistoryMatcher.formatDeltaPercentPtBr(itemComparison.deltaBps!!)}"
+                                } else {
+                                    ""
+                                }
                                 Text(
-                                    text = "$qtyLabel × ${PtBrNormalizer.formatMoneyCents(item.unitPriceCents)}",
+                                    text = "$qtyLabel × ${PtBrNormalizer.formatMoneyCents(item.unitPriceCents, masked = hideBalances)}$deltaBadge",
                                     style = JotaTextStyles.label.copy(fontFeatureSettings = "tnum"),
-                                    color = JotaTheme.neutrals.textSecondary,
+                                    color = when (itemComparison.trend) {
+                                        PriceTrend.HIGHER -> JotaTheme.semantics.expense
+                                        PriceTrend.LOWER -> JotaTheme.semantics.income
+                                        else -> JotaTheme.neutrals.textSecondary
+                                    },
                                 )
                             }
                             MoneyText(
                                 amountCents = item.lineTotalCents,
-                                masked = false,
+                                masked = hideBalances,
                                 style = JotaTextStyles.moneyRow,
                                 color = JotaTheme.neutrals.textPrimary,
                             )

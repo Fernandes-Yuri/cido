@@ -66,6 +66,7 @@ import br.com.jotta.core.designsystem.theme.JotaThemeTokens
 import br.com.jotta.core.domain.model.OcrPricePreference
 import br.com.jotta.core.domain.model.ThemeMode
 import br.com.jotta.core.domain.model.ThemePreset
+import br.com.jotta.core.domain.price.PriceComparisonWindow
 import br.com.jotta.di.AppContainer
 import br.com.jotta.ui.cofre.CofreScreen
 import br.com.jotta.ui.consultor.ConsultorScreen
@@ -417,6 +418,7 @@ private fun JotaMainScaffold(
                     appState = appState,
                     yearMonth = yearMonth,
                     hideBalances = activeProfile.hideBalancesDefault,
+                    defaultPriceWindow = PriceComparisonWindow.fromStored(activeProfile.priceComparisonWindow),
                     categories = categories,
                     openDuplicatesCount = openDuplicates.size,
                     refreshKey = transactions.size + budgets.size,
@@ -438,6 +440,8 @@ private fun JotaMainScaffold(
             appState = appState,
             categories = categories,
             ocrPreference = ocrPref,
+            defaultPriceWindow = PriceComparisonWindow.fromStored(activeProfile.priceComparisonWindow),
+            hideBalances = activeProfile.hideBalancesDefault,
             onDismiss = { onShowOcrScannerChange(false) },
         )
     }

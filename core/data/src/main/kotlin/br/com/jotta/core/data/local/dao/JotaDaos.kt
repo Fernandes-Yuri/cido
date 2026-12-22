@@ -13,6 +13,7 @@ import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.ImportProfileEntity
 import br.com.jotta.core.data.local.entity.MerchantRuleEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
+import br.com.jotta.core.data.local.entity.ProductAliasEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
@@ -188,6 +189,24 @@ interface DuplicateCandidateDao {
     suspend fun updateStatus(id: String, status: String, resolvedAt: Long)
 }
 
+data class ShoppingHistoryRow(
+    val itemId: String,
+    val sessionId: String,
+    val storeName: String?,
+    val label: String,
+    val brandRaw: String?,
+    val brandNorm: String?,
+    val canonicalProductKey: String,
+    val dosageMcg: Long?,
+    val dosageUnit: String?,
+    val massMg: Long?,
+    val volumeMicroL: Long?,
+    val packCount: Int?,
+    val isPerKg: Boolean,
+    val unitPriceCents: Long,
+    val createdAt: Long,
+)
+
 @Dao
 interface ShoppingSessionDao {
     @Query("SELECT * FROM shopping_sessions WHERE status = 'OPEN' ORDER BY started_at DESC LIMIT 1")
@@ -201,6 +220,36 @@ interface ShoppingSessionDao {
 
     @Query("SELECT * FROM shopping_session_items WHERE session_id = :sessionId ORDER BY created_at ASC")
     suspend fun listItems(sessionId: String): List<ShoppingSessionItemEntity>
+
+    @Query(
+        """
+        SELECT
+            i.id AS itemId,
+            i.session_id AS sessionId,
+            s.store_name AS storeName,
+            i.label AS label,
+            i.brand_raw AS brandRaw,
+            i.brand_norm AS brandNorm,
+            i.canonical_product_key AS canonicalProductKey,
+            i.dosage_mcg AS dosageMcg,
+            i.dosage_unit AS dosageUnit,
+            i.mass_mg AS massMg,
+            i.volume_micro_l AS volumeMicroL,
+            i.pack_count AS packCount,
+            i.is_per_kg AS isPerKg,
+            i.unit_price_cents AS unitPriceCents,
+            i.created_at AS createdAt
+        FROM shopping_session_items i
+        INNER JOIN shopping_sessions s ON s.id = i.session_id
+        WHERE s.status = 'COMPLETED'
+        ORDER BY i.created_at DESC
+        LIMIT :limit
+        """,
+    )
+    suspend fun getCompletedHistoryItems(limit: Int = 1000): List<ShoppingHistoryRow>
+
+    @Query("SELECT DISTINCT brand_norm FROM shopping_session_items WHERE brand_norm IS NOT NULL AND brand_norm != ''")
+    suspend fun getDistinctBrands(): List<String>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSession(session: ShoppingSessionEntity)
@@ -216,6 +265,21 @@ interface ShoppingSessionDao {
 
     @Query("UPDATE shopping_sessions SET total_cents = :totalCents, status = :status, transaction_id = :transactionId, finished_at = :finishedAt WHERE id = :id")
     suspend fun finalizeSession(id: String, totalCents: Long, status: String, transactionId: String?, finishedAt: Long?)
+}
+
+@Dao
+interface ProductAliasDao {
+    @Query("SELECT * FROM product_aliases ORDER BY created_at DESC")
+    fun observeAll(): Flow<List<ProductAliasEntity>>
+
+    @Query("SELECT * FROM product_aliases ORDER BY created_at DESC")
+    suspend fun getAll(): List<ProductAliasEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ProductAliasEntity)
+
+    @Query("DELETE FROM product_aliases WHERE (source_key = :sourceKey AND target_key = :targetKey) OR (source_key = :targetKey AND target_key = :sourceKey)")
+    suspend fun deleteByPair(sourceKey: String, targetKey: String)
 }
 
 @Dao
