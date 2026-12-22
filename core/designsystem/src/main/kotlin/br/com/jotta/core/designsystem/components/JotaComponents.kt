@@ -1,6 +1,7 @@
 package br.com.jotta.core.designsystem.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -23,12 +25,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import br.com.jotta.core.designsystem.theme.JotaShapes
 import br.com.jotta.core.designsystem.theme.JotaSpacing
@@ -47,6 +55,66 @@ import br.com.jotta.core.domain.price.ProductPriceHistoryMatcher
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+/**
+ * White-label Monoline Fintech ";J" brand mark (horizontal J smiling wink).
+ * The wink accent dynamically follows the user's chosen [MaterialTheme.colorScheme.primary].
+ */
+@Composable
+fun JotaBrandMark(
+    modifier: Modifier = Modifier,
+    size: Dp = 40.dp,
+    inkColor: Color = JotaTheme.neutrals.textPrimary,
+    winkColor: Color = MaterialTheme.colorScheme.primary,
+) {
+    Canvas(
+        modifier = modifier
+            .size(size)
+            .semantics { contentDescription = "Logo Jota" },
+    ) {
+        val u = this.size.minDimension / 64f
+        // Shift coordinates so the emblem spans harmoniously inside any square container.
+        fun x(v: Float): Float = (v - 22f) * u
+        fun y(v: Float): Float = (v - 20f) * u
+
+        // Left dot eye (semicolon dot)
+        drawCircle(
+            color = inkColor,
+            radius = 5.4f * u,
+            center = Offset(x(39.5f), y(41f)),
+        )
+
+        // Right wink chevron '<' using dynamic theme accent
+        val winkPath = Path().apply {
+            moveTo(x(72.5f), y(35.3f))
+            lineTo(x(61f), y(41f))
+            lineTo(x(72.5f), y(46.7f))
+        }
+        drawPath(
+            path = winkPath,
+            color = winkColor,
+            style = Stroke(width = 5.2f * u, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+
+        // Horizontal "J" smile: crisp flat left terminal + smooth upward rounded hook
+        drawLine(
+            color = inkColor,
+            start = Offset(x(34.5f), y(68.5f)),
+            end = Offset(x(63f), y(68.5f)),
+            strokeWidth = 5.6f * u,
+            cap = StrokeCap.Butt,
+        )
+        val hookPath = Path().apply {
+            moveTo(x(63f), y(68.5f))
+            cubicTo(x(70f), y(68.5f), x(73.5f), y(64.3f), x(73.5f), y(58f))
+        }
+        drawPath(
+            path = hookPath,
+            color = inkColor,
+            style = Stroke(width = 5.6f * u, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+}
 
 /**
  * Tabular monetary display with built-in masking and accessible content description.

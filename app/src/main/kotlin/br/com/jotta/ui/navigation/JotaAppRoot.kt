@@ -58,6 +58,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import br.com.jotta.core.data.importing.CsvImportMapping
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
+import br.com.jotta.core.designsystem.components.JotaBrandMark
 import br.com.jotta.core.designsystem.theme.JotaShapes
 import br.com.jotta.core.designsystem.theme.JotaSpacing
 import br.com.jotta.core.designsystem.theme.JotaTextStyles
@@ -554,11 +555,7 @@ private fun BiometricLockScreen(onUnlockClick: () -> Unit) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Icon(
-                imageVector = Icons.Filled.Lock,
-                contentDescription = "Cofre bloqueado",
-                tint = MaterialTheme.colorScheme.primary,
-            )
+            JotaBrandMark(size = 56.dp)
             Text(
                 text = "Jota bloqueado",
                 style = JotaTextStyles.headline,
