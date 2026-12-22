@@ -177,7 +177,9 @@ class DeclarativeKotlinRuleEngineTest {
         )
 
         val balance = engine.answerQuery(LocalQueryIntent.MonthBalance, snapshot)
+        assertEquals("Saldo de Dezembro 2026", balance.title)
         assertEquals(250_000L, balance.headlineValueCents)
+        assertEquals("Calculado 100% offline no seu aparelho.", balance.footerNote)
         assertEquals(QueryAnswer.DEFAULT_FOOTER, balance.footerNote)
 
         val explain = engine.answerQuery(LocalQueryIntent.ExplainTransaction("tx-1"), snapshot)

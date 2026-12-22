@@ -342,7 +342,7 @@ class DeclarativeKotlinRuleEngine(
                     append(".")
                 }
                 QueryAnswer(
-                    title = "Saldo de ${snapshot.yearMonth}",
+                    title = "Saldo de ${PtBrNormalizer.formatYearMonthPtBr(snapshot.yearMonth)}",
                     headlineValueCents = balance,
                     bodyText = body,
                 )
@@ -371,7 +371,7 @@ class DeclarativeKotlinRuleEngine(
                         "${idx + 1}. $name: ${PtBrNormalizer.formatMoneyCents(cents)}"
                     }.joinToString(" · ")
                     QueryAnswer(
-                        title = "Maiores despesas em ${snapshot.yearMonth}",
+                        title = "Maiores despesas em ${PtBrNormalizer.formatYearMonthPtBr(snapshot.yearMonth)}",
                         headlineValueCents = top.third,
                         bodyText = summary,
                         relatedTransactions = snapshot.recentTransactions
@@ -400,7 +400,7 @@ class DeclarativeKotlinRuleEngine(
                         "${it.categoryName}: ${it.usagePercent}% (${PtBrNormalizer.formatMoneyCents(it.spentCents)} / ${PtBrNormalizer.formatMoneyCents(it.limitCents)})"
                     }
                     QueryAnswer(
-                        title = "Limites de ${snapshot.yearMonth}",
+                        title = "Limites de ${PtBrNormalizer.formatYearMonthPtBr(snapshot.yearMonth)}",
                         headlineValueCents = top.limitCents - top.spentCents,
                         bodyText = lines,
                     )

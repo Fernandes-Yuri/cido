@@ -911,7 +911,7 @@ private fun OcrConfirmationDialog(
                         .weight(1.4f)
                         .heightIn(min = JotaSpacing.minTouchTarget),
                 ) {
-                    Text("Adicionar ao carrinho", maxLines = 1)
+                    Text("Adicionar", maxLines = 1)
                 }
             }
         }
