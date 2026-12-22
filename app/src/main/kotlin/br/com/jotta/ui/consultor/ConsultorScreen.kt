@@ -110,7 +110,7 @@ fun ConsultorScreen(
             Column(verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs)) {
                 Text("Consultor Local", style = JotaTextStyles.headline, color = neutrals.textPrimary)
                 Text(
-                    "Análises determinísticas de ${PtBrNormalizer.formatYearMonthPtBr(yearMonth)} calculadas no aparelho (SQL + RuleEngine).",
+                    "Análises de ${PtBrNormalizer.formatYearMonthPtBr(yearMonth)} calculadas 100% offline no seu aparelho.",
                     style = JotaTextStyles.body,
                     color = neutrals.textSecondary,
                 )

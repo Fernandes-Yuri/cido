@@ -341,6 +341,6 @@ data class QueryAnswer(
     val footerNote: String = DEFAULT_FOOTER,
 ) {
     companion object {
-        const val DEFAULT_FOOTER = "Calculado localmente no seu aparelho (SQL + RuleEngine)."
+        const val DEFAULT_FOOTER = "Calculado 100% offline no seu aparelho."
     }
 }
