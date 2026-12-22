@@ -5,144 +5,140 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Política de Privacidade — Jota</title>
   <meta name="description" content="Política de Privacidade oficial do aplicativo Android Jota (br.com.jotta): zero servidores próprios, zero coleta de dados pessoais ou financeiros, zero anúncios e zero telemetria.">
-  <meta name="theme-color" content="#11161D">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f6">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181b1e">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand" href="/">
-        <svg class="brand-mark" viewBox="0 0 108 108" aria-hidden="true">
-          <defs>
-            <linearGradient id="jotaBg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
-              <stop offset="0" stop-color="#11161D"/>
-              <stop offset="1" stop-color="#1E2633"/>
-            </linearGradient>
-          </defs>
-          <rect width="108" height="108" rx="24" fill="url(#jotaBg)"/>
-          <circle cx="38" cy="39" r="5.5" fill="#F4F6F8"/>
-          <path d="M 71 33 L 57 39 L 71 45" fill="none" stroke="#A3B1C2" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M 27 59 H 68 C 77.5 59 83 64 83 70.5 C 83 77 77.5 81 68 81 H 61" fill="none" stroke="#F4F6F8" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <span>Jota</span>
-      </a>
-      <nav class="nav" aria-label="Navegação principal">
-        <a href="/">Início</a>
-        <a href="/privacidade" aria-current="page">Privacidade</a>
-        <a href="/termos">Termos</a>
-        <a href="https://github.com/Fernandes-Yuri/jota" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </nav>
-    </div>
+  <a class="skip" href="#conteudo">Ir ao conteúdo</a>
+  <header class="wrap mast">
+    <a class="brand" href="/">
+      <img src="/favicon.svg" width="40" height="40" alt="">Jota
+    </a>
+    <nav aria-label="Principal">
+      <a href="/#recursos">Recursos</a>
+      <a href="/privacidade" aria-current="page">Privacidade</a>
+      <a href="/termos">Termos</a>
+    </nav>
+    <a class="external" href="https://github.com/Fernandes-Yuri/jota">GitHub <span aria-hidden="true">↗</span></a>
   </header>
 
-  <main class="container doc-shell">
-    <article class="doc-card">
+  <main id="conteudo" class="wrap">
+    <header class="doc-head">
+      <p class="label">Jota v1.0 &nbsp; / &nbsp; <code>br.com.jotta</code> &nbsp; / &nbsp; Apache-2.0</p>
       <h1>Política de Privacidade</h1>
-      <div class="doc-meta">
-        <span><strong>Aplicativo:</strong> Jota (<code>br.com.jotta</code>)</span>
-        <span><strong>Atualização:</strong> 22/12/2026</span>
-        <span><strong>Licença:</strong> Apache-2.0</span>
-      </div>
+      <p class="intro">O Jota não coleta, vende nem compartilha dados pessoais ou financeiros. O aplicativo não tem servidores próprios. Este site não usa cookies nem rastreadores.</p>
+      <p class="date">Atualizado em <time datetime="2026-12-22">22 de dezembro de 2026</time></p>
+    </header>
+    <div class="split">
+      <nav class="contents" aria-label="Nesta página">
+        <p class="label">Nesta página</p>
+        <a href="#secao-1"><span>01</span>Princípios de privacidade</a>
+        <a href="#secao-2"><span>02</span>Permissões e acessos</a>
+        <a href="#secao-3"><span>03</span>Backup e Google Drive</a>
+        <a href="#secao-4"><span>04</span>Retenção e exclusão</a>
+        <a href="#secao-5"><span>05</span>Código e contato</a>
+        <a href="#secao-6"><span>06</span>English summary</a>
+      </nav>
+      <article class="legal" aria-label="Política de Privacidade">
+        <h2 id="secao-1">Princípios de Privacidade</h2>
+        <ul>
+          <li><strong>Sem servidores próprios.</strong> Não há backend, criação de conta, login ou sincronização automática.</li>
+          <li><strong>Sem coleta de dados.</strong> Seus lançamentos, saldos, notas fiscais, fotos e histórico de preços permanecem exclusivamente no seu aparelho.</li>
+          <li><strong>Sem telemetria ou anúncios.</strong> Não incluímos SDKs de analytics, rastreadores de terceiros, crash reporting remoto ou publicidade.</li>
+          <li><strong>Criptografia em repouso.</strong> O banco de dados local usa <strong>SQLCipher (AES-256)</strong> com chave envelopada pelo <strong>Android Keystore</strong>.</li>
+          <li><strong>Backup automático desativado.</strong> O aplicativo declara <code>android:allowBackup="false"</code> e <code>android:fullBackupContent="false"</code>.</li>
+        </ul>
 
-      <div class="callout">
-        <strong>Resumo direto:</strong> o Jota não coleta, não armazena em servidores próprios, não vende e não compartilha nenhum dado pessoal ou financeiro. Este site também não usa cookies nem rastreadores.
-      </div>
+        <h2 id="secao-2">Permissões Solicitadas</h2>
+        <div class="permissions">
+          <table aria-label="Permissões e acessos do Jota">
+            <thead>
+              <tr>
+                <th scope="col">Permissão</th>
+                <th scope="col">Tipo</th>
+                <th scope="col">Finalidade</th>
+                <th scope="col">Sai do aparelho?</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><code>CAMERA</code></th>
+                <td data-field="Tipo">Execução (opt-in)</td>
+                <td data-field="Finalidade">Leitura offline de etiquetas de preço, cupons fiscais e QR Code NFC-e via ML Kit local.</td>
+                <td data-field="Sai do aparelho?"><strong>Não.</strong> Imagens são lidas em memória e descartadas.</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>BIND_NOTIFICATION_LISTENER_SERVICE</code></th>
+                <td data-field="Tipo">Especial (estritamente opt-in)</td>
+                <td data-field="Finalidade">Processa localmente notificações apenas dos apps bancários que você adicionar à allowlist no Cofre.</td>
+                <td data-field="Sai do aparelho?"><strong>Não.</strong> Zero envio de texto bruto para fora do aparelho.</td>
+              </tr>
+              <tr>
+                <th scope="row"><code>INTERNET</code></th>
+                <td data-field="Tipo">Normal</td>
+                <td data-field="Finalidade">Usada <strong>exclusivamente</strong> se você conectar voluntariamente sua conta Google para backup zero-knowledge em <code>drive.appdata</code>.</td>
+                <td data-field="Sai do aparelho?">Somente o <code>.vault</code> já cifrado com Argon2id + AES-256-GCM, no envio ou na restauração. O token OAuth fica apenas na memória.</td>
+              </tr>
+              <tr>
+                <th scope="row">Biometria (<code>BiometricPrompt</code>)</th>
+                <td data-field="Tipo">Sistema</td>
+                <td data-field="Finalidade">Desbloqueio opcional do aplicativo após o tempo de carência configurado.</td>
+                <td data-field="Sai do aparelho?"><strong>Não.</strong> Gerenciada integralmente pelo Android.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
 
-      <h2>1. Princípios de Privacidade (PT-BR)</h2>
-      <ul>
-        <li><strong>Zero servidores próprios:</strong> não há backend, criação de conta, login ou sincronização automática.</li>
-        <li><strong>Zero coleta de dados:</strong> seus lançamentos, saldos, notas fiscais, fotos e histórico de preços permanecem exclusivamente no seu aparelho.</li>
-        <li><strong>Zero telemetria e anúncios:</strong> não incluímos SDKs de analytics, rastreadores de terceiros, crash reporting remoto ou publicidade.</li>
-        <li><strong>Criptografia em repouso:</strong> o banco de dados local usa <strong>SQLCipher (AES-256)</strong> com chave envelopada pelo <strong>Android Keystore</strong>.</li>
-        <li><strong>Sem backup automático em texto claro:</strong> o aplicativo declara <code>android:allowBackup="false"</code> e <code>android:fullBackupContent="false"</code>.</li>
-      </ul>
+        <h2 id="secao-3">Backup <code>.vault</code> e Google Drive Opcional</h2>
+        <ul>
+          <li>Os backups locais usam o formato <code>.vault</code> via Storage Access Framework (SAF), cifrados com <strong>Argon2id + AES-256-GCM</strong> a partir da sua senha-mestre.</li>
+          <li>A senha-mestre <strong>nunca é armazenada</strong> pelo aplicativo nem pelo desenvolvedor e não pode ser recuperada caso seja perdida.</li>
+          <li>Se você optar por conectar o Google Drive, o Jota solicita apenas o escopo restrito <code>https://www.googleapis.com/auth/drive.appdata</code> (pasta oculta privada do app). O token OAuth fica apenas em memória durante a sessão e o arquivo sai do aparelho já cifrado ponta a ponta (zero-knowledge).</li>
+        </ul>
 
-      <h2>2. Permissões Solicitadas</h2>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Permissão</th>
-              <th>Tipo</th>
-              <th>Finalidade</th>
-              <th>Sai do aparelho?</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><code>CAMERA</code></td>
-              <td>Execução (opt-in)</td>
-              <td>Leitura offline de etiquetas de preço, cupons fiscais e QR Code NFC-e via ML Kit local.</td>
-              <td><strong>Não.</strong> Imagens são lidas em memória e descartadas.</td>
-            </tr>
-            <tr>
-              <td><code>BIND_NOTIFICATION_LISTENER_SERVICE</code></td>
-              <td>Especial (estritamente opt-in)</td>
-              <td>Processa localmente notificações apenas dos apps bancários que você adicionar à allowlist no Cofre.</td>
-              <td><strong>Não.</strong> Zero envio de texto bruto para fora do aparelho.</td>
-            </tr>
-            <tr>
-              <td><code>INTERNET</code></td>
-              <td>Normal</td>
-              <td>Usada <strong>exclusivamente</strong> se você conectar voluntariamente sua conta Google para backup zero-knowledge em <code>drive.appdata</code>.</td>
-              <td>Apenas o arquivo <code>.vault</code> já cifrado quando você aciona envio ou restauração.</td>
-            </tr>
-            <tr>
-              <td>Biometria (<code>BiometricPrompt</code>)</td>
-              <td>Sistema</td>
-              <td>Desbloqueio opcional do aplicativo após o tempo de carência configurado.</td>
-              <td><strong>Não.</strong> Gerenciada integralmente pelo Android.</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+        <h2 id="secao-4">Retenção, Exportação e Exclusão</h2>
+        <ul>
+          <li>Gere um snapshot <code>.vault</code> local no Cofre quando quiser.</li>
+          <li>Edite ou exclua lançamentos, limites, metas e sessões diretamente no app.</li>
+          <li>Para apagar todos os dados locais, limpe os dados do aplicativo nas Configurações do Android ou desinstale o Jota. Como não há servidores próprios, nenhum dado permanece em nossa infraestrutura.</li>
+          <li>Você pode desconectar o Google Drive no Cofre. Para apagar as cópias, remova os dados ocultos do app nas configurações da sua Conta Google. Exclua separadamente os arquivos <code>.vault</code> exportados para outros locais.</li>
+        </ul>
 
-      <h2>3. Backup <code>.vault</code> e Google Drive Opcional</h2>
-      <ul>
-        <li>Os backups locais usam o formato <code>.vault</code> via Storage Access Framework (SAF), cifrados com <strong>Argon2id + AES-256-GCM</strong> a partir da sua senha-mestre.</li>
-        <li>A senha-mestre <strong>nunca é armazenada</strong> pelo aplicativo nem pelo desenvolvedor e não pode ser recuperada caso seja perdida.</li>
-        <li>Se você optar por conectar o Google Drive, o Jota solicita apenas o escopo restrito <code>https://www.googleapis.com/auth/drive.appdata</code> (pasta oculta privada do app). O token OAuth fica apenas em memória durante a sessão e o arquivo sai do aparelho já cifrado ponta a ponta (zero-knowledge).</li>
-      </ul>
+        <h2 id="secao-5">Segurança, Código Aberto e Contato</h2>
+        <p>
+          O código-fonte está disponível sob a licença <strong>Apache License 2.0</strong>. Para dúvidas de privacidade, LGPD ou relato de vulnerabilidades, abra uma issue em
+          <a href="https://github.com/Fernandes-Yuri/jota/issues" target="_blank" rel="noopener noreferrer">github.com/Fernandes-Yuri/jota/issues</a>.
+        </p>
 
-      <h2>4. Retenção, Exportação e Exclusão</h2>
-      <ul>
-        <li><strong>Exportar:</strong> gere um snapshot <code>.vault</code> local no Cofre quando quiser.</li>
-        <li><strong>Excluir itens:</strong> edite ou exclua lançamentos, limites, metas e sessões diretamente no app.</li>
-        <li><strong>Excluir tudo:</strong> limpe os dados do aplicativo nas Configurações do Android ou desinstale o Jota. Como não há servidores próprios, nenhum dado permanece em nossa infraestrutura.</li>
-        <li><strong>Backups no Drive:</strong> desconecte o Google Drive no Cofre e/ou remova os dados ocultos do app nas configurações da sua Conta Google.</li>
-      </ul>
-
-      <h2>5. Segurança, Código Aberto e Contato</h2>
-      <p>
-        O código-fonte está disponível sob a licença <strong>Apache License 2.0</strong>. Para dúvidas de privacidade, LGPD ou relato de vulnerabilidades, abra uma issue em
-        <a href="https://github.com/Fernandes-Yuri/jota/issues" target="_blank" rel="noopener noreferrer">github.com/Fernandes-Yuri/jota/issues</a>.
-      </p>
-
-      <h2>6. English Summary (Google Play Data Safety)</h2>
-      <p>
-        <strong>Jota</strong> (<code>br.com.jotta</code>) is a free, open-source (<strong>Apache-2.0</strong>), 100% on-device Android personal finance app.
-        <strong>No personal or financial data is collected, shared, or transmitted to developer servers.</strong> There are no user accounts, no ads, and no analytics/telemetry SDKs.
-      </p>
-      <ul>
-        <li>All records are stored locally in an encrypted <strong>Room + SQLCipher</strong> database protected by the Android Keystore, with Android auto-backup disabled.</li>
-        <li><code>CAMERA</code> and <code>BIND_NOTIFICATION_LISTENER_SERVICE</code> are strictly opt-in and processed entirely on-device.</li>
-        <li><code>INTERNET</code> is used solely for optional user-initiated zero-knowledge backups to the user's private Google Drive <code>drive.appdata</code> folder (client-side Argon2id + AES-256-GCM; OAuth token kept in memory only).</li>
-        <li>Uninstalling the app or clearing app storage permanently deletes all local data.</li>
-        <li>Contact: <a href="https://github.com/Fernandes-Yuri/jota/issues" target="_blank" rel="noopener noreferrer">github.com/Fernandes-Yuri/jota/issues</a>.</li>
-      </ul>
-    </article>
+        <div lang="en">
+          <h2 id="secao-6">English Summary (Google Play Data Safety)</h2>
+          <p>
+            <strong>Jota</strong> (<code>br.com.jotta</code>) is a free, open-source (<strong>Apache-2.0</strong>), 100% on-device Android personal finance app.
+            <strong>No personal or financial data is collected, shared, or transmitted to developer servers.</strong> There are no user accounts, no ads, and no analytics/telemetry SDKs.
+          </p>
+          <ul>
+            <li>All records are stored locally in an encrypted <strong>Room + SQLCipher</strong> database protected by the Android Keystore, with Android auto-backup disabled.</li>
+            <li><code>CAMERA</code> and <code>BIND_NOTIFICATION_LISTENER_SERVICE</code> are strictly opt-in and processed entirely on-device.</li>
+            <li><code>INTERNET</code> is used solely for optional user-initiated zero-knowledge backups to the user's private Google Drive <code>drive.appdata</code> folder (client-side Argon2id + AES-256-GCM, with the OAuth token kept in memory only).</li>
+            <li>Uninstalling the app or clearing app storage permanently deletes all local data.</li>
+            <li>Contact us at <a href="https://github.com/Fernandes-Yuri/jota/issues" target="_blank" rel="noopener noreferrer">github.com/Fernandes-Yuri/jota/issues</a>.</li>
+          </ul>
+        </div>
+      </article>
+    </div>
   </main>
 
-  <footer class="site-footer">
-    <div class="container footer-inner">
-      <span>Jota (<span class="mono">br.com.jotta</span>) · Apache License 2.0</span>
-      <div class="footer-links">
-        <a href="/">Início</a>
-        <a href="/termos">Termos de Uso</a>
-        <a href="https://github.com/Fernandes-Yuri/jota" target="_blank" rel="noopener noreferrer">GitHub</a>
-      </div>
-    </div>
+  <footer class="wrap foot">
+    <div>Jota <span>v1.0</span> · <code>br.com.jotta</code> · Apache License 2.0</div>
+    <nav aria-label="Rodapé">
+      <a href="/">Início</a>
+      <a href="/privacidade">Privacidade</a>
+      <a href="/termos">Termos</a>
+      <a href="https://github.com/Fernandes-Yuri/jota/issues">Contato <span aria-hidden="true">↗</span></a>
+    </nav>
   </footer>
 </body>
 </html>

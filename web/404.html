@@ -4,41 +4,42 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Página não encontrada — Jota</title>
-  <meta name="theme-color" content="#11161D">
+  <meta name="robots" content="noindex">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f6">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181b1e">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-  <header class="site-header">
-    <div class="container header-inner">
-      <a class="brand" href="/">
-        <svg class="brand-mark" viewBox="0 0 108 108" aria-hidden="true">
-          <defs>
-            <linearGradient id="jotaBg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
-              <stop offset="0" stop-color="#11161D"/>
-              <stop offset="1" stop-color="#1E2633"/>
-            </linearGradient>
-          </defs>
-          <rect width="108" height="108" rx="24" fill="url(#jotaBg)"/>
-          <circle cx="38" cy="39" r="5.5" fill="#F4F6F8"/>
-          <path d="M 71 33 L 57 39 L 71 45" fill="none" stroke="#A3B1C2" stroke-width="5.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="M 27 59 H 68 C 77.5 59 83 64 83 70.5 C 83 77 77.5 81 68 81 H 61" fill="none" stroke="#F4F6F8" stroke-width="7.2" stroke-linecap="round" stroke-linejoin="round"/>
-        </svg>
-        <span>Jota</span>
-      </a>
-    </div>
+  <a class="skip" href="#conteudo">Ir ao conteúdo</a>
+  <header class="wrap mast">
+    <a class="brand" href="/">
+      <img src="/favicon.svg" width="40" height="40" alt="">Jota
+    </a>
+    <nav aria-label="Principal">
+      <a href="/#recursos">Recursos</a>
+      <a href="/privacidade">Privacidade</a>
+      <a href="/termos">Termos</a>
+    </nav>
+    <a class="external" href="https://github.com/Fernandes-Yuri/jota">GitHub <span aria-hidden="true">↗</span></a>
   </header>
 
-  <main class="container doc-shell">
-    <article class="doc-card">
-      <h1>404 — Página não encontrada</h1>
-      <p>O endereço acessado não existe ou foi movido. Use os links abaixo para voltar ao Jota:</p>
-      <div class="actions" style="margin-top: 20px;">
-        <a class="btn btn--primary" href="/">Ir para o início</a>
-        <a class="btn btn--secondary" href="/privacidade">Política de Privacidade</a>
-        <a class="btn btn--secondary" href="/termos">Termos de Uso</a>
-      </div>
-    </article>
+  <main id="conteudo" class="wrap missing">
+    <p class="label">Erro 404</p>
+    <h1>Página não encontrada</h1>
+    <p>Este endereço mudou ou deixou de existir.</p>
+    <a class="button" href="/"><span aria-hidden="true">←</span> Voltar ao início</a>
   </main>
+
+  <footer class="wrap foot">
+    <div>Jota <span>v1.0</span> · <code>br.com.jotta</code> · Apache License 2.0</div>
+    <nav aria-label="Rodapé">
+      <a href="/">Início</a>
+      <a href="/privacidade">Privacidade</a>
+      <a href="/termos">Termos</a>
+      <a href="https://github.com/Fernandes-Yuri/jota/issues">Contato <span aria-hidden="true">↗</span></a>
+    </nav>
+  </footer>
 </body>
 </html>
