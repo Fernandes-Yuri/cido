@@ -420,7 +420,21 @@ object CidoMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP INDEX IF EXISTS idx_tx_sources_source_external_unique")
+            db.execSQL("ALTER TABLE local_profile ADD COLUMN surface_atmosphere TEXT NOT NULL DEFAULT 'EDITORIAL_LIGHT'")
+            db.execSQL("ALTER TABLE local_profile ADD COLUMN custom_accent_argb INTEGER")
+            db.execSQL("ALTER TABLE local_profile ADD COLUMN card_style TEXT NOT NULL DEFAULT 'SOFT_ELEVATED'")
+            db.execSQL("ALTER TABLE local_profile ADD COLUMN ui_density TEXT NOT NULL DEFAULT 'COMFORTABLE'")
+            db.execSQL("ALTER TABLE local_profile ADD COLUMN app_icon_variant TEXT NOT NULL DEFAULT 'SLATE_INDIGO'")
+            db.execSQL("ALTER TABLE local_profile ADD COLUMN dashboard_layout_json TEXT")
+            db.execSQL("ALTER TABLE local_profile ADD COLUMN experience_mode TEXT NOT NULL DEFAULT 'ESSENTIAL'")
+            db.execSQL("UPDATE local_profile SET surface_atmosphere = 'SLATE_DARK' WHERE theme_mode = 'DARK'")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 }
 
 /**

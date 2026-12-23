@@ -37,6 +37,20 @@ data class LocalProfileEntity(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    @ColumnInfo(name = "surface_atmosphere", defaultValue = "'EDITORIAL_LIGHT'")
+    val surfaceAtmosphere: String = "EDITORIAL_LIGHT",
+    @ColumnInfo(name = "custom_accent_argb")
+    val customAccentArgb: Long? = null,
+    @ColumnInfo(name = "card_style", defaultValue = "'SOFT_ELEVATED'")
+    val cardStyle: String = "SOFT_ELEVATED",
+    @ColumnInfo(name = "ui_density", defaultValue = "'COMFORTABLE'")
+    val uiDensity: String = "COMFORTABLE",
+    @ColumnInfo(name = "app_icon_variant", defaultValue = "'SLATE_INDIGO'")
+    val appIconVariant: String = "SLATE_INDIGO",
+    @ColumnInfo(name = "dashboard_layout_json")
+    val dashboardLayoutJson: String? = null,
+    @ColumnInfo(name = "experience_mode", defaultValue = "'ESSENTIAL'")
+    val experienceMode: String = "ESSENTIAL",
 ) {
     companion object {
         const val LOCAL_PROFILE_ID = "local"

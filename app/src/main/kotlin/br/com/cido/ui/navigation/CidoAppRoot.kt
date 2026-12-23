@@ -67,10 +67,7 @@ import br.com.cido.core.designsystem.theme.CidoShapes
 import br.com.cido.core.designsystem.theme.CidoSpacing
 import br.com.cido.core.designsystem.theme.CidoTextStyles
 import br.com.cido.core.designsystem.theme.CidoTheme
-import br.com.cido.core.designsystem.theme.CidoThemeTokens
 import br.com.cido.core.domain.model.OcrPricePreference
-import br.com.cido.core.domain.model.ThemeMode
-import br.com.cido.core.domain.model.ThemePreset
 import br.com.cido.core.domain.price.PriceComparisonWindow
 import br.com.cido.di.AppContainer
 import br.com.cido.ui.cartoes.InstallmentPurchaseDialog
@@ -82,7 +79,7 @@ import br.com.cido.ui.extrato.ExtratoFilter
 import br.com.cido.ui.extrato.ExtratoScreen
 import br.com.cido.ui.extrato.ManualTransactionDialog
 import br.com.cido.ui.ocr.OcrScannerScreen
-import br.com.cido.ui.onboarding.OnboardingScreen
+import br.com.cido.ui.onboarding.*
 import br.com.cido.ui.resumo.ResumoScreen
 import br.com.cido.ui.state.CidoAppState
 import br.com.cido.ui.state.PendingCsvImport
@@ -115,24 +112,11 @@ fun CidoAppRoot(
     val yearMonth by appState.selectedYearMonth.collectAsState()
     val statusMessage by appState.statusMessage.collectAsState()
 
-    var previewPreset by remember { mutableStateOf(CidoThemeTokens.defaultPreset) }
-    var previewMode by remember { mutableStateOf(ThemeMode.SYSTEM) }
-    var previewDynamic by remember { mutableStateOf(false) }
-
-    val activePreset = if (profile?.onboardingCompletedAt != null) {
-        runCatching { ThemePreset.valueOf(profile!!.themePreset) }.getOrDefault(CidoThemeTokens.defaultPreset)
-    } else {
-        previewPreset
-    }
-    val activeMode = if (profile?.onboardingCompletedAt != null) {
-        runCatching { ThemeMode.valueOf(profile!!.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
-    } else {
-        previewMode
-    }
-    val activeDynamic = if (profile?.onboardingCompletedAt != null) {
-        profile!!.dynamicColorEnabled
-    } else {
-        previewDynamic
+    val appearance = remember(profile) { profile?.appearance() ?: Appearance() }
+    LaunchedEffect(profile?.appIconVariant) {
+        if (profile != null && !applyLauncherIcon(activity, appearance.icon)) {
+            appState.showMessage("Não foi possível atualizar o ícone. Tente novamente no Estúdio.")
+        }
     }
 
     LaunchedEffect(profile?.flagSecureEnabled) {
@@ -223,9 +207,13 @@ fun CidoAppRoot(
     }
 
     CidoTheme(
-        preset = activePreset,
-        mode = activeMode,
-        dynamicColorEnabled = activeDynamic,
+        preset = appearance.preset,
+        mode = appearance.mode,
+        atmosphere = appearance.fixedAtmosphere,
+        dynamicColorEnabled = appearance.dynamic,
+        customArgb = appearance.custom,
+        density = appearance.density,
+        cardStyle = appearance.cards,
     ) {
         when {
             !isReady || profile == null -> {
@@ -257,23 +245,14 @@ fun CidoAppRoot(
 
             profile!!.onboardingCompletedAt == null -> {
                 OnboardingScreen(
-                    selectedPreset = previewPreset,
-                    selectedMode = previewMode,
-                    dynamicColorEnabled = previewDynamic,
-                    onPreviewThemeChange = { p, m, d ->
-                        previewPreset = p
-                        previewMode = m
-                        previewDynamic = d
-                    },
-                    onComplete = { p, m, d, bio ->
-                        scope.launch {
-                            appState.completeOnboarding(p, m, d, bio)
-                        }
+                    profile = profile!!,
+                    onComplete = { choice, bio ->
+                        scope.launch { appState.completeOnboarding(choice, bio) }
                     },
                     onRestoreBackup = {
                         scope.launch {
                             currentTab = CidoTab.COFRE
-                            appState.completeOnboarding(previewPreset, previewMode, previewDynamic, false)
+                            appState.completeOnboarding(appearance, false)
                         }
                     },
                 )

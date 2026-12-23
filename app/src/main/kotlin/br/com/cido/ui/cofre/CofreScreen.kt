@@ -67,11 +67,8 @@ import br.com.cido.core.designsystem.theme.CidoShapes
 import br.com.cido.core.designsystem.theme.CidoSpacing
 import br.com.cido.core.designsystem.theme.CidoTextStyles
 import br.com.cido.core.designsystem.theme.CidoTheme
-import br.com.cido.core.designsystem.theme.CidoThemeTokens
 import br.com.cido.core.domain.model.BackupDestination
 import br.com.cido.core.domain.model.OcrPricePreference
-import br.com.cido.core.domain.model.ThemeMode
-import br.com.cido.core.domain.model.ThemePreset
 import br.com.cido.core.domain.notification.BrazilianBankCatalog
 import br.com.cido.core.domain.notification.BrazilianBankDescriptor
 import br.com.cido.core.domain.normalize.PtBrNormalizer
@@ -174,11 +171,10 @@ fun CofreScreen(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri -> pendingRestoreUri = uri }
 
-    val currentPreset = remember(profile.themePreset) {
-        runCatching { ThemePreset.valueOf(profile.themePreset) }.getOrDefault(CidoThemeTokens.defaultPreset)
-    }
-    val currentMode = remember(profile.themeMode) {
-        runCatching { ThemeMode.valueOf(profile.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
+    var studio by remember { mutableStateOf(false) }
+    if (studio) {
+        br.com.cido.ui.onboarding.AppearanceStudioScreen(appState, profile) { studio = false }
+        return
     }
     val currentOcrPref = remember(profile.ocrPricePreference) {
         runCatching { OcrPricePreference.valueOf(profile.ocrPricePreference) }.getOrDefault(OcrPricePreference.ASK)
@@ -488,65 +484,8 @@ fun CofreScreen(
         }
 
         item {
-            Surface(
-                shape = CidoShapes.card,
-                color = neutrals.bgSurface,
-                border = BorderStroke(1.dp, neutrals.borderHairline),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(CidoSpacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
-                ) {
-                    Text("Aparência", style = CidoTextStyles.title, color = neutrals.textPrimary)
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-                    ) {
-                        CidoThemeTokens.presets.forEach { spec ->
-                            FilterChip(
-                                selected = currentPreset == spec.preset,
-                                onClick = {
-                                    scope.launch { appState.updateProfile { it.copy(themePreset = spec.preset.name) } }
-                                },
-                                label = { Text(spec.labelPtBr) },
-                            )
-                        }
-                    }
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
-                        verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-                    ) {
-                        listOf(
-                            ThemeMode.LIGHT to "Claro",
-                            ThemeMode.DARK to "Escuro",
-                            ThemeMode.SYSTEM to "Sistema",
-                        ).forEach { (mode, label) ->
-                            FilterChip(
-                                selected = currentMode == mode,
-                                onClick = {
-                                    scope.launch { appState.updateProfile { it.copy(themeMode = mode.name) } }
-                                },
-                                label = { Text(label) },
-                            )
-                        }
-                    }
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Cores dinâmicas", style = CidoTextStyles.body, color = neutrals.textPrimary)
-                            Switch(
-                                checked = profile.dynamicColorEnabled,
-                                onCheckedChange = { enabled ->
-                                    scope.launch { appState.updateProfile { it.copy(dynamicColorEnabled = enabled) } }
-                                },
-                            )
-                        }
-                    }
-                }
+            Button(onClick = { studio = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Estúdio de Aparência")
             }
         }
 
