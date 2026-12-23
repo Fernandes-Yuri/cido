@@ -43,3 +43,11 @@ interface BackupProvider {
         targetStream: OutputStream,
     ): BackupReadResult
 }
+
+private val automaticName = Regex("""jota-auto-\d{13}\.vault""")
+
+fun expiredAutomatic(files: List<BackupRemoteRef>): List<BackupRemoteRef> = files
+    .filter { automaticName.matches(it.fileName) }
+    .distinctBy { it.id }
+    .sortedByDescending { it.fileName }
+    .drop(5)

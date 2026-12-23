@@ -1,0 +1,14 @@
+package br.com.jotta.core.vault.provider
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class RotationTest {
+    @Test
+    fun keepsManualAndNewestFive() {
+        val files = (1..7).map { BackupRemoteRef("$it", "jota-auto-${1700000000000L + it}.vault") }
+        val manual = listOf(BackupRemoteRef("a", "jota-v3.vault"), BackupRemoteRef("b", "jota-auto-copy.vault"))
+        assertEquals(listOf("2", "1"), expiredAutomatic(files + manual).map { it.id })
+        assertEquals(emptyList<BackupRemoteRef>(), expiredAutomatic(files.take(5) + manual))
+    }
+}

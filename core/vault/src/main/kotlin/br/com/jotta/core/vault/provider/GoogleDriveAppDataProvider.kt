@@ -206,6 +206,28 @@ class GoogleDriveAppDataProvider(
             .sortedByDescending { it.modifiedAtEpochMs ?: 0L }
     }
 
+    suspend fun rotateAutomatic() {
+        val token = fetchRequiredToken()
+        val headers = mapOf("Authorization" to "Bearer $token")
+        val files = mutableListOf<BackupRemoteRef>()
+        var page: String? = null
+        do {
+            val suffix = page?.let { "&pageToken=" + URLEncoder.encode(it, "UTF-8") }.orEmpty()
+            val url = LIST_FILES_URL.replace("fields=files", "fields=nextPageToken,files") +
+                "%20and%20name%20contains%20%27jota-auto-%27" + suffix
+            val response = transport.execute(DriveHttpRequest("GET", url, headers))
+            ensureSuccess(response, token)
+            val json = response.body.toString(StandardCharsets.UTF_8)
+            files += parseFileListJson(json)
+            page = extractJsonString(json, "nextPageToken")?.takeIf { it.isNotBlank() }
+        } while (page != null)
+        expiredAutomatic(files).forEach { ref ->
+            require(ref.id.matches(Regex("[a-zA-Z0-9_-]+")))
+            val response = transport.execute(DriveHttpRequest("DELETE", "$DRIVE_FILES_BASE_URL/${ref.id}", headers))
+            ensureSuccess(response, token)
+        }
+    }
+
     override suspend fun read(
         ref: BackupRemoteRef,
         targetStream: OutputStream,
