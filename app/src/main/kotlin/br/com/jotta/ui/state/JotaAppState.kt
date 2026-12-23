@@ -937,6 +937,9 @@ class JotaAppState(
     }
 
     fun disconnectGoogleDrive(message: String? = "Google Drive desconectado.") {
+        _driveAccessToken.value?.let {
+            br.com.jotta.vault.GoogleDriveAuthHelper.clearCachedToken(container.applicationContext, it)
+        }
         _driveAccessToken.value = null
         _isGoogleDriveConnected.value = false
         if (message != null) {
@@ -962,9 +965,10 @@ class JotaAppState(
             )
             _statusMessage.value = "Backup .vault enviado para a pasta privada do Google Drive."
             result
-        } catch (e: DriveProviderException.AuthExpired) {
-            disconnectGoogleDrive(e.message)
-            throw e
+        } catch (_: DriveProviderException.AuthExpired) {
+            val message = "Sessão expirada. Toque em Conectar Google Drive para renovar o acesso."
+            disconnectGoogleDrive(message)
+            throw DriveProviderException.AuthExpired(message)
         }
     }
 
@@ -972,9 +976,10 @@ class JotaAppState(
         val provider = requireGoogleDriveProvider()
         try {
             provider.listAvailable()
-        } catch (e: DriveProviderException.AuthExpired) {
-            disconnectGoogleDrive(e.message)
-            throw e
+        } catch (_: DriveProviderException.AuthExpired) {
+            val message = "Sessão expirada. Toque em Conectar Google Drive para renovar o acesso."
+            disconnectGoogleDrive(message)
+            throw DriveProviderException.AuthExpired(message)
         }
     }
 
@@ -986,9 +991,10 @@ class JotaAppState(
         val out = ByteArrayOutputStream()
         try {
             provider.read(ref, out)
-        } catch (e: DriveProviderException.AuthExpired) {
-            disconnectGoogleDrive(e.message)
-            throw e
+        } catch (_: DriveProviderException.AuthExpired) {
+            val message = "Sessão expirada. Toque em Conectar Google Drive para renovar o acesso."
+            disconnectGoogleDrive(message)
+            throw DriveProviderException.AuthExpired(message)
         }
         container.vaultBackupManager.prepareRestore(
             vaultStream = ByteArrayInputStream(out.toByteArray()),
