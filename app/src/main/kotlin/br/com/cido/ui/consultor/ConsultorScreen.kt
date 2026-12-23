@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import br.com.cido.core.data.local.entity.CategoryEntity
 import br.com.cido.core.designsystem.components.MoneyText
@@ -135,7 +136,7 @@ fun ConsultorScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
+        modifier = Modifier.testTag("consultor-list")
             .fillMaxSize()
             .background(neutrals.bgCanvas),
         contentPadding = PaddingValues(CidoSpacing.lg),

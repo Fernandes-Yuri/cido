@@ -62,4 +62,4 @@ jobs:
           disable-animations: true
           script: |
             ./gradlew :core:data:connectedDebugAndroidTest :core:vault:connectedDebugAndroidTest --no-daemon --stacktrace
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=br.com.cido.vault.AutoScheduleDeviceTest,br.com.cido.LauncherIconTest --no-daemon --stacktrace
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=br.com.cido.vault.AutoScheduleDeviceTest,br.com.cido.LauncherIconTest,br.com.cido.AppPopulatedE2eSmokeTest --no-daemon --stacktrace

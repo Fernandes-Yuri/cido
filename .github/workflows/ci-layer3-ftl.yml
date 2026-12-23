@@ -106,15 +106,20 @@ jobs:
             "${DEVICE_ARGS[@]}" \
             --timeout 10m
 
-          echo "=== Run 2: Visible UX/UI (FLAG_SECURE OFF, ftlCapture) — Robo ==="
+          echo "=== Run 2: Visible UX/UI (FLAG_SECURE OFF, ftlCapture) — Instrumentation ==="
           gcloud firebase test android run \
             --project "$PROJECT_ID" \
-            --type robo \
+            --type instrumentation \
+            --test app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+            --test-targets "class br.com.cido.AppPopulatedE2eSmokeTest" \
+            --environment-variables cidoAudit=true \
+            --directories-to-pull /sdcard/Android/data/br.com.cido/files/audit \
             --app app/build/outputs/apk/ftlCapture/app-ftlCapture.apk \
             "${DEVICE_ARGS[@]}" \
-            --timeout 3m
+            --timeout 10m
 
       - name: Report FTL secret status when skipped
         if: ${{ steps.gcp_auth.outcome != 'success' }}
         run: |
-          echo "::notice::FIREBASE_SERVICE_ACCOUNT_JSON secret is not configured yet. APKs built successfully; FTL execution skeleton skipped to preserve quota."
+          echo "::error::FTL authentication unavailable. No device results."
+          exit 1

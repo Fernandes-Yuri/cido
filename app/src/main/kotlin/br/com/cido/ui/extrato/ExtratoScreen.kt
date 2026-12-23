@@ -51,6 +51,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.Instant
@@ -150,7 +151,7 @@ fun ExtratoScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
+        modifier = Modifier.testTag("extrato-list")
             .fillMaxSize()
             .background(neutrals.bgCanvas),
         contentPadding = PaddingValues(

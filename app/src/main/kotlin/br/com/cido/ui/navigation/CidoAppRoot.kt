@@ -153,6 +153,7 @@ fun CidoAppRoot(
         onDispose { processLifecycle.removeObserver(observer) }
     }
 
+    var openBackup by remember { mutableStateOf(activity.intent.action == "br.com.cido.BACKUP") }
     var currentTab by remember { mutableStateOf(if (activity.intent.action == "br.com.cido.BACKUP") CidoTab.COFRE else CidoTab.RESUMO) }
     var extratoFilter by remember { mutableStateOf(ExtratoFilter.ALL) }
     var showFabMenu by remember { mutableStateOf(false) }
@@ -246,6 +247,7 @@ fun CidoAppRoot(
                     },
                     onRestoreBackup = {
                         scope.launch {
+                            openBackup = true
                             currentTab = CidoTab.COFRE
                             appState.completeOnboarding(appearance, false)
                         }
@@ -260,6 +262,8 @@ fun CidoAppRoot(
                     yearMonth = yearMonth,
                     snackbarHostState = snackbarHostState,
                     currentTab = currentTab,
+                    openBackup = openBackup,
+                    consumeBackup = { openBackup = false },
                     onSelectTab = { currentTab = it },
                     extratoFilter = extratoFilter,
                     onSelectExtratoFilter = { extratoFilter = it },
@@ -318,6 +322,8 @@ private fun CidoMainScaffold(
     yearMonth: String,
     snackbarHostState: SnackbarHostState,
     currentTab: CidoTab,
+    openBackup: Boolean,
+    consumeBackup: () -> Unit,
     onSelectTab: (CidoTab) -> Unit,
     extratoFilter: ExtratoFilter,
     onSelectExtratoFilter: (ExtratoFilter) -> Unit,
@@ -543,6 +549,7 @@ private fun CidoMainScaffold(
                     )
 
                     CidoTab.COFRE -> CofreScreen(
+                        openBackup = openBackup, consumeBackup = consumeBackup,
                         appState = appState,
                         profile = activeProfile,
                     )

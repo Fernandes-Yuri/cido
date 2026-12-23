@@ -2,7 +2,7 @@
 
 Aplicativo Android nativo de **Finanças Pessoais 100% on-device (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, login remoto ou servidores próprios.
 
-> **Status:** em desenvolvimento para a versão `1.4`.
+> **Status:** em validação na versão `1.4`.
 
 ## Princípios
 
