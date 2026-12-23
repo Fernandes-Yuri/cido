@@ -7,8 +7,8 @@ minSdk = "26"
 targetSdk = "36"
 
 # App versioning (two-segment rule: 1.0 -> ... -> 1.9 -> 2.0 -> ... -> 2.9 -> 3.0)
-appVersionName = "1.1"
-appVersionCode = "10100"
+appVersionName = "1.2"
+appVersionCode = "10200"
 
 # Toolchain
 agp = "8.13.2"
