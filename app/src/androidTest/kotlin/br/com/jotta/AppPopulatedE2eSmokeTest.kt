@@ -304,6 +304,7 @@ class AppPopulatedE2eSmokeTest {
             val targetTxId = insertedIds.last()
             db.transactionDao().updateDetails(
                 id = targetTxId,
+                accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
                 amountCents = 17_500L,
                 direction = TransactionDirection.EXPENSE.name,
                 occurredAtEpochMs = baseTime + 86_400_000L,

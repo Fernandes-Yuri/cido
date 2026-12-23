@@ -8,6 +8,11 @@ import br.com.jotta.core.data.local.JotaInitialSeeder
 import br.com.jotta.core.data.repository.IngestResult
 import br.com.jotta.core.data.repository.IngestTransactionRequest
 import br.com.jotta.core.data.repository.JotaRepository
+import br.com.jotta.core.domain.account.AccountIdentifierMasker
+import br.com.jotta.core.domain.account.AccountLinkProfile
+import br.com.jotta.core.domain.account.AccountMatchResult
+import br.com.jotta.core.domain.account.AccountMatcher
+import br.com.jotta.core.domain.model.AccountType
 import br.com.jotta.core.domain.model.SourceType
 import br.com.jotta.core.domain.model.TransactionStatus
 import br.com.jotta.core.domain.notification.BankNotificationRouter
@@ -105,19 +110,61 @@ class JotaNotificationListenerService : NotificationListenerService() {
                 }
 
                 JotaInitialSeeder.seedIfNeeded(db)
+                val activeProfiles = db.accountDao().listActive().map { acc ->
+                    AccountLinkProfile(
+                        id = acc.id,
+                        name = acc.name,
+                        accountType = runCatching { AccountType.valueOf(acc.accountType) }.getOrDefault(AccountType.CHECKING),
+                        bankId = acc.bankId,
+                        bankCode = acc.bankCode,
+                        externalAccountRef = acc.externalAccountRef,
+                        lastFour = acc.lastFour,
+                        parentAccountId = acc.parentAccountId,
+                        isArchived = acc.isArchived,
+                    )
+                }
+                val match = AccountMatcher.matchFromNotification(
+                    accounts = activeProfiles,
+                    bankId = parsed.bankId,
+                    modality = parsed.paymentModality,
+                    lastFour = parsed.cardLastFour,
+                )
+
+                val targetAccountId = when (match) {
+                    is AccountMatchResult.Matched -> match.accountId
+                    is AccountMatchResult.Ambiguous,
+                    is AccountMatchResult.Unmatched -> JotaInitialSeeder.DEFAULT_ACCOUNT_ID
+                }
+                val maskedCard = AccountIdentifierMasker.maskLastFour(parsed.cardLastFour)
+                val reviewNote = when (match) {
+                    is AccountMatchResult.Ambiguous -> "Mais de uma conta/cartão possível — revise a conta."
+                    is AccountMatchResult.Unmatched -> if (maskedCard != null) {
+                        "Cartão final $maskedCard não vinculado."
+                    } else {
+                        null
+                    }
+                    is AccountMatchResult.Matched -> null
+                }
+                val effectiveStatus = when {
+                    match is AccountMatchResult.Ambiguous -> TransactionStatus.PENDING_REVIEW
+                    match is AccountMatchResult.Unmatched && maskedCard != null -> TransactionStatus.PENDING_REVIEW
+                    else -> parsed.status
+                }
+
                 val rawPayload = "$pkg|$postTime|${parsed.amountCents}|${parsed.direction.name}|${parsed.counterpartyNorm}"
                 val ingest = container.repository.ingestTransaction(
                     request = IngestTransactionRequest(
-                        accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                        accountId = targetAccountId,
                         amountCents = parsed.amountCents,
                         direction = parsed.direction,
                         occurredAtEpochMs = postTime,
                         counterpartyRaw = parsed.counterpartyRaw.ifBlank { allowEntry.appLabel },
+                        notes = reviewNote,
                         sourceType = SourceType.NOTIFICATION,
                         externalId = null,
                         payloadHash = JotaRepository.sha256Hex(rawPayload),
                         confidenceMilli = parsed.confidenceMilli,
-                        initialStatus = parsed.status,
+                        initialStatus = effectiveStatus,
                     ),
                     nowEpochMs = now,
                 )
@@ -137,7 +184,12 @@ class JotaNotificationListenerService : NotificationListenerService() {
                     return@launch
                 }
 
-                if (parsed.status == TransactionStatus.CONFIRMED) {
+                val matchDetail = when (match) {
+                    is AccountMatchResult.Matched -> match.reason
+                    is AccountMatchResult.Ambiguous -> match.reason
+                    is AccountMatchResult.Unmatched -> match.reason
+                }
+                if (effectiveStatus == TransactionStatus.CONFIRMED) {
                     db.notificationAllowlistDao().incrementAccepted(pkg, now)
                     diagStore.append(
                         NlsDiagnosticEvent(
@@ -145,7 +197,10 @@ class JotaNotificationListenerService : NotificationListenerService() {
                             packageName = pkg,
                             appLabel = allowEntry.appLabel,
                             outcome = NlsEventOutcome.CONFIRMED,
-                            reason = parsed.matchedKeywords.joinToString(", ").ifBlank { "Confirmada" },
+                            reason = listOfNotNull(
+                                parsed.matchedKeywords.joinToString(", ").ifBlank { "Confirmada" },
+                                matchDetail,
+                            ).joinToString(" · "),
                             amountCents = parsed.amountCents,
                             previewText = preview,
                         ),
@@ -158,7 +213,10 @@ class JotaNotificationListenerService : NotificationListenerService() {
                             packageName = pkg,
                             appLabel = allowEntry.appLabel,
                             outcome = NlsEventOutcome.PENDING_REVIEW,
-                            reason = "Confiança ${parsed.confidenceMilli}/1000",
+                            reason = listOfNotNull(
+                                "Confiança ${parsed.confidenceMilli}/1000",
+                                reviewNote ?: matchDetail,
+                            ).joinToString(" · "),
                             amountCents = parsed.amountCents,
                             previewText = preview,
                         ),

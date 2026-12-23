@@ -31,6 +31,12 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE is_archived = 0 ORDER BY name ASC")
     fun observeActive(): Flow<List<AccountEntity>>
 
+    @Query("SELECT * FROM accounts ORDER BY is_archived ASC, name ASC")
+    fun observeAll(): Flow<List<AccountEntity>>
+
+    @Query("SELECT * FROM accounts ORDER BY is_archived ASC, name ASC")
+    suspend fun listAll(): List<AccountEntity>
+
     @Query("SELECT * FROM accounts WHERE is_archived = 0 ORDER BY name ASC")
     suspend fun listActive(): List<AccountEntity>
 
@@ -42,6 +48,9 @@ interface AccountDao {
 
     @Upsert
     suspend fun upsert(account: AccountEntity)
+
+    @Query("UPDATE accounts SET is_archived = :archived, updated_at = :updatedAt WHERE id = :id")
+    suspend fun setArchived(id: String, archived: Boolean, updatedAt: Long)
 }
 
 @Dao
@@ -158,6 +167,7 @@ interface TransactionDao {
 
     @Query(
         "UPDATE transactions SET " +
+            "account_id = :accountId, " +
             "amount_cents = :amountCents, " +
             "direction = :direction, " +
             "occurred_at_epoch_ms = :occurredAtEpochMs, " +
@@ -172,6 +182,7 @@ interface TransactionDao {
     )
     suspend fun updateDetails(
         id: String,
+        accountId: String,
         amountCents: Long,
         direction: String,
         occurredAtEpochMs: Long,

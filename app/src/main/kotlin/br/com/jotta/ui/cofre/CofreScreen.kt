@@ -55,7 +55,12 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import br.com.jotta.BuildConfig
 import br.com.jotta.core.data.local.JotaDatabase
+import br.com.jotta.core.data.local.entity.AccountEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
+import br.com.jotta.core.domain.model.AccountType
+import br.com.jotta.ui.contas.AccountEditorDialog
+import br.com.jotta.ui.contas.accountTypeLabel
+import br.com.jotta.ui.contas.formatAccountLabel
 import br.com.jotta.core.designsystem.components.JotaBrandMark
 import br.com.jotta.core.designsystem.components.VaultStatusCard
 import br.com.jotta.core.designsystem.theme.JotaShapes
@@ -97,8 +102,12 @@ fun CofreScreen(
     val semantics = JotaTheme.semantics
     val backupHistory by appState.backupHistory.collectAsState(initial = emptyList())
     val allowlist by appState.notificationAllowlist.collectAsState(initial = emptyList())
+    val allAccounts by appState.allAccounts.collectAsState(initial = emptyList())
     val isDriveConnected by appState.isGoogleDriveConnected.collectAsState()
     val latestBackup = backupHistory.firstOrNull()
+
+    var showAccountEditor by remember { mutableStateOf(false) }
+    var editingAccount by remember { mutableStateOf<AccountEntity?>(null) }
 
     var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
     var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
@@ -551,6 +560,68 @@ fun CofreScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Text("Contas e cartões", style = JotaTextStyles.title, color = neutrals.textPrimary)
+                    TextButton(onClick = {
+                        editingAccount = null
+                        showAccountEditor = true
+                    }) { Text("Adicionar") }
+                }
+                Text(
+                    "Cadastro 100% offline. Identificadores aparecem mascarados e o histórico é preservado ao arquivar.",
+                    style = JotaTextStyles.label,
+                    color = neutrals.textSecondary,
+                )
+            }
+        }
+
+        items(allAccounts, key = { "acc_${it.id}" }) { account ->
+            val parentName = account.parentAccountId?.let { pid -> allAccounts.firstOrNull { it.id == pid }?.name }
+            val typeLabel = runCatching { accountTypeLabel(AccountType.valueOf(account.accountType)) }.getOrDefault("Conta")
+            Surface(
+                shape = JotaShapes.card,
+                color = neutrals.bgSurface,
+                border = BorderStroke(1.dp, neutrals.borderHairline),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(JotaSpacing.md),
+                    verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+                ) {
+                    Text(
+                        formatAccountLabel(account),
+                        style = JotaTextStyles.body,
+                        color = if (account.isArchived) neutrals.textSecondary else neutrals.textPrimary,
+                    )
+                    val subtitle = listOfNotNull(
+                        typeLabel,
+                        parentName?.let { "Vinculado a $it" },
+                    ).joinToString(" • ")
+                    Text(subtitle, style = JotaTextStyles.label, color = neutrals.textSecondary)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm),
+                    ) {
+                        TextButton(onClick = {
+                            editingAccount = account
+                            showAccountEditor = true
+                        }) { Text("Editar") }
+                        TextButton(onClick = {
+                            scope.launch { appState.setAccountArchived(account.id, !account.isArchived) }
+                        }) { Text(if (account.isArchived) "Reativar" else "Arquivar") }
+                    }
+                }
+            }
+        }
+
+        item {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(JotaSpacing.xs),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text("Notificações de bancos", style = JotaTextStyles.title, color = neutrals.textPrimary)
                     Surface(
                         shape = JotaShapes.pill,
@@ -811,6 +882,38 @@ fun CofreScreen(
                         preparedRestore = null
                     },
                 ) { Text("Cancelar") }
+            },
+        )
+    }
+
+    if (showAccountEditor) {
+        AccountEditorDialog(
+            existing = editingAccount,
+            availableParents = allAccounts,
+            onDismiss = {
+                showAccountEditor = false
+                editingAccount = null
+            },
+            onSave = { name, type, bankId, bankCode, extRef, lastFour, parentId ->
+                val targetId = editingAccount?.id
+                showAccountEditor = false
+                editingAccount = null
+                scope.launch {
+                    runCatching {
+                        appState.saveAccount(
+                            existingId = targetId,
+                            name = name,
+                            accountType = type,
+                            bankId = bankId,
+                            bankCode = bankCode,
+                            externalAccountRef = extRef,
+                            lastFour = lastFour,
+                            parentAccountId = parentId,
+                        )
+                    }.onFailure { err ->
+                        appState.showMessage(err.message ?: "Não foi possível salvar a conta.")
+                    }
+                }
             },
         )
     }

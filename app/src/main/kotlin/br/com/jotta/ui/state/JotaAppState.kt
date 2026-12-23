@@ -3,8 +3,15 @@ package br.com.jotta.ui.state
 import android.net.Uri
 import br.com.jotta.BuildConfig
 import br.com.jotta.core.data.importing.CsvImportMapping
+import br.com.jotta.core.data.importing.CsvInspection
 import br.com.jotta.core.data.importing.CsvParser
+import br.com.jotta.core.data.importing.OfxParseResult
 import br.com.jotta.core.data.importing.OfxParser
+import br.com.jotta.core.domain.account.AccountIdentifierMasker
+import br.com.jotta.core.domain.account.AccountLinkProfile
+import br.com.jotta.core.domain.account.AccountMatchResult
+import br.com.jotta.core.domain.account.AccountMatcher
+import br.com.jotta.core.domain.model.AccountType
 import br.com.jotta.core.data.local.JotaInitialSeeder
 import br.com.jotta.core.data.local.entity.AccountEntity
 import br.com.jotta.core.data.local.entity.BackupHistoryEntity
@@ -87,6 +94,17 @@ data class ImportSummary(
     val skippedInvalid: Int,
 )
 
+data class PendingOfxImport(
+    val parsed: OfxParseResult,
+    val matchResult: AccountMatchResult,
+    val suggestedAccountId: String?,
+)
+
+data class PendingCsvImport(
+    val rawContent: String,
+    val inspection: CsvInspection,
+)
+
 data class PriceHistoryContext(
     val history: List<HistoricalProductPrice> = emptyList(),
     val aliases: List<ProductAliasRule> = emptyList(),
@@ -124,6 +142,9 @@ class JotaAppState(
     }
     val accounts: Flow<List<AccountEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.accountDao().observeActive()
+    }
+    val allAccounts: Flow<List<AccountEntity>> = readyDatabaseGeneration.flatMapLatest {
+        container.database.accountDao().observeAll()
     }
     val categories: Flow<List<CategoryEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.categoryDao().observeActive()
@@ -209,6 +230,70 @@ class JotaAppState(
 
     suspend fun toggleHideBalances() = updateProfile { it.copy(hideBalancesDefault = !it.hideBalancesDefault) }
 
+    suspend fun saveAccount(
+        existingId: String? = null,
+        name: String,
+        accountType: AccountType,
+        bankId: String? = null,
+        bankCode: String? = null,
+        externalAccountRef: String? = null,
+        lastFour: String? = null,
+        parentAccountId: String? = null,
+    ): String = withContext(Dispatchers.IO) {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Informe um nome para a conta ou cartão." }
+        val cleanLastFour = if (lastFour.isNullOrBlank()) {
+            null
+        } else {
+            AccountIdentifierMasker.sanitizeLastFour(lastFour)
+                ?: throw IllegalArgumentException("Informe apenas os 4 últimos dígitos do cartão.")
+        }
+        val cleanParent = if (accountType == AccountType.CREDIT) {
+            parentAccountId?.trim()?.takeIf { it.isNotEmpty() && it != existingId }
+        } else {
+            null
+        }
+        val now = System.currentTimeMillis()
+        val existing = existingId?.let { container.database.accountDao().getById(it) }
+        val id = existing?.id ?: EntityId.newUuidV4()
+        container.database.accountDao().upsert(
+            AccountEntity(
+                id = id,
+                name = cleanName,
+                accountType = accountType.name,
+                currency = existing?.currency ?: "BRL",
+                isArchived = existing?.isArchived ?: false,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+                bankId = bankId?.trim()?.lowercase()?.takeIf { it.isNotEmpty() },
+                bankCode = AccountIdentifierMasker.normalizeBankCode(bankCode),
+                externalAccountRef = externalAccountRef?.trim()?.takeIf { it.isNotEmpty() },
+                lastFour = cleanLastFour,
+                parentAccountId = cleanParent,
+            ),
+        )
+        _statusMessage.value = if (existing == null) "Conta/cartão salvo." else "Conta/cartão atualizado."
+        id
+    }
+
+    suspend fun setAccountArchived(accountId: String, archived: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val dao = container.database.accountDao()
+        if (archived) {
+            val active = dao.listActive()
+            if (active.size <= 1 && active.any { it.id == accountId }) {
+                _statusMessage.value = "Mantenha ao menos uma conta ativa."
+                return@withContext false
+            }
+        }
+        dao.setArchived(accountId, archived, System.currentTimeMillis())
+        _statusMessage.value = if (archived) {
+            "Conta arquivada. O histórico foi preservado."
+        } else {
+            "Conta reativada."
+        }
+        true
+    }
+
     suspend fun recordManualTransaction(
         amountCents: Long,
         direction: TransactionDirection,
@@ -217,12 +302,13 @@ class JotaAppState(
         subcategoryId: String?,
         notes: String?,
         occurredAtEpochMs: Long? = null,
+        accountId: String = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
     ): IngestResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val effectiveTime = occurredAtEpochMs ?: now
         val result = container.repository.ingestTransaction(
             IngestTransactionRequest(
-                accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                accountId = accountId,
                 amountCents = amountCents,
                 direction = direction,
                 occurredAtEpochMs = effectiveTime,
@@ -249,6 +335,7 @@ class JotaAppState(
         subcategoryId: String?,
         notes: String?,
         createLearnedRule: Boolean,
+        accountId: String = transaction.accountId,
     ) = withContext(Dispatchers.IO) {
         require(amountCents > 0L) { "amountCents must be positive" }
         val cleanCounterparty = counterpartyRaw.trim().ifEmpty { transaction.counterpartyRaw }
@@ -269,6 +356,7 @@ class JotaAppState(
         }
         container.database.transactionDao().updateDetails(
             id = transaction.id,
+            accountId = accountId,
             amountCents = amountCents,
             direction = direction.name,
             occurredAtEpochMs = occurredAtEpochMs,
@@ -629,19 +717,46 @@ class JotaAppState(
         txId
     }
 
-    suspend fun importOfxFromUri(uri: Uri): ImportSummary = withContext(Dispatchers.IO) {
+    private suspend fun activeAccountLinkProfiles(): List<AccountLinkProfile> =
+        container.database.accountDao().listActive().map { acc ->
+            AccountLinkProfile(
+                id = acc.id,
+                name = acc.name,
+                accountType = runCatching { AccountType.valueOf(acc.accountType) }.getOrDefault(AccountType.CHECKING),
+                bankId = acc.bankId,
+                bankCode = acc.bankCode,
+                externalAccountRef = acc.externalAccountRef,
+                lastFour = acc.lastFour,
+                parentAccountId = acc.parentAccountId,
+                isArchived = acc.isArchived,
+            )
+        }
+
+    suspend fun previewOfxFromUri(uri: Uri): PendingOfxImport? = withContext(Dispatchers.IO) {
         val bytes = container.applicationContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: return@withContext ImportSummary(0, 0, 0, 1)
+            ?: return@withContext null
         val parsed = OfxParser.parse(OfxParser.decodeBytes(bytes))
+        val match = AccountMatcher.matchFromOfx(
+            accounts = activeAccountLinkProfiles(),
+            bankCode = parsed.bankId,
+            accountRef = parsed.accountId,
+        )
+        val suggested = (match as? AccountMatchResult.Matched)?.accountId
+        PendingOfxImport(parsed = parsed, matchResult = match, suggestedAccountId = suggested)
+    }
+
+    suspend fun commitOfxImport(
+        preview: PendingOfxImport,
+        selectedAccountId: String,
+    ): ImportSummary = withContext(Dispatchers.IO) {
         var inserted = 0
         var discarded = 0
         var probables = 0
         val now = System.currentTimeMillis()
-
-        for (row in parsed.rows) {
+        for (row in preview.parsed.rows) {
             val result = container.repository.ingestTransaction(
                 IngestTransactionRequest(
-                    accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    accountId = selectedAccountId,
                     amountCents = row.amountCents,
                     direction = row.direction,
                     occurredAtEpochMs = row.occurredAtEpochMs,
@@ -662,34 +777,49 @@ class JotaAppState(
                 is IngestResult.DiscardedExactDuplicate -> discarded++
             }
         }
-        val summary = ImportSummary(inserted, discarded, probables, parsed.skippedRows)
+        val summary = ImportSummary(inserted, discarded, probables, preview.parsed.skippedRows)
         _statusMessage.value = "OFX importado: $inserted novos, $discarded já existentes, $probables para revisar."
         summary
     }
 
-    suspend fun importCsvFromUri(uri: Uri, mapping: CsvImportMapping): ImportSummary = withContext(Dispatchers.IO) {
+    suspend fun previewCsvFromUri(uri: Uri): PendingCsvImport? = withContext(Dispatchers.IO) {
         val text = container.applicationContext.contentResolver.openInputStream(uri)?.use {
             it.readBytes().toString(Charsets.UTF_8)
-        } ?: return@withContext ImportSummary(0, 0, 0, 1)
+        } ?: return@withContext null
+        PendingCsvImport(rawContent = text, inspection = CsvParser.inspect(text))
+    }
 
-        val parsed = CsvParser.parse(text, mapping)
+    suspend fun commitCsvImport(
+        preview: PendingCsvImport,
+        mapping: CsvImportMapping,
+        fallbackAccountId: String,
+    ): ImportSummary = withContext(Dispatchers.IO) {
+        val parsed = CsvParser.parse(preview.rawContent, mapping)
+        val profiles = activeAccountLinkProfiles()
         var inserted = 0
         var discarded = 0
         var probables = 0
+        var pendingReviewCount = 0
         val now = System.currentTimeMillis()
 
         for (row in parsed.rows) {
+            val match = AccountMatcher.matchFromCsvIdentifier(profiles, row.accountIdentifier)
+            val resolvedAccountId = (match as? AccountMatchResult.Matched)?.accountId ?: fallbackAccountId
+            val needsAccountReview = row.accountIdentifier != null && match is AccountMatchResult.Ambiguous
+            if (needsAccountReview) pendingReviewCount++
             val result = container.repository.ingestTransaction(
                 IngestTransactionRequest(
-                    accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    accountId = resolvedAccountId,
                     amountCents = row.amountCents,
                     direction = row.direction,
                     occurredAtEpochMs = row.occurredAtEpochMs,
                     zoneOffsetMinutes = row.zoneOffsetMinutes,
                     counterpartyRaw = row.counterpartyRaw,
+                    notes = if (needsAccountReview) "Identificador de conta ambíguo no CSV — revise a conta." else null,
                     sourceType = SourceType.CSV,
                     externalId = row.externalId,
                     payloadHash = row.payloadHash,
+                    initialStatus = if (needsAccountReview) TransactionStatus.PENDING_REVIEW else TransactionStatus.CONFIRMED,
                 ),
                 nowEpochMs = now,
             )
@@ -701,9 +831,19 @@ class JotaAppState(
                 is IngestResult.DiscardedExactDuplicate -> discarded++
             }
         }
-        val summary = ImportSummary(inserted, discarded, probables, parsed.skippedRows)
-        _statusMessage.value = "CSV importado: $inserted novos, $discarded já existentes, $probables para revisar."
+        val summary = ImportSummary(inserted, discarded, probables + pendingReviewCount, parsed.skippedRows)
+        _statusMessage.value = "CSV importado: $inserted novos, $discarded já existentes, ${summary.probableDuplicates} para revisar."
         summary
+    }
+
+    suspend fun importOfxFromUri(uri: Uri): ImportSummary = withContext(Dispatchers.IO) {
+        val preview = previewOfxFromUri(uri) ?: return@withContext ImportSummary(0, 0, 0, 1)
+        commitOfxImport(preview, preview.suggestedAccountId ?: JotaInitialSeeder.DEFAULT_ACCOUNT_ID)
+    }
+
+    suspend fun importCsvFromUri(uri: Uri, mapping: CsvImportMapping): ImportSummary = withContext(Dispatchers.IO) {
+        val preview = previewCsvFromUri(uri) ?: return@withContext ImportSummary(0, 0, 0, 1)
+        commitCsvImport(preview, mapping, JotaInitialSeeder.DEFAULT_ACCOUNT_ID)
     }
 
     suspend fun importReceiptFromUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {

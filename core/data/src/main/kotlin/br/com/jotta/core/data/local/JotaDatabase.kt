@@ -78,6 +78,6 @@ abstract class JotaDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "jota.db"
-        const val CURRENT_SCHEMA_VERSION = 3
+        const val CURRENT_SCHEMA_VERSION = 4
     }
 }

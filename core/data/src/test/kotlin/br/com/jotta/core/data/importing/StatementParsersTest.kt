@@ -160,4 +160,38 @@ class StatementParsersTest {
         assertEquals(TransactionDirection.EXPENSE, result.rows.first().direction)
         assertTrue(result.rows.first().payloadHash.length == 64)
     }
+
+    @Test
+    fun `CsvParser extracts optional account identifier column and inspects delimiter`() {
+        val csvWithAccount = """
+            Data;Descricao;Valor;Tipo;Conta
+            12/12/2026;"Mercado Teste";-89,90;Debito;1234
+        """.trimIndent()
+        val inspection = CsvParser.inspect(csvWithAccount)
+        assertEquals(';', inspection.delimiter)
+        assertEquals(listOf("Data", "Descricao", "Valor", "Tipo", "Conta"), inspection.headers)
+        assertEquals(1, inspection.totalLines)
+
+        val parsed = CsvParser.parse(
+            csvWithAccount,
+            CsvImportMapping(
+                dateColumn = 0,
+                descriptionColumn = 1,
+                amountColumn = 2,
+                directionColumn = 3,
+                accountIdentifierColumn = 4,
+            ),
+        )
+        assertEquals("1234", parsed.rows.first().accountIdentifier)
+
+        val csvWithoutAccount = """
+            Data;Descricao;Valor
+            12/12/2026;"Padaria";-10,00
+        """.trimIndent()
+        val parsedNoAcc = CsvParser.parse(
+            csvWithoutAccount,
+            CsvImportMapping(dateColumn = 0, descriptionColumn = 1, amountColumn = 2),
+        )
+        assertEquals(null, parsedNoAcc.rows.first().accountIdentifier)
+    }
 }

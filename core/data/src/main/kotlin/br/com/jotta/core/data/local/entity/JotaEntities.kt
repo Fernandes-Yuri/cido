@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
     tableName = "accounts",
     indices = [
         Index(value = ["name"], name = "idx_accounts_name"),
+        Index(value = ["parent_account_id"], name = "idx_accounts_parent"),
+        Index(value = ["bank_id", "last_four"], name = "idx_accounts_bank_last_four"),
     ],
 )
 data class AccountEntity(
@@ -28,6 +30,16 @@ data class AccountEntity(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    @ColumnInfo(name = "bank_id")
+    val bankId: String? = null,
+    @ColumnInfo(name = "bank_code")
+    val bankCode: String? = null,
+    @ColumnInfo(name = "external_account_ref")
+    val externalAccountRef: String? = null,
+    @ColumnInfo(name = "last_four")
+    val lastFour: String? = null,
+    @ColumnInfo(name = "parent_account_id")
+    val parentAccountId: String? = null,
 )
 
 @Entity(
