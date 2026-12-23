@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "jota-br",
+    "site": "cido-br",
     "public": "web",
     "ignore": [
       "firebase.json",

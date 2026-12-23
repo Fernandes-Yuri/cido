@@ -1180,7 +1180,7 @@ fun CofreScreen(
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "Privacidade: https://jota-br.web.app/privacidade\nTermos: https://jota-br.web.app/termos",
+                    "Privacidade: https://cido-br.web.app/privacidade\nTermos: https://cido-br.web.app/termos",
                     style = CidoTextStyles.monoMeta,
                     color = semantics.neutralInfo,
                 )

@@ -20,10 +20,10 @@ android {
         buildConfigField("boolean", "ALLOW_SCREENSHOT_CAPTURE", "false")
     }
 
-    val cidoKeystorePath = System.getenv("JOTA_KEYSTORE_PATH")
-    val cidoKeystorePassword = System.getenv("JOTA_KEYSTORE_PASSWORD")
-    val cidoKeyAlias = System.getenv("JOTA_KEY_ALIAS")
-    val cidoKeyPassword = System.getenv("JOTA_KEY_PASSWORD")
+    val cidoKeystorePath = System.getenv("CIDO_KEYSTORE_PATH")
+    val cidoKeystorePassword = System.getenv("CIDO_KEYSTORE_PASSWORD")
+    val cidoKeyAlias = System.getenv("CIDO_KEY_ALIAS")
+    val cidoKeyPassword = System.getenv("CIDO_KEY_PASSWORD")
     val hasReleaseSigning = !cidoKeystorePath.isNullOrBlank() &&
         !cidoKeystorePassword.isNullOrBlank() &&
         !cidoKeyAlias.isNullOrBlank() &&

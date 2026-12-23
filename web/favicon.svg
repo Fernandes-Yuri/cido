@@ -1,11 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="Jota">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" role="img" aria-label="Cido">
   <defs>
-    <linearGradient id="jotaBg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+    <linearGradient id="cidoBg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#11161D"/>
       <stop offset="1" stop-color="#1E2633"/>
     </linearGradient>
   </defs>
-  <rect width="108" height="108" rx="24" fill="url(#jotaBg)"/>
+  <rect width="108" height="108" rx="24" fill="url(#cidoBg)"/>
   <!-- Olho esquerdo: ponto do ponto-e-vírgula -->
   <circle cx="38" cy="40" r="6" fill="#F4F6F8"/>
   <!-- Olho direito: piscadela '<' em ardósia neutra -->

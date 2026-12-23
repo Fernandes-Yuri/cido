@@ -3,26 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Jota — Finanças pessoais offline para Android</title>
-  <meta name="description" content="Organize gastos, compare preços e leia notas fiscais offline no Android. O Jota é gratuito e de código aberto, sem login, anúncios ou telemetria.">
+  <title>Cido — Finanças pessoais offline para Android</title>
+  <meta name="description" content="Organize gastos, compare preços e leia notas fiscais offline no Android. O Cido é gratuito e de código aberto, sem login, anúncios ou telemetria.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f6">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181b1e">
   <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <link rel="apple-touch-icon" href="/assets/cido-icon-512.png">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
   <a class="skip" href="#conteudo">Ir ao conteúdo</a>
   <header class="wrap mast">
     <a class="brand" href="/" aria-current="page">
-      <img src="/favicon.svg" width="40" height="40" alt="">Jota
+      <img src="/favicon.svg" width="40" height="40" alt="">Cido
     </a>
     <nav aria-label="Principal">
       <a href="/#recursos">Recursos</a>
       <a href="/privacidade">Privacidade</a>
       <a href="/termos">Termos</a>
     </nav>
-    <a class="external" href="https://github.com/Fernandes-Yuri/jota">GitHub <span aria-hidden="true">↗</span></a>
+    <a class="external" href="https://github.com/Fernandes-Yuri/cido">GitHub <span aria-hidden="true">↗</span></a>
   </header>
 
   <main id="conteudo">
@@ -33,13 +34,13 @@
             <path d="M1 15a11 11 0 0 1 22 0H1ZM6 10a1 1 0 1 0 2 0 1 1 0 1 0-2 0Zm10 0a1 1 0 1 0 2 0 1 1 0 1 0-2 0Z" fill-rule="evenodd"/>
             <path d="m5 1 3 5m11-5-3 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>
           </svg>
-          Android 8.0+ <span aria-hidden="true">/</span> v1.0
+          Android 8.0+
         </p>
         <h1 id="titulo">Finanças pessoais,<br><em>100% offline.</em></h1>
-        <p class="intro">O Jota guarda seus gastos, extratos e notas fiscais em um cofre criptografado no celular. É gratuito, sem login, sem anúncios e sem telemetria.</p>
+        <p class="intro">O Cido guarda seus gastos, extratos e notas fiscais em um cofre criptografado no celular. É gratuito, sem login, sem anúncios e sem telemetria.</p>
         <div class="actions">
           <a class="button" href="#recursos">Explorar recursos <span aria-hidden="true">↓</span></a>
-          <a class="source" href="https://github.com/Fernandes-Yuri/jota">Ver código-fonte <span aria-hidden="true">↗</span></a>
+          <a class="source" href="https://github.com/Fernandes-Yuri/cido">Ver código-fonte <span aria-hidden="true">↗</span></a>
         </div>
       </div>
       <!-- Gravura do cofre. As hachuras acompanham o tema do sistema. -->
@@ -152,7 +153,7 @@
       <div class="features">
         <details open>
           <summary>Comparação de preços</summary>
-          <p>O café de 250 g parece mais barato. Mas quanto custa o quilo? O Jota compara a etiqueta de hoje com o que você já pagou, mesmo se a marca mudar.</p>
+          <p>O café de 250 g parece mais barato. Mas quanto custa o quilo? O Cido compara a etiqueta de hoje com o que você já pagou, mesmo se a marca mudar.</p>
           <table class="prices">
             <caption>Exemplo com café torrado e moído</caption>
             <thead>
@@ -163,17 +164,17 @@
               <tr><th scope="row">Marca B · 500 g</th><td>R$ 26,50</td><td>R$ 53,00</td></tr>
             </tbody>
           </table>
-          <p>A diferença é de <strong>R$ 6,60 por quilo</strong>. O cálculo usa a mesma medida e a mesma variante do produto. O Jota converte 1 kg em 1.000 g e 1 L em 1.000 ml, e bloqueia comparações entre dosagens incompatíveis.</p>
+          <p>A diferença é de <strong>R$ 6,60 por quilo</strong>. O cálculo usa a mesma medida e a mesma variante do produto. O Cido converte 1 kg em 1.000 g e 1 L em 1.000 ml, e bloqueia comparações entre dosagens incompatíveis.</p>
         </details>
         <details>
           <summary>Etiquetas, cupons e QR Codes</summary>
           <p>Uma etiqueta pode trazer o preço regular, o de clube, o de atacado e o valor por quilo (/kg). O scanner distingue os valores e, em caso de dúvida, pergunta qual deles você vai pagar.</p>
-          <p>O reconhecimento de texto (OCR) do ML Kit lê cupons DANFE/NFC-e inteiros no aparelho. Ao ler o QR Code de uma NFC-e das 27 UFs, o Jota verifica o dígito da chave de acesso pelo Módulo 11 da SEFAZ, sem consultar a internet.</p>
+          <p>O reconhecimento de texto (OCR) do ML Kit lê cupons DANFE/NFC-e inteiros no aparelho. Ao ler o QR Code de uma NFC-e das 27 UFs, o Cido verifica o dígito da chave de acesso pelo Módulo 11 da SEFAZ, sem consultar a internet.</p>
         </details>
         <details>
           <summary>Extratos e notificações bancárias</summary>
           <p>Importe extratos <code>.OFX</code> ou <code>.CSV</code> e comprovantes em <code>.PDF</code> ou foto. Se o mesmo pagamento aparecer no extrato e em uma notificação, a deduplicação híbrida ajuda a identificar o par para revisão.</p>
-          <p>A leitura de notificações (NLS) só funciona se você ativar o acesso e escolher os aplicativos permitidos. O Jota usa parsers locais dedicados a 10 bancos brasileiros e filtra mensagens de marketing.</p>
+          <p>A leitura de notificações (NLS) só funciona se você ativar o acesso e escolher os aplicativos permitidos. O Cido usa parsers locais dedicados a 10 bancos brasileiros e filtra mensagens de marketing.</p>
         </details>
         <details>
           <summary>Consultor Local</summary>
@@ -195,9 +196,9 @@
           <h2 id="cofre">O cofre</h2>
         </div>
         <div>
-          <p class="statement">O Jota não tem servidores próprios. Só você decide onde guardar uma cópia dos seus dados.</p>
+          <p class="statement">O Cido não tem servidores próprios. Só você decide onde guardar uma cópia dos seus dados.</p>
           <p>O banco local usa SQLCipher com AES-256. O Android Keystore protege a chave e o backup automático do Android fica desativado com <code>android:allowBackup="false"</code>.</p>
-          <p>Para trocar de celular, exporte um arquivo <code>.vault</code> e restaure-o no novo aparelho. O Jota deriva a chave da senha-mestre com Argon2id e cifra o arquivo com AES-256-GCM antes de salvá-lo.</p>
+          <p>Para trocar de celular, exporte um arquivo <code>.vault</code> e restaure-o no novo aparelho. O Cido deriva a chave da senha-mestre com Argon2id e cifra o arquivo com AES-256-GCM antes de salvá-lo.</p>
           <p>Escolha um destino local pelo seletor de arquivos do Android (SAF) ou conecte o Google Drive opcional (<code>drive.appdata</code>). O backup é <em>zero-knowledge</em>. Sem a senha-mestre, nem o desenvolvedor consegue abrir a cópia.</p>
           <a class="more" href="/privacidade">Ler a Política de Privacidade <span aria-hidden="true">→</span></a>
         </div>
@@ -211,26 +212,26 @@
       </div>
       <div>
         <dl>
-          <div><dt>Aplicativo</dt><dd>Jota v1.0 · Finanças pessoais (PF)</dd></div>
+          <div><dt>Aplicativo</dt><dd>Cido · Finanças pessoais (PF)</dd></div>
           <div><dt>Plataforma</dt><dd>Android nativo 8.0+ · Kotlin e Jetpack Compose</dd></div>
-          <div><dt>Pacote</dt><dd><code>br.com.jotta</code></dd></div>
+          <div><dt>Pacote</dt><dd><code>br.com.cido</code></dd></div>
           <div><dt>Licença</dt><dd>Apache License 2.0 (Apache-2.0)</dd></div>
           <div><dt>Distribuição</dt><dd>Gratuito, sem assinatura ou funções pagas</dd></div>
-          <div><dt>Código aberto</dt><dd><a href="https://github.com/Fernandes-Yuri/jota">Fernandes-Yuri/jota <span aria-hidden="true">↗</span></a></dd></div>
+          <div><dt>Código aberto</dt><dd><a href="https://github.com/Fernandes-Yuri/cido">Fernandes-Yuri/cido <span aria-hidden="true">↗</span></a></dd></div>
         </dl>
         <p>O aplicativo não coleta dados. Este site também dispensa cookies, Google Analytics, fontes externas e scripts de rastreamento.</p>
-        <a class="more" href="https://github.com/Fernandes-Yuri/jota/issues">Enviar dúvida ou relatar problema <span aria-hidden="true">↗</span></a>
+        <a class="more" href="https://github.com/Fernandes-Yuri/cido/issues">Enviar dúvida ou relatar problema <span aria-hidden="true">↗</span></a>
       </div>
     </section>
   </main>
 
   <footer class="wrap foot">
-    <div>Jota <span>v1.0</span> · <code>br.com.jotta</code> · Apache License 2.0</div>
+    <div>Cido · <code>br.com.cido</code> · Apache License 2.0</div>
     <nav aria-label="Rodapé">
       <a href="/">Início</a>
       <a href="/privacidade">Privacidade</a>
       <a href="/termos">Termos</a>
-      <a href="https://github.com/Fernandes-Yuri/jota/issues">Contato <span aria-hidden="true">↗</span></a>
+      <a href="https://github.com/Fernandes-Yuri/cido/issues">Contato <span aria-hidden="true">↗</span></a>
     </nav>
   </footer>
 </body>

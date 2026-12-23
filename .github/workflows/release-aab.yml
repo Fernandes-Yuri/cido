@@ -30,27 +30,28 @@ jobs:
 
       - name: Decode upload keystore and build signed release AAB
         env:
-          JOTA_KEYSTORE_BASE64: ${{ secrets.JOTA_KEYSTORE_BASE64 }}
-          JOTA_KEYSTORE_PASSWORD: ${{ secrets.JOTA_KEYSTORE_PASSWORD }}
-          JOTA_KEY_ALIAS: ${{ secrets.JOTA_KEY_ALIAS }}
-          JOTA_KEY_PASSWORD: ${{ secrets.JOTA_KEY_PASSWORD }}
+          CIDO_KEYSTORE_BASE64: ${{ secrets.CIDO_KEYSTORE_BASE64 }}
+          CIDO_KEYSTORE_PASSWORD: ${{ secrets.CIDO_KEYSTORE_PASSWORD }}
+          CIDO_KEY_ALIAS: ${{ secrets.CIDO_KEY_ALIAS }}
+          CIDO_KEY_PASSWORD: ${{ secrets.CIDO_KEY_PASSWORD }}
         shell: bash
         run: |
           set -euo pipefail
-          for var in JOTA_KEYSTORE_BASE64 JOTA_KEYSTORE_PASSWORD JOTA_KEY_ALIAS JOTA_KEY_PASSWORD; do
+          for var in CIDO_KEYSTORE_BASE64 CIDO_KEYSTORE_PASSWORD CIDO_KEY_ALIAS CIDO_KEY_PASSWORD; do
             if [ -z "${!var:-}" ]; then
               echo "::error::Missing required GitHub secret: $var"
               exit 1
             fi
           done
 
-          export JOTA_KEYSTORE_PATH="$RUNNER_TEMP/jota-upload.p12"
-          printf '%s' "$JOTA_KEYSTORE_BASE64" | base64 -d > "$JOTA_KEYSTORE_PATH"
-          chmod 600 "$JOTA_KEYSTORE_PATH"
+          umask 077
+          export CIDO_KEYSTORE_PATH="$RUNNER_TEMP/cido-upload.p12"
+          printf '%s' "$CIDO_KEYSTORE_BASE64" | base64 -d > "$CIDO_KEYSTORE_PATH"
+          chmod 600 "$CIDO_KEYSTORE_PATH"
 
           echo "=== Public certificate info (no secrets) ==="
-          keytool -list -v -keystore "$JOTA_KEYSTORE_PATH" -storepass "$JOTA_KEYSTORE_PASSWORD" -alias "$JOTA_KEY_ALIAS" \
-            | grep -E "Alias name:|Creation date:|Valid from:|SHA1:|SHA256:"
+          keytool -list -v -keystore "$CIDO_KEYSTORE_PATH" -storepass:env CIDO_KEYSTORE_PASSWORD -alias "$CIDO_KEY_ALIAS" \
+            | grep -E "Valid from:|SHA1:|SHA256:"
 
           echo "=== Building signed :app:bundleRelease ==="
           ./gradlew :app:bundleRelease --no-daemon --stacktrace
@@ -59,17 +60,17 @@ jobs:
           jarsigner -verify app/build/outputs/bundle/release/app-release.aab | tee "$RUNNER_TEMP/jarsigner.out"
           grep -q "jar verified" "$RUNNER_TEMP/jarsigner.out"
           keytool -printcert -jarfile app/build/outputs/bundle/release/app-release.aab \
-            | grep -E "Owner:|Valid from:|SHA1:|SHA256:"
+            | grep -E "Valid from:|SHA1:|SHA256:"
 
       - name: Clean up ephemeral keystore
         if: always()
         shell: bash
-        run: rm -f "$RUNNER_TEMP/jota-upload.p12"
+        run: rm -f "$RUNNER_TEMP/cido-upload.p12"
 
       - name: Upload signed release AAB and R8 mapping
         uses: actions/upload-artifact@v7
         with:
-          name: jota-release-aab
+          name: cido-release-aab
           path: |
             app/build/outputs/bundle/release/app-release.aab
             app/build/outputs/mapping/release/mapping.txt
