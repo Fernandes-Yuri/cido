@@ -25,4 +25,32 @@ object CidoIcons {
     val Secure = icon("Proteção", "M12 2L20 5V11Q20 18 12 22Q4 18 4 11V5ZM8 12L11 15L16 9")
     val Trend = icon("Evolução", "M3 18L10 11L14 15L21 6M15 6H21V12")
     val Bars = icon("Indicador", "M5 19V12M12 19V5M19 19V9")
+
+    val Summary = icon("Resumo", "M3 4H21V11H3ZM3 15H10V20H3ZM14 15H21V20H14Z")
+    val Statement = icon("Extrato", "M5 3H19V21L15 19L12 21L9 19L5 21ZM9 8H15M9 12H13")
+    val Advisor = icon("Consultor", "M3 14V20H21M7 15L12 10L16 13L21 7M7 2V8M4 5H10")
+    val Vault = icon("Cofre", "M5 3H19Q21 3 21 5V19Q21 21 19 21H5Q3 21 3 19V5Q3 3 5 3ZM7 12A4 4 0 1 0 15 12A4 4 0 1 0 7 12M18 9V15M11 10V14")
+    val Food = icon("Alimentação", "M4 3V8Q4 11 7 11Q10 11 10 8V3M7 3V21M19 3Q14 6 15 14H19M19 3V21")
+    val Home = icon("Moradia", "M2 11L12 3L22 11M5 10V21H10V15H14V21H19V10")
+    val Transport = icon("Transporte", "M3 17V12L6 5H18L21 12V17ZM3 12H21M6 17V20M18 17V20M6 14.5H8M16 14.5H18")
+    val Health = icon("Saúde", "M12 21L4 13C-2 6 7 0 12 7C17 0 26 6 20 13ZM9 12H15M12 9V15")
+    val Leisure = icon("Lazer", "M12 2L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z")
+    val Shopping = icon("Compras", "M5 8H19L21 21H3ZM8 10V7A4 4 0 0 1 16 7V10")
+    val Study = icon("Educação", "M2 8L12 3L22 8L12 13ZM6 11V17Q12 21 18 17V11M22 8V16")
+    val Transfer = icon("Transferências", "M3 8H20L16 4M21 16H4L8 20")
+    val Income = icon("Receitas", "M6 3V15M2 11L6 15L10 11M4 20H21V7H12M16 12H18")
+    val Other = icon("Outros", "M4 12H6M11 12H13M18 12H20")
+    fun category(id: String) = when (id) {
+        "cat_alimentacao" -> Food
+        "cat_moradia" -> Home
+        "cat_transporte" -> Transport
+        "cat_saude" -> Health
+        "cat_lazer" -> Leisure
+        "cat_compras" -> Shopping
+        "cat_educacao" -> Study
+        "cat_servicos" -> Statement
+        "cat_renda_principal", "cat_renda_extra" -> Income
+        "cat_transferencias" -> Transfer
+        else -> Other
+    }
 }
