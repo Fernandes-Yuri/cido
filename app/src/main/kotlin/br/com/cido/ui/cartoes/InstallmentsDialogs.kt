@@ -135,7 +135,7 @@ fun InstallmentPurchaseDialog(
             ) {
                 if (creditCards.isEmpty()) {
                     Text(
-                        "Cadastre um cartão de crédito em Cofre → Contas e cartões para registrar parcelamentos.",
+                        "Cadastre um cartão de crédito em Resumo → Cartões para registrar parcelamentos.",
                         style = CidoTextStyles.body,
                         color = CidoTheme.semantics.warning,
                     )
@@ -325,7 +325,7 @@ fun InvoicesOverviewSection(
 
         if (creditCards.isEmpty()) {
             Text(
-                "Nenhum cartão cadastrado. Adicione em Cofre → Contas e cartões.",
+                "Nenhum cartão cadastrado. Adicione em Resumo → Cartões.",
                 style = CidoTextStyles.label,
                 color = neutrals.textSecondary,
             )

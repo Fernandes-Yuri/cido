@@ -14,14 +14,14 @@ class AdaptiveMetricsTest {
     @Test
     fun noDataOrSingleSignal() {
         assertEquals(0, cards(0, 0).size)
-        assertEquals(0, cards(100, 0).size)
-        assertEquals(0, cards(0, 100).size)
+        assertEquals(1, cards(100, 0).size)
+        assertEquals(1, cards(0, 100).size)
     }
 
     @Test
-    fun onlyCompleteRows() {
+    fun preservesOddAndEvenCounts() {
         assertEquals(2, cards(10000, 5000).size)
-        assertEquals(2, cards(10000, 5000, 10000).size)
+        assertEquals(3, cards(10000, 5000, 10000).size)
         val metrics = cards(10000, 5000, 10000, 2000)
         assertEquals(4, metrics.size)
         assertEquals(listOf(50L, -50L, 40L, null), metrics.map { it.percent })

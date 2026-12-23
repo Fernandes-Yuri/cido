@@ -73,6 +73,6 @@ object AdaptiveMetrics {
                 }
             }
         }
-        return metrics.take(minOf(4, metrics.size / 2 * 2))
+        return metrics.take(4)
     }
 }
