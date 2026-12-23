@@ -10,6 +10,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OcrShelfLabelParserTest {
+    @Test
+    fun separatesBrandAndPack() {
+        val draft = OcrShelfLabelParser.parse(listOf(
+            block("www.exemplo.com.br ARROZ SUPER OFERTA 5KG", 0.1),
+            block("ARROZ TIPO1 CAMIL 5KG FD6", 0.3),
+            block("FD C/ 6,00 UN.", 0.5),
+        ))
+        assertEquals("Arroz Tipo 1 5KG", draft?.productName)
+        assertEquals("Camil", draft?.brand)
+    }
+
     private fun block(text: String, top: Double, bottom: Double = top + 0.15) = OcrTextBlock(
         text = text,
         bounds = NormalizedBounds(0.05, top, 0.95, bottom),
@@ -174,9 +185,9 @@ class OcrShelfLabelParserTest {
             "R$ 27,90 Arroz Branco 5kg" to "Arroz Branco 5KG",
             "Arroz Branco 5kg R$ 27.90" to "Arroz Branco 5KG",
             "R$ 27.90 Arroz Branco 5kg" to "Arroz Branco 5KG",
-            "Sabonete Dove 90g 4,99" to "Sabonete Dove 90G",
-            "4,99 Sabonete Dove 90g" to "Sabonete Dove 90G",
-            "Cafe Pilao 500g R$ 19, 90" to "Cafe Pilao 500G",
+            "Sabonete Dove 90g 4,99" to "Sabonete 90G",
+            "4,99 Sabonete Dove 90g" to "Sabonete 90G",
+            "Cafe Pilao 500g R$ 19, 90" to "Cafe 500G",
             "Agua 500ml R$ 3" to "Agua 500ML",
         )
         for ((line, expectedTitle) in cases) {

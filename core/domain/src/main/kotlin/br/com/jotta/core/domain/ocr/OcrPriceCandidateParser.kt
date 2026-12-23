@@ -19,13 +19,18 @@ import kotlin.math.min
  * `PER_KG`, `STRIKETHROUGH_OLD`, `REGULAR`) so the confirmation sheet never silently picks the
  * wrong price.
  */
+internal val shelfUrl = Regex("""(?i)https?://|www\.|\.(?:com|br)\b""")
+
 object OcrPriceCandidateParser {
+    private val packSize = Regex("""(?i)\b(?:fd|cx|fardo|caixa)\s*(?:c/\s*|com\s+)?(\d{1,3})(?:[.,]00)?(?![.,]\d|\d)""")
+    private val quantityPrefix = Regex("""(?i)\bc/\s*$""")
+
     private val CURRENCY_PRICE_REGEX = Regex(
-        "R\\$\\s*(\\d{1,5}(?:\\.\\d{3})*,\\d{2}|\\d{1,5}\\.\\d{2}|\\d{1,5})(?![\\d.,])",
+        "R\\$\\s*(?:un\\.?\\s*)?(\\d{1,5}(?:\\.\\d{3})*,\\d{2}|\\d{1,5}\\.\\d{2}|\\d{1,5})(?![\\d.,])",
         RegexOption.IGNORE_CASE,
     )
     private val DECIMAL_PRICE_REGEX = Regex(
-        "(?<![\\d.,])(\\d{1,4}[.,]\\d{2})(?!\\s*(?:kg|g|gr|mg|mcg|ml|l|lt|cm|mm|m)\\b|[\\d.,])",
+        "(?<![\\d.,])(\\d{1,4}[.,]\\d{2})(?!\\s*(?:kg|g|gr|mg|mcg|ml|l|lt|cm|mm|m|un|und|unid|unidades|cx|fd|pct)\\b|[\\d.,])",
         RegexOption.IGNORE_CASE,
     )
     private val OCR_RS_PREFIX_REGEX = Regex("\\b(?:r\\s*\\$|rs)\\s+(?=\\d)", RegexOption.IGNORE_CASE)
@@ -88,7 +93,10 @@ object OcrPriceCandidateParser {
     ): OcrPriceParseResult {
         val candidates = mutableListOf<OcrPriceCandidate>()
 
-        val normalizedBlocks = blocks.map { it.copy(text = normalizeOcrPriceText(it.text)) }
+        val normalizedBlocks = blocks.map { block ->
+            val clean = block.text.lineSequence().filterNot(shelfUrl::containsMatchIn).joinToString(" ")
+            block.copy(text = normalizeOcrPriceText(clean))
+        }
         for ((index, block) in normalizedBlocks.withIndex()) {
             val blockText = block.text.trim()
             if (blockText.isEmpty()) continue
@@ -131,6 +139,7 @@ object OcrPriceCandidateParser {
             // OR when no explicit currency price was found in this block.
             DECIMAL_PRICE_REGEX.findAll(blockText).forEach { match ->
                 if (matchedRanges.any { match.range.first in it || match.range.last in it }) return@forEach
+                if (quantityPrefix.containsMatchIn(blockText.take(match.range.first))) return@forEach
                 val hasHint = PRICE_CONTEXT_HINT_REGEX.containsMatchIn(nearbyNorm)
                 if (!hasHint && matchedRanges.isNotEmpty()) return@forEach
                 val cents = PtBrNormalizer.parsePositiveMoneyCents(match.groupValues[1]) ?: return@forEach
@@ -157,7 +166,25 @@ object OcrPriceCandidateParser {
 
         // Cross-block DE ... / POR ... detection when "DE R$ 15,99" and "POR R$ 12,99" are separate blocks.
         val resolved = resolveCrossBlockDePor(candidates)
-        val deduplicated = resolved
+        val sizes = normalizedBlocks.flatMap { block ->
+            packSize.findAll(block.text).map { it.groupValues[1].toLong() }.toList()
+        }.filter { it > 1 }.distinct()
+        val eligible = resolved.filter { it.priceKind == PriceKind.REGULAR || it.priceKind == PriceKind.WHOLESALE }
+        val pairs = sizes.flatMap { size ->
+            eligible.mapNotNull { unit ->
+                val total = eligible.find { abs(it.priceCents - unit.priceCents * size) <= 1 && it != unit }
+                total?.let { Triple(unit, it, size) }
+            }
+        }
+        val deduplicated = resolved.map { candidate ->
+            val pack = pairs.find { it.second == candidate }
+            val unit = pairs.find { it.first == candidate }
+            when {
+                pack != null -> candidate.copy(priceKind = PriceKind.REGULAR, packUnits = pack.third, minQuantityMilli = 1_000L)
+                unit != null -> candidate.copy(priceKind = PriceKind.WHOLESALE, minQuantityMilli = unit.third * 1_000L)
+                else -> candidate
+            }
+        }
             .distinctBy { Triple(it.priceCents, it.priceKind, it.minQuantityMilli) }
             .sortedWith(
                 compareBy<OcrPriceCandidate> { it.priceKind == PriceKind.STRIKETHROUGH_OLD }
@@ -171,7 +198,7 @@ object OcrPriceCandidateParser {
             selectable.size == 1 -> selectable.first()
             preference == OcrPricePreference.ASK -> null
             preference == OcrPricePreference.REGULAR ->
-                selectable.filter { it.priceKind == PriceKind.REGULAR }.minByOrNull { it.priceCents }
+                selectable.filter { it.priceKind == PriceKind.REGULAR && it.packUnits == null }.minByOrNull { it.priceCents }
                     ?: selectable.minByOrNull { it.priceCents }
             preference == OcrPricePreference.LOWEST ->
                 selectable.minByOrNull { it.priceCents }
