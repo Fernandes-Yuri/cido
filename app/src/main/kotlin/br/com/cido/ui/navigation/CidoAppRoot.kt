@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.animation.Crossfade
 import br.com.cido.core.designsystem.components.CidoIcons
 import androidx.compose.material3.Icon
@@ -27,7 +26,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -365,29 +363,6 @@ private fun CidoMainScaffold(
     Scaffold(
         containerColor = CidoTheme.neutrals.bgCanvas,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            if (currentTab == CidoTab.EXTRATO) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
-                ) {
-                    SmallFloatingActionButton(
-                        onClick = { onShowFabMenuChange(true) },
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ) {
-                        Icon(CidoIcons.Add, contentDescription = "Mais opções de lançamento")
-                    }
-                    FloatingActionButton(
-                        onClick = { onShowOcrScannerChange(true) },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ) {
-                        Icon(CidoIcons.Scan, contentDescription = "Escanear etiqueta (OCR)")
-                    }
-                }
-            }
-        },
         bottomBar = {
             NavigationBar(
                 containerColor = CidoTheme.neutrals.bgSurface,
@@ -515,6 +490,8 @@ private fun CidoMainScaffold(
                     )
 
                     CidoTab.EXTRATO -> ExtratoScreen(
+                        onAdd = { onShowFabMenuChange(true) },
+                        onScan = { onShowOcrScannerChange(true) },
                         appState = appState,
                         hideBalances = activeProfile.hideBalancesDefault,
                         accounts = allAccounts,

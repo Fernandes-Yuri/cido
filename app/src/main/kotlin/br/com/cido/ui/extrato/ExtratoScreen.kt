@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import br.com.cido.core.designsystem.components.CidoIcons
 import br.com.cido.core.designsystem.components.CidoSurfaceCard
@@ -92,6 +93,8 @@ enum class ExtratoFilter(val label: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ExtratoScreen(
+    onAdd: () -> Unit,
+    onScan: () -> Unit,
     appState: CidoAppState,
     hideBalances: Boolean,
     accounts: List<AccountEntity> = emptyList(),
@@ -158,12 +161,20 @@ fun ExtratoScreen(
             start = CidoSpacing.lg,
             end = CidoSpacing.lg,
             top = CidoSpacing.md,
-            bottom = 96.dp,
+            bottom = 20.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(CidoSpacing.md),
     ) {
         item {
-            Text("Extrato", style = CidoTextStyles.headline, color = neutrals.textPrimary)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Extrato", Modifier.weight(1f), style = CidoTextStyles.headline, color = neutrals.textPrimary)
+                IconButton(onClick = onAdd) {
+                    Icon(CidoIcons.Add, "Mais opções de lançamento", tint = MaterialTheme.colorScheme.primary)
+                }
+                IconButton(onClick = onScan) {
+                    Icon(CidoIcons.Scan, "Escanear etiqueta (OCR)", tint = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
 
         if (openShoppingSession != null && openShoppingItems.isNotEmpty()) {

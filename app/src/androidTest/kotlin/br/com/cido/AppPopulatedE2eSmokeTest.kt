@@ -84,7 +84,7 @@ class AppPopulatedE2eSmokeTest {
                         Triple("Bilhete mensal", "cat_transporte", 22_700L),
                         Triple("Aluguel", "cat_moradia", 132_000L),
                     ).forEachIndexed { index, (merchant, category, amount) ->
-                        val date = month.atDay(5 - index).atTime(12, 0).toInstant(ZoneOffset.ofHours(-3)).toEpochMilli()
+                        val date = month.atDay(5 - index / 2).atTime(12 - index, 0).toInstant(ZoneOffset.ofHours(-3)).toEpochMilli()
                         testContainer.repository.ingestTransaction(
                             IngestTransactionRequest(
                                 accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID, amountCents = amount,
@@ -128,11 +128,13 @@ class AppPopulatedE2eSmokeTest {
                     tab("Consultor")
                     await("Consultor Local")
                     val list = compose.onNodeWithTag("consultor-list")
-                    list.performScrollToNode(hasText("Despesas por categoria"))
+                    list.performScrollToIndex(2)
+                    compose.onNodeWithText("Despesas por categoria").assertIsDisplayed()
                     await("Total")
                     record("$mode-05-categorias")
-                    list.performScrollToNode(hasText("Evolução mensal"))
-                    compose.onNodeWithText("Evolução mensal").performScrollTo()
+                    list.performScrollToIndex(3)
+                    compose.onNodeWithText("Evolução mensal").assertIsDisplayed()
+                    compose.waitForIdle()
                     record("$mode-06-evolucao")
                     tab("Cofre")
                     await("Saúde do cofre")
