@@ -344,6 +344,7 @@ private fun CidoMainScaffold(
     val installmentEntries by appState.installmentEntries.collectAsState(initial = emptyList())
     val recurringBills by appState.recurringBills.collectAsState(initial = emptyList())
     val recurringOccurrences by appState.recurringOccurrences.collectAsState(initial = emptyList())
+    var importsOnly by remember { mutableStateOf(false) }
     var showInstallmentDialog by remember { mutableStateOf(false) }
     var showRecurringDialog by remember { mutableStateOf(false) }
     var editingRecurringBill by remember { mutableStateOf<RecurringBillEntity?>(null) }
@@ -363,7 +364,7 @@ private fun CidoMainScaffold(
         containerColor = CidoTheme.neutrals.bgCanvas,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
-            if (currentTab == CidoTab.RESUMO || currentTab == CidoTab.EXTRATO) {
+            if (currentTab == CidoTab.EXTRATO) {
                 Column(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
@@ -421,6 +422,14 @@ private fun CidoMainScaffold(
         ) {
             when (currentTab) {
                 CidoTab.RESUMO -> ResumoScreen(
+                    profile = activeProfile,
+                    onManual = { onShowManualDialogChange(true) },
+                    onScan = { onShowOcrScannerChange(true) },
+                    onImport = { importsOnly = true },
+                    onReview = {
+                        onSelectExtratoFilter(ExtratoFilter.REVIEW)
+                        onSelectTab(CidoTab.EXTRATO)
+                    },
                     appState = appState,
                     yearMonth = yearMonth,
                     hideBalances = activeProfile.hideBalancesDefault,
@@ -558,6 +567,18 @@ private fun CidoMainScaffold(
             initialOpenCart = openScannerInCart,
             onDismiss = { onShowOcrScannerChange(false) },
         )
+    }
+
+    if (importsOnly) {
+        ModalBottomSheet(onDismissRequest = { importsOnly = false }) {
+            Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                Text("Importar", style = CidoTextStyles.headline)
+                listOf("Extrato OFX" to onLaunchOfx, "Planilha CSV" to onLaunchCsv,
+                    "Comprovante em PDF ou foto" to onLaunchReceipt).forEach { (label, open) ->
+                    TextButton(onClick = { importsOnly = false; open() }) { Text(label) }
+                }
+            }
+        }
     }
 
     if (showFabMenu) {

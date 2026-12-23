@@ -1,5 +1,13 @@
 package br.com.cido.ui.resumo
 
+import br.com.cido.core.domain.model.*
+import br.com.cido.core.designsystem.components.CidoSurfaceCard
+import br.com.cido.core.data.local.entity.LocalProfileEntity
+import br.com.cido.ui.contas.AccountsCardsSheet
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -80,6 +88,11 @@ import br.com.cido.core.designsystem.components.MetricGrid
 
 @Composable
 fun ResumoScreen(
+    profile: LocalProfileEntity,
+    onManual: () -> Unit,
+    onScan: () -> Unit,
+    onImport: () -> Unit,
+    onReview: () -> Unit,
     appState: CidoAppState,
     yearMonth: String,
     hideBalances: Boolean,
@@ -191,7 +204,7 @@ fun ResumoScreen(
         spentByCategory.values.maxOrNull() ?: 0L,
         budgets.sumOf { spentByCategory[it.categoryId] ?: 0L }, budgets.sumOf { it.limitCents },
         goals.sumOf { it.currentCents }, goals.sumOf { it.targetCents }, basket,
-        freeBalance = freeBalance,
+        freeBalance = null,
     )
     val categoryMap = remember(categories) { categories.associateBy { it.id } }
     val expenseParents = remember(categories) {
@@ -203,6 +216,19 @@ fun ResumoScreen(
     var showGoalDialog by remember { mutableStateOf(false) }
     var contributeTarget by remember { mutableStateOf<GoalEntity?>(null) }
     var editingGoal by remember { mutableStateOf<GoalEntity?>(null) }
+
+    val layout = remember(profile.dashboardLayoutJson) { DashboardLayoutConfig.parse(profile.dashboardLayoutJson) }
+    val complete = profile.experienceMode == ExperienceMode.COMPLETE.name
+    val scope = rememberCoroutineScope()
+    var organizing by remember { mutableStateOf(false) }
+    var managingAccounts by remember { mutableStateOf(false) }
+    if (managingAccounts) AccountsCardsSheet(appState, accounts) { managingAccounts = false }
+    if (organizing) OrganizeDashboard(layout, { organizing = false }) { updated ->
+        scope.launch {
+            appState.updateProfile { it.copy(dashboardLayoutJson = updated.toJson()) }
+            organizing = false
+        }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -217,84 +243,11 @@ fun ResumoScreen(
         verticalArrangement = Arrangement.spacedBy(CidoSpacing.md),
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = onPreviousMonth) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Mês anterior")
-                    }
-                    Text(
-                        text = PtBrNormalizer.formatYearMonthPtBr(yearMonth),
-                        style = CidoTextStyles.title,
-                        color = neutrals.textPrimary,
-                    )
-                    IconButton(onClick = onNextMonth) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Próximo mês")
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onToggleHideBalances) {
-                        Text(if (hideBalances) "Mostrar" else "Ocultar")
-                    }
-                    if (flagSecureEnabled) {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = "Proteção de tela ativa",
-                            tint = semantics.neutralInfo,
-                            modifier = Modifier.padding(end = CidoSpacing.xs),
-                        )
-                    }
-                }
-            }
+            ResumoHeading(profile.displayName, yearMonth, hideBalances, flagSecureEnabled,
+                onPreviousMonth, onNextMonth, onToggleHideBalances, { organizing = true })
         }
-
-        item {
-            Surface(
-                shape = CidoShapes.card,
-                color = neutrals.bgSurface,
-                border = BorderStroke(1.dp, neutrals.borderHairline),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(CidoSpacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.md),
-                ) {
-                    Text("Saldo mensal", style = CidoTextStyles.label, color = neutrals.textSecondary)
-                    MoneyText(
-                        amountCents = netBalance,
-                        masked = hideBalances,
-                        style = CidoTextStyles.moneyHero,
-                        color = if (netBalance >= 0L) neutrals.textPrimary else semantics.expense,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("↑ Receitas", style = CidoTextStyles.label, color = semantics.income)
-                            MoneyText(
-                                amountCents = totalIncome,
-                                masked = hideBalances,
-                                style = CidoTextStyles.moneyRow,
-                                color = semantics.income,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text("↓ Despesas", style = CidoTextStyles.label, color = semantics.expense)
-                            MoneyText(
-                                amountCents = totalExpense,
-                                masked = hideBalances,
-                                style = CidoTextStyles.moneyRow,
-                                color = semantics.expense,
-                            )
-                        }
-                    }
-                }
-            }
-        }
+        item { ResumoHeroCard(netBalance, totalIncome, totalExpense, freeBalance, hideBalances) }
+        item { QuickActionsRow(onManual, onScan, onImport) { managingAccounts = true } }
 
         if (openShoppingSession != null && openShoppingItems.isNotEmpty()) {
             item {
@@ -339,145 +292,167 @@ fun ResumoScreen(
             }
         }
 
-        if (freeBalance.hasCommitments) {
-            item { FreeBalanceCard(breakdown = freeBalance, hideBalances = hideBalances) }
-        }
-
-        if (metrics.isNotEmpty()) item { MetricGrid(metrics, hideBalances) }
-
-        item {
-            RecurringBillsSection(
-                yearMonth = yearMonth,
-                hideBalances = hideBalances,
-                bills = recurringBills,
-                occurrences = recurringOccurrences,
-                transactions = transactions,
-                onNewBill = onNewRecurringBill,
-                onEditBill = onEditRecurringBill,
-                onTogglePauseBill = onTogglePauseRecurringBill,
-                onEndBill = onEndRecurringBill,
-                onPayOccurrence = onPayRecurringOccurrence,
-            )
-        }
-
-        if (accounts.any { it.accountType == "CREDIT" } || installmentEntries.isNotEmpty()) {
-            item {
-                InvoicesOverviewSection(
-                    yearMonth = yearMonth,
-                    hideBalances = hideBalances,
-                    accounts = accounts,
-                    plans = installmentPlans,
-                    entries = installmentEntries,
-                    transactions = transactions,
-                    onNewInstallment = onNewInstallment,
-                    onMarkInvoicePaid = onMarkInvoicePaid,
-                    onReconcileEntry = onReconcileInstallment,
-                    onEditFuture = onEditFutureInstallments,
-                    onCancelFuture = onCancelFutureInstallments,
-                )
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Limites do mês", style = CidoTextStyles.title, color = neutrals.textPrimary)
-                TextButton(onClick = { showBudgetDialog = true }) { Text("Definir limite") }
-            }
-        }
-
-        if (budgets.isEmpty()) {
-            item {
-                Text(
-                    "Nenhum limite mensal definido para ${PtBrNormalizer.formatYearMonthPtBr(yearMonth)}.",
-                    style = CidoTextStyles.body,
-                    color = neutrals.textSecondary,
-                )
-            }
-        } else {
-            items(budgets, key = { it.id }) { budget ->
-                Surface(
-                    shape = CidoShapes.card,
-                    color = neutrals.bgSurface,
-                    border = BorderStroke(1.dp, neutrals.borderHairline),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { editingBudget = budget },
-                ) {
-                    BudgetProgressBar(
-                        categoryName = categoryMap[budget.categoryId]?.name ?: "Categoria",
-                        spentCents = spentByCategory[budget.categoryId] ?: 0L,
-                        limitCents = budget.limitCents,
-                        warnPercent = budget.warnPercent,
-                        alertPercent = budget.alertPercent,
-                        masked = hideBalances,
-                        modifier = Modifier.padding(CidoSpacing.lg),
-                    )
-                }
-            }
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Metas", style = CidoTextStyles.title, color = neutrals.textPrimary)
-                TextButton(onClick = { showGoalDialog = true }) { Text("Nova meta") }
-            }
-        }
-
-        if (goals.isEmpty()) {
-            item {
-                Text(
-                    "Nenhuma meta ativa. Crie uma reserva ou objetivo pessoal.",
-                    style = CidoTextStyles.body,
-                    color = neutrals.textSecondary,
-                )
-            }
-        } else {
-            items(goals, key = { it.id }) { goal ->
-                val pct = if (goal.targetCents <= 0L) 0f else (goal.currentCents.toFloat() / goal.targetCents.toFloat()).coerceIn(0f, 1f)
-                Surface(
-                    shape = CidoShapes.card,
-                    color = neutrals.bgSurface,
-                    border = BorderStroke(1.dp, neutrals.borderHairline),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { contributeTarget = goal },
-                ) {
-                    Column(
-                        modifier = Modifier.padding(CidoSpacing.lg),
-                        verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(goal.name, style = CidoTextStyles.body, color = neutrals.textPrimary)
-                            Text("${(pct * 100).toInt()}%", style = CidoTextStyles.label.copy(fontFeatureSettings = "tnum"), color = semantics.income)
+        layout.items.filter { it.visible }.forEach { setting ->
+            when (setting.block) {
+                DashboardBlock.KPIS -> item {
+                    if (confirmedTxs.isEmpty()) {
+                        val review = monthTxs.any { it.status == TransactionStatus.PENDING_REVIEW.name }
+                        CidoSurfaceCard {
+                            Text(if (review) "Confirme seus lançamentos" else "Seu mês começa aqui", style = CidoTextStyles.title)
+                            Text("Os indicadores aparecem após a primeira receita ou despesa confirmada.")
+                            TextButton(onClick = if (review) onReview else onManual) {
+                                Text(if (review) "Revisar pendentes" else "Lançar agora")
+                            }
                         }
-                        LinearProgressIndicator(
-                            progress = { pct },
-                            color = semantics.income,
-                            trackColor = neutrals.bgSurfaceMuted,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp),
+                    } else if (metrics.isNotEmpty()) MetricGrid(metrics, hideBalances)
+                }
+                DashboardBlock.RECURRING -> if (complete || recurringBills.isNotEmpty() || recurringOccurrences.isNotEmpty()) {
+                    item {
+                        RecurringBillsSection(
+                            yearMonth = yearMonth,
+                            hideBalances = hideBalances,
+                            bills = recurringBills,
+                            occurrences = recurringOccurrences,
+                            transactions = transactions,
+                            onNewBill = onNewRecurringBill,
+                            onEditBill = onEditRecurringBill,
+                            onTogglePauseBill = onTogglePauseRecurringBill,
+                            onEndBill = onEndRecurringBill,
+                            onPayOccurrence = onPayRecurringOccurrence,
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            MoneyText(goal.currentCents, hideBalances, style = CidoTextStyles.label, color = neutrals.textSecondary)
-                            MoneyText(goal.targetCents, hideBalances, style = CidoTextStyles.label, color = neutrals.textSecondary)
+                    }
+                }
+                DashboardBlock.INVOICES -> {
+                    if (complete || accounts.any { it.accountType == "CREDIT" } || installmentEntries.isNotEmpty()) {
+                        item {
+                            InvoicesOverviewSection(
+                                yearMonth = yearMonth,
+                                hideBalances = hideBalances,
+                                accounts = accounts,
+                                plans = installmentPlans,
+                                entries = installmentEntries,
+                                transactions = transactions,
+                                onNewInstallment = onNewInstallment,
+                                onMarkInvoicePaid = onMarkInvoicePaid,
+                                onReconcileEntry = onReconcileInstallment,
+                                onEditFuture = onEditFutureInstallments,
+                                onCancelFuture = onCancelFutureInstallments,
+                            )
                         }
                     }
                 }
+                DashboardBlock.BUDGETS -> if (complete || budgets.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Limites do mês", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                            TextButton(onClick = { showBudgetDialog = true }) { Text("Definir limite") }
+                        }
+                    }
+
+                    if (budgets.isEmpty()) {
+                        item {
+                            Text(
+                                "Nenhum limite mensal definido para ${PtBrNormalizer.formatYearMonthPtBr(yearMonth)}.",
+                                style = CidoTextStyles.body,
+                                color = neutrals.textSecondary,
+                            )
+                        }
+                    } else {
+                        items(budgets, key = { it.id }) { budget ->
+                            CidoSurfaceCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { editingBudget = budget },
+                            ) {
+                                BudgetProgressBar(
+                                    categoryName = categoryMap[budget.categoryId]?.name ?: "Categoria",
+                                    spentCents = spentByCategory[budget.categoryId] ?: 0L,
+                                    limitCents = budget.limitCents,
+                                    warnPercent = budget.warnPercent,
+                                    alertPercent = budget.alertPercent,
+                                    masked = hideBalances,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
+                    }
+                }
+                DashboardBlock.GOALS -> if (complete || goals.isNotEmpty()) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Metas", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                            TextButton(onClick = { showGoalDialog = true }) { Text("Nova meta") }
+                        }
+                    }
+
+                    if (goals.isEmpty()) {
+                        item {
+                            Text(
+                                "Nenhuma meta ativa. Crie uma reserva ou objetivo pessoal.",
+                                style = CidoTextStyles.body,
+                                color = neutrals.textSecondary,
+                            )
+                        }
+                    } else {
+                        items(goals, key = { it.id }) { goal ->
+                            val basisPoints = if (goal.targetCents <= 0L) 0 else (
+                                (goal.currentCents.coerceIn(0L, goal.targetCents).toBigInteger() * 10000.toBigInteger()) /
+                                    goal.targetCents.toBigInteger()
+                            ).toInt()
+                            CidoSurfaceCard(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { contributeTarget = goal },
+                            ) {
+                                Column(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        Text(goal.name, style = CidoTextStyles.body, color = neutrals.textPrimary)
+                                        Text("${basisPoints / 100}%", style = CidoTextStyles.label.copy(fontFeatureSettings = "tnum"), color = semantics.income)
+                                    }
+                                    LinearProgressIndicator(
+                                        progress = { basisPoints / 10000f },
+                                        color = semantics.income,
+                                        trackColor = neutrals.bgSurfaceMuted,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(6.dp),
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                    ) {
+                                        MoneyText(goal.currentCents, hideBalances, style = CidoTextStyles.label, color = neutrals.textSecondary)
+                                        MoneyText(goal.targetCents, hideBalances, style = CidoTextStyles.label, color = neutrals.textSecondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                if ((!complete && recurringBills.isEmpty()) || !layout.items.first { it.block == DashboardBlock.RECURRING }.visible) {
+                    TextButton(onClick = onNewRecurringBill) { Text("Conta fixa") }
+                }
+                if (budgets.isEmpty() && !complete) TextButton(onClick = { showBudgetDialog = true }) { Text("Limite") }
+                if (goals.isEmpty() && !complete) TextButton(onClick = { showGoalDialog = true }) { Text("Meta") }
+                if (accounts.any { it.accountType == "CREDIT" } && !layout.items.first { it.block == DashboardBlock.INVOICES }.visible) TextButton(onClick = onNewInstallment) { Text("Parcelar") }
             }
         }
 
@@ -488,7 +463,7 @@ fun ResumoScreen(
         if (monthTxs.isEmpty()) {
             item {
                 Text(
-                    "Nenhum lançamento neste mês. Use o carrinho para escanear etiquetas ou o botão + para registrar e importar.",
+                    "Os lançamentos deste mês aparecerão aqui.",
                     style = CidoTextStyles.body,
                     color = neutrals.textSecondary,
                 )
