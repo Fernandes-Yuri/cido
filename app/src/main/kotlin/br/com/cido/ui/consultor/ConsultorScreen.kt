@@ -17,7 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import br.com.cido.core.designsystem.components.OfflineCharts
+import br.com.cido.core.designsystem.components.CategoryDonutChart
+import br.com.cido.core.designsystem.components.MonthlyEvolutionChart
 import br.com.cido.core.data.local.entity.TransactionEntity
 import br.com.cido.core.domain.model.AdaptiveMetrics
 import br.com.cido.core.domain.model.CategoryTotal
@@ -180,7 +181,8 @@ fun ConsultorScreen(
         }
 
         if (!showPriceHistory) {
-            item { OfflineCharts(top, months, hideBalances) }
+            item { CategoryDonutChart(top, hideBalances) }
+            item { MonthlyEvolutionChart(months, hideBalances) }
         }
         if (showPriceHistory) {
             item {

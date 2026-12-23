@@ -26,38 +26,38 @@ import br.com.cido.ui.state.CidoAppState
 @Composable
 internal fun DriveFilesDialog(refs: List<BackupRemoteRef>, dismiss: () -> Unit, choose: (BackupRemoteRef) -> Unit) {
     val neutrals = CidoTheme.neutrals
-        AlertDialog(
-            onDismissRequest = { dismiss() },
-            title = { Text("Backups no Google Drive") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs)) {
-                    refs.forEach { ref ->
-                        val dateLabel = ref.modifiedAtEpochMs?.let(CidoAppState::formatShortDatePtBr) ?: "Data desconhecida"
-                        val sizeKb = ref.byteSize?.let { "${it / 1024L} KB" }.orEmpty()
-                        OutlinedButton(
-                            onClick = {
-                                dismiss()
-                                choose(ref)
-                            },
-                            shape = CidoShapes.control,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = CidoSpacing.minTouchTarget),
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Text(ref.fileName, style = CidoTextStyles.body, maxLines = 1)
-                                Text(
-                                    listOfNotNull(dateLabel, sizeKb.takeIf { it.isNotEmpty() }).joinToString(" • "),
-                                    style = CidoTextStyles.label,
-                                    color = neutrals.textSecondary,
-                                )
-                            }
+    AlertDialog(
+        onDismissRequest = { dismiss() },
+        title = { Text("Backups no Google Drive") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs)) {
+                refs.forEach { ref ->
+                    val dateLabel = ref.modifiedAtEpochMs?.let(CidoAppState::formatShortDatePtBr) ?: "Data desconhecida"
+                    val sizeKb = ref.byteSize?.let { "${it / 1024L} KB" }.orEmpty()
+                    OutlinedButton(
+                        onClick = {
+                            dismiss()
+                            choose(ref)
+                        },
+                        shape = CidoShapes.control,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CidoSpacing.minTouchTarget),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(ref.fileName, style = CidoTextStyles.body, maxLines = 1)
+                            Text(
+                                listOfNotNull(dateLabel, sizeKb.takeIf { it.isNotEmpty() }).joinToString(" • "),
+                                style = CidoTextStyles.label,
+                                color = neutrals.textSecondary,
+                            )
                         }
                     }
                 }
-            },
-            confirmButton = {
-                TextButton(onClick = { dismiss() }) { Text("Fechar") }
-            },
-        )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { dismiss() }) { Text("Fechar") }
+        },
+    )
 }

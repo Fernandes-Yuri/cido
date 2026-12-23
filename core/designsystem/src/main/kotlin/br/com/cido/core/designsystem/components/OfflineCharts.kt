@@ -30,13 +30,6 @@ import java.math.BigDecimal
 import java.text.NumberFormat
 import java.util.Locale
 
-@Composable
-fun OfflineCharts(categories: List<CategoryTotal>, months: List<MonthTotals>, masked: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        CategoryDonutChart(categories, masked)
-        MonthlyEvolutionChart(months, masked)
-    }
-}
 
 @Composable
 fun CategoryDonutChart(categories: List<CategoryTotal>, masked: Boolean) {

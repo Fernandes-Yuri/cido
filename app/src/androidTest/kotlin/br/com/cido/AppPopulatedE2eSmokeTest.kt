@@ -48,7 +48,8 @@ class AppPopulatedE2eSmokeTest {
     }
 
     private fun tab(label: String) {
-        compose.onNodeWithContentDescription(label).performClick()
+        println("UI · $label")
+        compose.onNodeWithTag("tab-$label").performClick()
         compose.waitForIdle()
     }
 
