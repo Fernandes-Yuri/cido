@@ -46,7 +46,7 @@
     </queries>
 
     <application
-        android:name=".JotaApplication"
+        android:name=".CidoApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
@@ -54,12 +54,12 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Jota">
+        android:theme="@style/Theme.Cido">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.Jota">
+            android:theme="@style/Theme.Cido">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -67,7 +67,7 @@
         </activity>
 
         <service
-            android:name=".nls.JotaNotificationListenerService"
+            android:name=".nls.CidoNotificationListenerService"
             android:exported="true"
             android:label="@string/nls_service_label"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

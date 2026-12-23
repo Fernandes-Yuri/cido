@@ -1,0 +1,875 @@
+package br.com.cido.core.data.local
+
+import android.database.sqlite.SQLiteConstraintException
+import androidx.room.testing.MigrationTestHelper
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import br.com.cido.core.data.local.entity.AccountEntity
+import br.com.cido.core.data.local.entity.BudgetEntity
+import br.com.cido.core.data.local.entity.GoalEntity
+import br.com.cido.core.data.local.entity.LocalProfileEntity
+import br.com.cido.core.data.local.entity.ProductAliasEntity
+import br.com.cido.core.data.local.entity.RecurringBillEntity
+import br.com.cido.core.data.local.entity.ShoppingSessionEntity
+import br.com.cido.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.cido.core.data.local.entity.TransactionSourceEntity
+import br.com.cido.core.data.repository.IngestResult
+import br.com.cido.core.data.repository.IngestTransactionRequest
+import br.com.cido.core.data.repository.CidoRepository
+import br.com.cido.core.domain.catalog.DefaultPfCategories
+import br.com.cido.core.domain.model.DuplicateStatus
+import br.com.cido.core.domain.model.EntityId
+import br.com.cido.core.domain.model.SourceType
+import br.com.cido.core.domain.model.TransactionDirection
+import br.com.cido.core.domain.model.TransactionStatus
+import br.com.cido.core.domain.recurring.RecurrenceSeriesStatus
+import java.nio.charset.StandardCharsets
+import java.time.LocalDate
+import java.time.YearMonth
+import kotlinx.coroutines.runBlocking
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class CidoDatabaseMigrationSmokeTest {
+    private val testDbName = "cido-migration-v1-v2.db"
+    private val testPassphrase = "synthetic-ci-passphrase-v1".toByteArray(StandardCharsets.UTF_8)
+
+    init {
+        CidoDatabaseFactory.ensureSqlCipherLoaded()
+    }
+
+    @get:Rule
+    val helper: MigrationTestHelper = MigrationTestHelper(
+        InstrumentationRegistry.getInstrumentation(),
+        CidoDatabase::class.java,
+        emptyList(),
+        SupportOpenHelperFactory(testPassphrase.copyOf()),
+    )
+
+    @After
+    fun cleanup() {
+        InstrumentationRegistry.getInstrumentation().targetContext.deleteDatabase(testDbName)
+    }
+
+    @Test
+    fun migrateV1ToV2WithSqlCipher_preservesProfile_seedsIdempotently_andEnforcesIntegrity() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+
+        helper.createDatabase(testDbName, 1).use { sqliteDb ->
+            sqliteDb.execSQL(
+                """
+                INSERT INTO local_profile (
+                    id, device_uuid, display_name, theme_preset, theme_mode,
+                    dynamic_color_enabled, flag_secure_enabled, biometric_lock_enabled,
+                    biometric_grace_seconds, ocr_price_preference, hide_balances_default,
+                    onboarding_completed_at, created_at, updated_at
+                ) VALUES (
+                    'local', '00000000-0000-4000-8000-000000000001', 'Yuri', 'DEEP_EMERALD', 'DARK',
+                    0, 1, 0,
+                    60, 'ASK', 0,
+                    NULL, 1766335000000, 1766335000000
+                )
+                """.trimIndent(),
+            )
+        }
+
+        helper.runMigrationsAndValidate(
+            testDbName,
+            2,
+            true,
+            CidoMigrations.MIGRATION_1_2,
+        ).close()
+
+        helper.runMigrationsAndValidate(
+            testDbName,
+            3,
+            true,
+            CidoMigrations.MIGRATION_2_3,
+        ).close()
+
+        helper.runMigrationsAndValidate(
+            testDbName,
+            4,
+            true,
+            CidoMigrations.MIGRATION_3_4,
+        ).close()
+
+        helper.runMigrationsAndValidate(
+            testDbName,
+            5,
+            true,
+            CidoMigrations.MIGRATION_4_5,
+        ).close()
+
+        helper.runMigrationsAndValidate(
+            testDbName,
+            6,
+            true,
+            CidoMigrations.MIGRATION_5_6,
+        ).close()
+
+        val dbFile = context.getDatabasePath(testDbName)
+        val header = dbFile.inputStream().use { stream ->
+            val buffer = ByteArray(16)
+            stream.read(buffer)
+            String(buffer, StandardCharsets.US_ASCII)
+        }
+        assertFalse(
+            "Database file header must be encrypted by SQLCipher, not plaintext SQLite",
+            header.startsWith("SQLite format 3"),
+        )
+
+        val db = CidoDatabaseFactory.open(
+            context = context,
+            passphrase = testPassphrase,
+            databaseName = testDbName,
+        )
+        try {
+            val profile = db.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
+            assertNotNull(profile)
+            assertEquals("Yuri", profile?.displayName)
+            assertEquals("DEEP_EMERALD", profile?.themePreset)
+            assertEquals(true, profile?.flagSecureEnabled)
+            assertEquals(60, profile?.biometricGraceSeconds)
+
+            // Idempotent initial seed
+            CidoInitialSeeder.seedIfNeeded(db, nowEpochMs = 1_766_335_000_000L)
+            CidoInitialSeeder.seedIfNeeded(db, nowEpochMs = 1_766_335_100_000L)
+            assertEquals(1, db.accountDao().listActive().size)
+            assertEquals(DefaultPfCategories.ALL.size, db.categoryDao().listAll().size)
+
+            val repo = CidoRepository(db)
+            val baseTime = 1_766_335_000_000L
+
+            // Create OCR shopping session and finalize into consolidated transaction
+            val sessionId = EntityId.newUuidV4()
+            db.shoppingSessionDao().upsertSession(
+                ShoppingSessionEntity(
+                    id = sessionId,
+                    storeName = "Supermercado Exemplo",
+                    startedAt = baseTime,
+                ),
+            )
+            db.shoppingSessionDao().upsertItem(
+                ShoppingSessionItemEntity(
+                    id = EntityId.newUuidV4(),
+                    sessionId = sessionId,
+                    label = "Cafe 500g",
+                    unitPriceCents = 1_890L,
+                    quantityMilli = 2_000L,
+                    lineTotalCents = 3_780L,
+                    priceKind = "REGULAR",
+                    createdAt = baseTime,
+                ),
+            )
+            val ocrTxId = repo.finalizeShoppingSession(
+                sessionId = sessionId,
+                accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                categoryId = DefaultPfCategories.ALIMENTACAO.id,
+                subcategoryId = DefaultPfCategories.ALIMENTACAO_MERCADO.id,
+                nowEpochMs = baseTime,
+            )
+            assertNotNull(ocrTxId)
+
+            // Partial unique index rejects duplicate non-null (OFX, FITID)
+            val ofxInsert = repo.ingestTransaction(
+                IngestTransactionRequest(
+                    accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    amountCents = 3_780L,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = baseTime + 3_600_000L,
+                    counterpartyRaw = "CBLC VAREJO MATRIZ",
+                    sourceType = SourceType.OFX,
+                    externalId = "FITID-ABC",
+                    payloadHash = "hash-ofx-1",
+                ),
+                nowEpochMs = baseTime + 3_600_000L,
+            )
+            assertTrue(ofxInsert is IngestResult.Inserted)
+            val insertedOfx = ofxInsert as IngestResult.Inserted
+            assertEquals(1, insertedOfx.duplicateCandidatesCreated)
+
+            var constraintRejected = false
+            try {
+                db.transactionSourceDao().insert(
+                    TransactionSourceEntity(
+                        id = EntityId.newUuidV4(),
+                        transactionId = insertedOfx.transactionId,
+                        sourceType = SourceType.OFX.name,
+                        externalId = "FITID-ABC",
+                        payloadHash = "hash-ofx-different",
+                        ingestedAt = baseTime + 4_000_000L,
+                    ),
+                )
+            } catch (e: RuntimeException) {
+                constraintRejected = e is SQLiteConstraintException ||
+                    e.javaClass.simpleName == "SQLiteConstraintException" ||
+                    e.cause is SQLiteConstraintException ||
+                    (e.message?.contains("UNIQUE constraint failed", ignoreCase = true) == true)
+                if (!constraintRejected) throw e
+            }
+            assertTrue("Partial unique index must reject duplicate (OFX, FITID)", constraintRejected)
+
+            // Multiple NULL external_id values are allowed
+            db.transactionSourceDao().insert(
+                TransactionSourceEntity(
+                    id = EntityId.newUuidV4(),
+                    transactionId = insertedOfx.transactionId,
+                    sourceType = SourceType.CSV.name,
+                    externalId = null,
+                    payloadHash = "hash-csv-null-1",
+                    ingestedAt = baseTime + 4_000_000L,
+                ),
+            )
+            db.transactionSourceDao().insert(
+                TransactionSourceEntity(
+                    id = EntityId.newUuidV4(),
+                    transactionId = insertedOfx.transactionId,
+                    sourceType = SourceType.CSV.name,
+                    externalId = null,
+                    payloadHash = "hash-csv-null-2",
+                    ingestedAt = baseTime + 4_000_000L,
+                ),
+            )
+
+            // Atomic merge keeps banking tx canonical and preserves OCR provenance & session link
+            val openDups = db.duplicateCandidateDao().listOpen()
+            assertEquals(1, openDups.size)
+            val merged = repo.mergeDuplicatePair(
+                duplicateCandidateId = openDups.first().id,
+                keepPrimary = false,
+                nowEpochMs = baseTime + 5_000_000L,
+            )
+            assertTrue(merged)
+            val absorbedOcr = db.transactionDao().getById(ocrTxId!!)
+            assertEquals(TransactionStatus.MERGED.name, absorbedOcr?.status)
+            assertEquals(insertedOfx.transactionId, absorbedOcr?.mergedIntoId)
+            val canonicalSources = db.transactionSourceDao().listForTransaction(insertedOfx.transactionId)
+            assertTrue(canonicalSources.any { it.sourceType == SourceType.OCR_SESSION.name })
+            assertTrue(canonicalSources.any { it.sourceType == SourceType.OFX.name })
+            val sessionAfterMerge = db.shoppingSessionDao().getById(sessionId)
+            assertEquals(insertedOfx.transactionId, sessionAfterMerge?.transactionId)
+            assertEquals(DuplicateStatus.MERGED.name, db.duplicateCandidateDao().getById(openDups.first().id)?.status)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun migrateV2ToV3WithSqlCipher_dropsLegacyPartialIndex_preservesShoppingItems_andSupportsAliases() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val v2DbName = "cido-migration-v2-v3.db"
+        context.deleteDatabase(v2DbName)
+        val baseTime = 1_766_335_000_000L
+
+        try {
+            helper.createDatabase(v2DbName, 2).use { sqliteDb ->
+                // Simulate production v1.0 DB containing the partial unique index (Issue #23).
+                sqliteDb.execSQL(CidoMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+                sqliteDb.execSQL(
+                    """
+                    INSERT INTO local_profile (
+                        id, device_uuid, display_name, theme_preset, theme_mode,
+                        dynamic_color_enabled, flag_secure_enabled, biometric_lock_enabled,
+                        biometric_grace_seconds, ocr_price_preference, hide_balances_default,
+                        onboarding_completed_at, created_at, updated_at
+                    ) VALUES (
+                        'local', '00000000-0000-4000-8000-000000000002', 'Usuario v2', 'SLATE_INDIGO', 'DARK',
+                        0, 1, 0,
+                        60, 'ASK', 0,
+                        $baseTime, $baseTime, $baseTime
+                    )
+                    """.trimIndent(),
+                )
+                sqliteDb.execSQL(
+                    """
+                    INSERT INTO shopping_sessions (id, transaction_id, store_name, status, total_cents, started_at, finished_at)
+                    VALUES ('sess-v2-1', NULL, 'Mercado Legado', 'COMPLETED', 2490, $baseTime, $baseTime)
+                    """.trimIndent(),
+                )
+                sqliteDb.execSQL(
+                    """
+                    INSERT INTO shopping_session_items (
+                        id, session_id, label, unit_price_cents, quantity_milli,
+                        line_total_cents, price_kind, min_qty_milli, ocr_candidates_json, created_at
+                    ) VALUES (
+                        'item-v2-1', 'sess-v2-1', 'Arroz Branco Tipo 1 Camil 5kg', 2490, 1000,
+                        2490, 'REGULAR', 1000, NULL, $baseTime
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            helper.runMigrationsAndValidate(
+                v2DbName,
+                3,
+                true,
+                CidoMigrations.MIGRATION_2_3,
+            ).close()
+
+            helper.runMigrationsAndValidate(
+                v2DbName,
+                4,
+                true,
+                CidoMigrations.MIGRATION_3_4,
+            ).close()
+
+            helper.runMigrationsAndValidate(
+                v2DbName,
+                5,
+                true,
+                CidoMigrations.MIGRATION_4_5,
+            ).close()
+
+            helper.runMigrationsAndValidate(
+                v2DbName,
+                6,
+                true,
+                CidoMigrations.MIGRATION_5_6,
+            ).close()
+
+            val db = CidoDatabaseFactory.open(
+                context = context,
+                passphrase = testPassphrase.copyOf(),
+                databaseName = v2DbName,
+            )
+            try {
+                val profile = db.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
+                assertEquals("Usuario v2", profile?.displayName)
+                assertEquals("LAST_PURCHASE", profile?.priceComparisonWindow)
+
+                // Existing v2 shopping items are preserved with expected defaults.
+                val legacyItems = db.shoppingSessionDao().listItems("sess-v2-1")
+                assertEquals(1, legacyItems.size)
+                assertEquals("Arroz Branco Tipo 1 Camil 5kg", legacyItems.first().label)
+                assertEquals("", legacyItems.first().canonicalProductKey)
+                assertEquals(false, legacyItems.first().isPerKg)
+
+                // Insert new structured v3 shopping session item & query completed history + distinct brands.
+                val v3SessionId = EntityId.newUuidV4()
+                db.shoppingSessionDao().upsertSession(
+                    ShoppingSessionEntity(
+                        id = v3SessionId,
+                        storeName = "Atacadão Sintético",
+                        status = "COMPLETED",
+                        totalCents = 2_690L,
+                        startedAt = baseTime + 86_400_000L,
+                        finishedAt = baseTime + 86_400_000L,
+                    ),
+                )
+                db.shoppingSessionDao().upsertItem(
+                    ShoppingSessionItemEntity(
+                        id = EntityId.newUuidV4(),
+                        sessionId = v3SessionId,
+                        label = "Arroz Branco Tipo 1 Tio João 5kg",
+                        unitPriceCents = 2_690L,
+                        quantityMilli = 1_000L,
+                        lineTotalCents = 2_690L,
+                        priceKind = "REGULAR",
+                        brandRaw = "Tio Joao",
+                        brandNorm = "tio joao",
+                        canonicalProductKey = "arroz branco tipo_1|m=5000000",
+                        massMg = 5_000_000L,
+                        createdAt = baseTime + 86_400_000L,
+                    ),
+                )
+
+                val history = db.shoppingSessionDao().getCompletedHistoryItems(limit = 20)
+                assertEquals(2, history.size)
+                assertEquals("Atacadão Sintético", history.first().storeName)
+                assertEquals(5_000_000L, history.first().massMg)
+                val brands = db.shoppingSessionDao().getDistinctBrands()
+                assertTrue("tio joao" in brands)
+
+                // Partial unique index must still be active after normal Room open callback.
+                CidoInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val repo = CidoRepository(db)
+                val first = repo.ingestTransaction(
+                    IngestTransactionRequest(
+                        accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                        amountCents = 2_690L,
+                        direction = TransactionDirection.EXPENSE,
+                        occurredAtEpochMs = baseTime + 86_400_000L,
+                        counterpartyRaw = "Atacadão Sintético",
+                        sourceType = SourceType.OFX,
+                        externalId = "FITID-V3-DUP",
+                        payloadHash = "hash-v3-1",
+                    ),
+                    nowEpochMs = baseTime + 86_400_000L,
+                )
+                assertTrue(first is IngestResult.Inserted)
+                var rejected = false
+                try {
+                    db.transactionSourceDao().insert(
+                        TransactionSourceEntity(
+                            id = EntityId.newUuidV4(),
+                            transactionId = (first as IngestResult.Inserted).transactionId,
+                            sourceType = SourceType.OFX.name,
+                            externalId = "FITID-V3-DUP",
+                            payloadHash = "hash-v3-2",
+                            ingestedAt = baseTime + 90_000_000L,
+                        ),
+                    )
+                } catch (e: RuntimeException) {
+                    rejected = e is SQLiteConstraintException ||
+                        e.cause is SQLiteConstraintException ||
+                        (e.message?.contains("UNIQUE constraint failed", ignoreCase = true) == true)
+                }
+                assertTrue("Partial unique index must be active after MIGRATION_2_3 open", rejected)
+
+                // ProductAliasDao round-trip.
+                val alias = ProductAliasEntity(
+                    id = EntityId.newUuidV4(),
+                    sourceKey = "key_a|m=5000000",
+                    targetKey = "key_b|m=5000000",
+                    relation = "SAME_PRODUCT",
+                    knownBrandNorm = "regional sul",
+                    createdAt = baseTime + 86_400_000L,
+                )
+                db.productAliasDao().upsert(alias)
+                assertEquals(1, db.productAliasDao().getAll().size)
+                assertEquals("SAME_PRODUCT", db.productAliasDao().getAll().first().relation)
+                db.productAliasDao().deleteByPair("key_b|m=5000000", "key_a|m=5000000")
+                assertEquals(0, db.productAliasDao().getAll().size)
+
+                // CRUD round-trip for transactions, budgets, and goals (#51).
+                val txId = (first as IngestResult.Inserted).transactionId
+                db.transactionDao().updateDetails(
+                    id = txId,
+                    accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    amountCents = 3_490L,
+                    direction = TransactionDirection.EXPENSE.name,
+                    occurredAtEpochMs = baseTime + 172_800_000L,
+                    counterpartyRaw = "Mercado Editado",
+                    counterpartyNorm = "mercado editado",
+                    categoryId = DefaultPfCategories.ALIMENTACAO.id,
+                    subcategoryId = null,
+                    notes = "Nota editada",
+                    explanationJson = null,
+                    updatedAt = baseTime + 172_800_000L,
+                )
+                val updatedTx = db.transactionDao().getById(txId)
+                assertEquals(3_490L, updatedTx?.amountCents)
+                assertEquals("Mercado Editado", updatedTx?.counterpartyRaw)
+                assertEquals("Nota editada", updatedTx?.notes)
+                db.transactionDao().deleteById(txId)
+                assertNull(db.transactionDao().getById(txId))
+                assertTrue(db.transactionSourceDao().listForTransaction(txId).isEmpty())
+
+                val budgetId = EntityId.newUuidV4()
+                db.budgetDao().upsert(
+                    BudgetEntity(
+                        id = budgetId,
+                        categoryId = DefaultPfCategories.ALIMENTACAO.id,
+                        yearMonth = "2026-12",
+                        limitCents = 100_000L,
+                        updatedAt = baseTime,
+                    ),
+                )
+                assertEquals(1, db.budgetDao().listByMonth("2026-12").size)
+                db.budgetDao().deleteById(budgetId)
+                assertTrue(db.budgetDao().listByMonth("2026-12").isEmpty())
+
+                val goalId = EntityId.newUuidV4()
+                db.goalDao().upsert(
+                    GoalEntity(
+                        id = goalId,
+                        name = "Reserva Inicial",
+                        targetCents = 500_000L,
+                        currentCents = 50_000L,
+                        status = "ACTIVE",
+                        createdAt = baseTime,
+                        updatedAt = baseTime,
+                    ),
+                )
+                db.goalDao().updateDetails(
+                    id = goalId,
+                    name = "Reserva Atualizada",
+                    targetCents = 800_000L,
+                    status = "ACTIVE",
+                    updatedAt = baseTime + 1_000L,
+                )
+                val updatedGoal = db.goalDao().getById(goalId)
+                assertEquals("Reserva Atualizada", updatedGoal?.name)
+                assertEquals(800_000L, updatedGoal?.targetCents)
+                db.goalDao().deleteById(goalId)
+                assertNull(db.goalDao().getById(goalId))
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(v2DbName)
+        }
+    }
+
+    @Test
+    fun shoppingSessionUpdates_doNotCascadeDeleteItems_withForeignKeysEnabled() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "cido-shopping-cascade-test.db"
+        try {
+            val db = CidoDatabaseFactory.open(
+                context = context,
+                passphrase = testPassphrase.copyOf(),
+                databaseName = dbName,
+            )
+            try {
+                val baseTime = 1_766_336_000_000L
+                CidoInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val dao = db.shoppingSessionDao()
+                val sessionId = EntityId.newUuidV4()
+
+                dao.upsertSession(
+                    ShoppingSessionEntity(
+                        id = sessionId,
+                        storeName = null,
+                        status = "OPEN",
+                        totalCents = 0L,
+                        startedAt = baseTime,
+                    ),
+                )
+
+                val item1Id = EntityId.newUuidV4()
+                val item2Id = EntityId.newUuidV4()
+                dao.upsertItem(
+                    ShoppingSessionItemEntity(
+                        id = item1Id,
+                        sessionId = sessionId,
+                        label = "Arroz Branco 5kg",
+                        unitPriceCents = 2_790L,
+                        quantityMilli = 1_000L,
+                        lineTotalCents = 2_790L,
+                        priceKind = "REGULAR",
+                        createdAt = baseTime,
+                    ),
+                )
+                dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
+                assertEquals(1, dao.listItems(sessionId).size)
+                assertEquals(2_790L, dao.getById(sessionId)?.totalCents)
+
+                dao.upsertItem(
+                    ShoppingSessionItemEntity(
+                        id = item2Id,
+                        sessionId = sessionId,
+                        label = "Feijao Carioca 1kg",
+                        unitPriceCents = 890L,
+                        quantityMilli = 2_000L,
+                        lineTotalCents = 1_780L,
+                        priceKind = "REGULAR",
+                        createdAt = baseTime + 1_000L,
+                    ),
+                )
+                dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
+                assertEquals(2, dao.listItems(sessionId).size)
+                assertEquals(4_570L, dao.getById(sessionId)?.totalCents)
+
+                // Updating store_name via upsertSession (@Upsert) or updateStoreName must never wipe items.
+                val currentSession = dao.getById(sessionId)!!
+                dao.upsertSession(currentSession.copy(storeName = "Mercado Central"))
+                assertEquals(2, dao.listItems(sessionId).size)
+
+                dao.updateStoreName(sessionId, "Mercado Bairro")
+                assertEquals(2, dao.listItems(sessionId).size)
+                assertEquals("Mercado Bairro", dao.getById(sessionId)?.storeName)
+
+                // Removing one item and updating total preserves the remaining item.
+                dao.deleteItem(item2Id)
+                dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
+                val remaining = dao.listItems(sessionId)
+                assertEquals(1, remaining.size)
+                assertEquals(item1Id, remaining.first().id)
+
+                val txId = CidoRepository(db).finalizeShoppingSession(
+                    sessionId = sessionId,
+                    accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    categoryId = DefaultPfCategories.ALIMENTACAO.id,
+                    subcategoryId = DefaultPfCategories.ALIMENTACAO_MERCADO.id,
+                    nowEpochMs = baseTime + 2_000L,
+                )
+                assertNotNull(txId)
+                val tx = db.transactionDao().getById(txId!!)
+                assertEquals(2_790L, tx?.amountCents)
+                assertEquals(TransactionStatus.CONFIRMED.name, tx?.status)
+                assertEquals("Mercado Bairro", tx?.counterpartyRaw)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migrateV3ToV4WithSqlCipher_preservesV12Accounts_linksCards_andArchivesWithoutDataLoss() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val v3DbName = "cido-migration-v3-v4.db"
+        context.deleteDatabase(v3DbName)
+        val baseTime = 1_766_500_000_000L
+
+        try {
+            helper.createDatabase(v3DbName, 3).use { sqliteDb ->
+                sqliteDb.execSQL(CidoMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+                sqliteDb.execSQL(
+                    """
+                    INSERT INTO accounts (id, name, account_type, currency, is_archived, created_at, updated_at)
+                    VALUES ('acc_default_checking', 'Conta Principal', 'CHECKING', 'BRL', 0, $baseTime, $baseTime)
+                    """.trimIndent(),
+                )
+            }
+
+            helper.runMigrationsAndValidate(
+                v3DbName,
+                4,
+                true,
+                CidoMigrations.MIGRATION_3_4,
+            ).close()
+
+            helper.runMigrationsAndValidate(
+                v3DbName,
+                5,
+                true,
+                CidoMigrations.MIGRATION_4_5,
+            ).close()
+
+            helper.runMigrationsAndValidate(
+                v3DbName,
+                6,
+                true,
+                CidoMigrations.MIGRATION_5_6,
+            ).close()
+
+            val db = CidoDatabaseFactory.open(
+                context = context,
+                passphrase = testPassphrase.copyOf(),
+                databaseName = v3DbName,
+            )
+            try {
+                CidoInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val legacyAcc = db.accountDao().getById(CidoInitialSeeder.DEFAULT_ACCOUNT_ID)
+                assertNotNull(legacyAcc)
+                assertEquals("Conta Principal", legacyAcc?.name)
+                assertNull(legacyAcc?.lastFour)
+
+                val cardId = EntityId.newUuidV4()
+                db.accountDao().upsert(
+                    AccountEntity(
+                        id = cardId,
+                        name = "Cartão Exemplo",
+                        accountType = "CREDIT",
+                        currency = "BRL",
+                        isArchived = false,
+                        createdAt = baseTime,
+                        updatedAt = baseTime,
+                        bankId = "itau",
+                        bankCode = "0341",
+                        externalAccountRef = "000123-4",
+                        lastFour = "4321",
+                        parentAccountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    ),
+                )
+                val repo = CidoRepository(db)
+                val first = repo.ingestTransaction(
+                    IngestTransactionRequest(
+                        accountId = cardId,
+                        amountCents = 4_500L,
+                        direction = TransactionDirection.EXPENSE,
+                        occurredAtEpochMs = baseTime,
+                        counterpartyRaw = "Padaria Vinculada",
+                        sourceType = SourceType.OFX,
+                        externalId = "FITID-LINK-1",
+                        payloadHash = "hash-link-1",
+                    ),
+                    nowEpochMs = baseTime,
+                )
+                assertTrue(first is IngestResult.Inserted)
+
+                // Re-importing same OFX FITID is silently discarded.
+                val repeat = repo.ingestTransaction(
+                    IngestTransactionRequest(
+                        accountId = cardId,
+                        amountCents = 4_500L,
+                        direction = TransactionDirection.EXPENSE,
+                        occurredAtEpochMs = baseTime,
+                        counterpartyRaw = "Padaria Vinculada",
+                        sourceType = SourceType.OFX,
+                        externalId = "FITID-LINK-1",
+                        payloadHash = "hash-link-1",
+                    ),
+                    nowEpochMs = baseTime + 1_000L,
+                )
+                assertTrue(repeat is IngestResult.DiscardedExactDuplicate)
+
+                // Archiving card preserves linked transaction history.
+                db.accountDao().setArchived(cardId, true, baseTime + 2_000L)
+                assertTrue(db.accountDao().getById(cardId)?.isArchived == true)
+                assertTrue(db.accountDao().listActive().none { it.id == cardId })
+                val txAfterArchive = db.transactionDao().getById((first as IngestResult.Inserted).transactionId)
+                assertEquals(cardId, txAfterArchive?.accountId)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(v3DbName)
+        }
+    }
+
+    @Test
+    fun migrateV4ToV5WithSqlCipher_installmentsPreservePaidAndAvoidDoubleCounting() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val v4DbName = "cido-migration-v4-v5.db"
+        context.deleteDatabase(v4DbName)
+        val baseTime = 1_766_600_000_000L
+
+        try {
+            helper.createDatabase(v4DbName, 4).use { sqliteDb ->
+                sqliteDb.execSQL(CidoMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+                sqliteDb.execSQL(
+                    """
+                    INSERT INTO accounts (
+                        id, name, account_type, currency, is_archived, created_at, updated_at,
+                        bank_id, bank_code, external_account_ref, last_four, parent_account_id
+                    ) VALUES (
+                        'acc_card_v4', 'Cartão V4', 'CREDIT', 'BRL', 0, $baseTime, $baseTime,
+                        'nubank', '0260', NULL, '1234', NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            helper.runMigrationsAndValidate(
+                v4DbName,
+                5,
+                true,
+                CidoMigrations.MIGRATION_4_5,
+            ).close()
+
+            helper.runMigrationsAndValidate(
+                v4DbName,
+                6,
+                true,
+                CidoMigrations.MIGRATION_5_6,
+            ).close()
+
+            val db = CidoDatabaseFactory.open(context, testPassphrase.copyOf(), v4DbName)
+            try {
+                CidoInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val existingCard = db.accountDao().getById("acc_card_v4")!!
+                db.accountDao().upsert(existingCard.copy(closingDay = 10, dueDay = 17, closingDayGoesToNextInvoice = true))
+                val repo = CidoRepository(db)
+
+                // Creating a 3x installment plan creates zero transactions up front.
+                val planId = repo.createInstallmentPlan(
+                    accountId = "acc_card_v4",
+                    categoryId = DefaultPfCategories.COMPRAS.id,
+                    description = "Notebook Teste",
+                    totalAmountCents = 10_000L,
+                    purchaseDate = LocalDate.of(2026, 5, 9),
+                    totalInstallments = 3,
+                    nowEpochMs = baseTime,
+                )
+                assertEquals(0, db.transactionDao().listAll().size)
+                val entries = db.installmentDao().listEntriesForPlan(planId)
+                assertEquals(3, entries.size)
+                assertEquals(listOf(3_334L, 3_333L, 3_333L), entries.map { it.amountCents })
+
+                // Pay first invoice; reopening produces no second transaction.
+                val txId1 = repo.markInvoicePaid(
+                    accountId = "acc_card_v4",
+                    invoiceYearMonth = "2026-05",
+                    paymentAccountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    categoryId = DefaultPfCategories.COMPRAS.id,
+                    nowEpochMs = baseTime + 1_000L,
+                )
+                assertNotNull(txId1)
+                val txIdAgain = repo.markInvoicePaid(
+                    accountId = "acc_card_v4",
+                    invoiceYearMonth = "2026-05",
+                    paymentAccountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    categoryId = DefaultPfCategories.COMPRAS.id,
+                    nowEpochMs = baseTime + 2_000L,
+                )
+                assertNull(txIdAgain)
+                assertEquals(1, db.transactionDao().listAll().size)
+
+                // Cancel future installments preserves PAID entry 1.
+                repo.cancelFutureInstallments(planId, nowEpochMs = baseTime + 3_000L)
+                val afterCancel = db.installmentDao().listEntriesForPlan(planId)
+                assertEquals("PAID", afterCancel[0].status)
+                assertEquals("CANCELED", afterCancel[1].status)
+                assertEquals("CANCELED", afterCancel[2].status)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(v4DbName)
+        }
+    }
+
+    @Test
+    fun migrateV5ToV6WithSqlCipher_recurringOccurrencesUnique_andEndingPreservesPaid() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val v5DbName = "cido-migration-v5-v6.db"
+        context.deleteDatabase(v5DbName)
+        val baseTime = 1_766_700_000_000L
+
+        try {
+            helper.createDatabase(v5DbName, 5).use { sqliteDb ->
+                sqliteDb.execSQL(CidoMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+            }
+            helper.runMigrationsAndValidate(v5DbName, 6, true, CidoMigrations.MIGRATION_5_6).close()
+
+            val db = CidoDatabaseFactory.open(context, testPassphrase.copyOf(), v5DbName)
+            try {
+                CidoInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val repo = CidoRepository(db)
+                val billId = EntityId.newUuidV4()
+                db.recurringDao().upsertBill(
+                    RecurringBillEntity(
+                        id = billId,
+                        name = "Aluguel Sintético",
+                        accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                        categoryId = DefaultPfCategories.MORADIA.id,
+                        amountCents = 80_000L,
+                        frequency = "MONTHLY",
+                        dueDay = 31,
+                        startDateIso = "2026-01-31",
+                        reminderDaysBefore = 2,
+                        createdAt = baseTime,
+                        updatedAt = baseTime,
+                    ),
+                )
+
+                // Generating twice creates exactly 1 occurrence per month.
+                assertEquals(1, repo.ensureRecurringOccurrencesForMonth(YearMonth.of(2026, 2), baseTime))
+                assertEquals(0, repo.ensureRecurringOccurrencesForMonth(YearMonth.of(2026, 2), baseTime))
+                val febOcc = db.recurringDao().listOccurrencesForBill(billId).single()
+                assertEquals("2026-02-28", febOcc.dueDateIso)
+                assertEquals(0, db.transactionDao().listAll().size) // forecast never moves balance
+
+                // Pay Feb occurrence -> creates 1 tx.
+                val paidTxId = repo.markRecurringOccurrencePaid(febOcc.id, null, baseTime + 1_000L)
+                assertNotNull(paidTxId)
+                assertEquals(1, db.transactionDao().listAll().size)
+
+                // Generate March pending occurrence then END the series -> Feb PAID preserved, Mar CANCELED.
+                assertEquals(1, repo.ensureRecurringOccurrencesForMonth(YearMonth.of(2026, 3), baseTime + 2_000L))
+                repo.setRecurringBillStatus(billId, RecurrenceSeriesStatus.ENDED, baseTime + 3_000L)
+                val occs = db.recurringDao().listOccurrencesForBill(billId)
+                assertEquals("PAID", occs.first { it.yearMonth == "2026-02" }.status)
+                assertEquals("CANCELED", occs.first { it.yearMonth == "2026-03" }.status)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(v5DbName)
+        }
+    }
+}

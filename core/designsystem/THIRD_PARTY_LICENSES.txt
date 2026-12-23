@@ -1,4 +1,4 @@
-Jota — Third-Party Font Licenses
+Cido — Third-Party Font Licenses
 =================================
 
 1. Inter (v4.1) — https://github.com/rsms/inter

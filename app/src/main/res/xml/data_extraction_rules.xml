@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
     Auto Backup and device-to-device transfer are explicitly disabled.
-    Jota exports data strictly via user-initiated zero-knowledge .vault files.
+    Cido exports data strictly via user-initiated zero-knowledge .vault files.
 -->
 <data-extraction-rules>
     <cloud-backup>

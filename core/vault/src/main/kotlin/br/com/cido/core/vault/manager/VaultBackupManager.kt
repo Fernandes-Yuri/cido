@@ -1,0 +1,545 @@
+package br.com.cido.core.vault.manager
+
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase as PlatformSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteDatabase
+import br.com.cido.core.data.local.CidoDatabase
+import br.com.cido.core.data.local.CidoDatabaseFactory
+import br.com.cido.core.data.local.entity.BackupHistoryEntity
+import br.com.cido.core.domain.model.BackupDestination
+import br.com.cido.core.domain.model.BackupOperation
+import br.com.cido.core.domain.model.EntityId
+import br.com.cido.core.vault.format.VaultCodec
+import br.com.cido.core.vault.format.VaultException
+import br.com.cido.core.vault.format.VaultHeader
+import br.com.cido.core.vault.format.VaultPasswordPolicy
+import br.com.cido.core.vault.kdf.KdfParams
+import br.com.cido.core.vault.provider.BackupProvider
+import br.com.cido.core.vault.provider.BackupWriteResult
+import java.io.ByteArrayInputStream
+import java.io.Closeable
+import java.io.File
+import java.io.InputStream
+import java.nio.charset.StandardCharsets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import net.zetetic.database.sqlcipher.SQLiteDatabase as CipherSQLiteDatabase
+
+data class VaultExportResult(
+    val header: VaultHeader,
+    val writeResult: BackupWriteResult,
+    val vaultSha256Hex: String,
+)
+
+data class VaultRestorePreview(
+    val header: VaultHeader,
+    val transactionCount: Int,
+    val accountCount: Int,
+    val categoryCount: Int,
+    val requiresSchemaMigration: Boolean,
+    val shoppingSessionCount: Int = 0,
+    val shoppingItemCount: Int = 0,
+    val budgetCount: Int = 0,
+    val goalCount: Int = 0,
+    val allowlistCount: Int = 0,
+    val installmentPlanCount: Int = 0,
+    val installmentEntryCount: Int = 0,
+    val recurringBillCount: Int = 0,
+    val recurringOccurrenceCount: Int = 0,
+)
+
+class PreparedVaultRestore internal constructor(
+    val preview: VaultRestorePreview,
+    internal val stagingDir: File,
+    internal val plainFile: File,
+    val vaultSha256Hex: String,
+) : Closeable {
+    override fun close() {
+        stagingDir.deleteRecursively()
+    }
+}
+
+data class VaultRestoreResult(
+    val preview: VaultRestorePreview,
+    val restoredSchemaVersion: Int,
+    val vaultSha256Hex: String,
+)
+
+/**
+ * Coordinates consistent `.vault` exports and the 7-step staging/rollback restore protocol.
+ *
+ * All temporary plaintext SQLite snapshots live strictly under [Context.getNoBackupFilesDir] and
+ * are deleted in `finally`.
+ */
+class VaultBackupManager(
+    private val context: Context,
+    private val codec: VaultCodec = VaultCodec(),
+    private val stagingRootDir: File = File(context.noBackupFilesDir, "vault_staging"),
+) {
+    suspend fun export(
+        db: CidoDatabase,
+        password: CharArray,
+        provider: BackupProvider,
+        appVersion: String,
+        appVersionCode: Int,
+        kdfParams: KdfParams = KdfParams(),
+        nowEpochMs: Long = System.currentTimeMillis(),
+        enforcePasswordPolicy: Boolean = true,
+    ): VaultExportResult = withContext(Dispatchers.IO) {
+        if (enforcePasswordPolicy) {
+            VaultPasswordPolicy.validateForExport(password)
+        }
+        CidoDatabaseFactory.ensureSqlCipherLoaded()
+
+        val stagingDir = createStagingSubdir("export")
+        val plainFile = File(stagingDir, "snapshot.sqlite")
+        var plainBytes: ByteArray? = null
+
+        try {
+            val supportDb = db.openHelper.writableDatabase
+            val userVersion = exportPlaintextSnapshot(supportDb, plainFile)
+            verifyQuickCheck(plainFile)
+
+            plainBytes = plainFile.readBytes()
+            val encoded = codec.encode(
+                payloadPlainBytes = plainBytes,
+                password = password,
+                schemaVersion = userVersion,
+                appVersion = appVersion,
+                appVersionCode = appVersionCode,
+                kdfParams = kdfParams,
+                createdAtEpochMs = nowEpochMs,
+                enforcePasswordPolicy = enforcePasswordPolicy,
+            )
+
+            val suggestedName = VaultCodec.suggestedVaultFileName(
+                schemaVersion = userVersion,
+                epochMs = nowEpochMs,
+            )
+            val writeResult = ByteArrayInputStream(encoded.vaultBytes).use { stream ->
+                provider.write(suggestedName, stream)
+            }
+
+            db.backupHistoryDao().insert(
+                BackupHistoryEntity(
+                    id = EntityId.newUuidV4(),
+                    operation = BackupOperation.EXPORT.name,
+                    destination = provider.destination.name,
+                    fileName = writeResult.fileName,
+                    sha256Hex = encoded.vaultSha256Hex,
+                    schemaVersion = userVersion,
+                    appVersion = appVersion,
+                    byteSize = writeResult.byteSize,
+                    createdAt = nowEpochMs,
+                ),
+            )
+
+            VaultExportResult(
+                header = encoded.header,
+                writeResult = writeResult,
+                vaultSha256Hex = encoded.vaultSha256Hex,
+            )
+        } finally {
+            plainBytes?.fill(0)
+            stagingDir.deleteRecursively()
+        }
+    }
+
+    /**
+     * Restore steps 1–5: inspect header, reject future schema before KDF, decrypt into staging,
+     * verify SQLite magic + `integrity_check` + `foreign_key_check`, and return preview.
+     *
+     * Callers must close the returned [PreparedVaultRestore] if cancelling, or pass it to
+     * [commitRestore] (which always closes it in `finally`).
+     */
+    suspend fun prepareRestore(
+        vaultStream: InputStream,
+        password: CharArray,
+        maxSupportedSchemaVersion: Int = CidoDatabase.CURRENT_SCHEMA_VERSION,
+    ): PreparedVaultRestore = withContext(Dispatchers.IO) {
+        val stagingDir = createStagingSubdir("restore")
+        var plainBytes: ByteArray? = null
+        try {
+            val vaultBytes = vaultStream.readBytes()
+            val vaultSha = VaultCodec.sha256Hex(vaultBytes)
+
+            val decoded = codec.decode(
+                vaultBytes = vaultBytes,
+                password = password,
+                maxSupportedSchemaVersion = maxSupportedSchemaVersion,
+            )
+            plainBytes = decoded.payloadPlainBytes
+
+            verifySqliteHeader(plainBytes)
+
+            val plainFile = File(stagingDir, "plain.sqlite")
+            plainFile.writeBytes(plainBytes)
+
+            val preview = inspectAndVerifyPlaintext(
+                plainFile = plainFile,
+                header = decoded.header,
+                appSchemaVersion = maxSupportedSchemaVersion,
+            )
+
+            PreparedVaultRestore(
+                preview = preview,
+                stagingDir = stagingDir,
+                plainFile = plainFile,
+                vaultSha256Hex = vaultSha,
+            )
+        } catch (e: Throwable) {
+            stagingDir.deleteRecursively()
+            throw e
+        } finally {
+            plainBytes?.fill(0)
+        }
+    }
+
+    /**
+     * Restore steps 6–7: snapshot rollback, re-encrypt plaintext with [localDek], run explicit
+     * Room migrations in staging, atomically swap into [targetDatabaseName], record `RESTORE` in
+     * `backup_history`, and clean staging (or roll back on any failure).
+     */
+    suspend fun commitRestore(
+        prepared: PreparedVaultRestore,
+        localDek: ByteArray,
+        targetDatabaseName: String = CidoDatabase.DATABASE_NAME,
+        activeDatabase: CidoDatabase? = null,
+        closeActiveDatabase: () -> Unit = { activeDatabase?.close() },
+        appVersion: String,
+        destination: BackupDestination = BackupDestination.LOCAL_SAF,
+        fileName: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): VaultRestoreResult = withContext(Dispatchers.IO) {
+        CidoDatabaseFactory.ensureSqlCipherLoaded()
+        val encryptedStagingFile = File(prepared.stagingDir, "encrypted_staging.db")
+        val rollbackDir = File(prepared.stagingDir, "rollback")
+        val targetDbFile = context.getDatabasePath(targetDatabaseName)
+        var swapAttempted = false
+
+        try {
+            // Re-encrypt staging plaintext with the local device DEK and migrate in staging
+            // BEFORE closing or touching the active database.
+            val sourceVersion = reencryptPlaintextToSqlCipher(
+                plainFile = prepared.plainFile,
+                encryptedTargetFile = encryptedStagingFile,
+                localDek = localDek,
+                fallbackVersion = prepared.preview.header.schemaVersion,
+            )
+
+            // Open the staged SQLCipher DB with Room to execute explicit Migrations (e.g. 1->2)
+            // and partial index callback, then switch back to DELETE journal mode for a clean
+            // single-file atomic swap.
+            val stagingDb = CidoDatabaseFactory.open(
+                context = context,
+                passphrase = localDek.copyOf(),
+                databaseName = encryptedStagingFile.absolutePath,
+            )
+            try {
+                stagingDb.localProfileDao().get()
+                val stagingSupport = stagingDb.openHelper.writableDatabase
+                stagingSupport.query("PRAGMA wal_checkpoint(FULL)").use { cursor ->
+                    while (cursor.moveToNext()) { /* drain */ }
+                }
+                stagingSupport.query("PRAGMA journal_mode = DELETE").use { cursor ->
+                    while (cursor.moveToNext()) { /* drain */ }
+                }
+            } finally {
+                stagingDb.close()
+            }
+            deleteSidecarFiles(encryptedStagingFile)
+
+            // Flush & close active database, then create rollback snapshot.
+            if (activeDatabase != null) {
+                runCatching {
+                    activeDatabase.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { c ->
+                        while (c.moveToNext()) { /* drain */ }
+                    }
+                }
+            }
+            closeActiveDatabase()
+            snapshotDatabaseFiles(targetDbFile, rollbackDir)
+
+            // Atomic swap.
+            swapAttempted = true
+            replaceDatabaseFile(sourceFile = encryptedStagingFile, targetFile = targetDbFile)
+
+            // Post-swap smoke verification & RESTORE audit record.
+            val restoredDb = CidoDatabaseFactory.open(
+                context = context,
+                passphrase = localDek.copyOf(),
+                databaseName = targetDatabaseName,
+            )
+            try {
+                restoredDb.localProfileDao().get()
+                restoredDb.backupHistoryDao().insert(
+                    BackupHistoryEntity(
+                        id = EntityId.newUuidV4(),
+                        operation = BackupOperation.RESTORE.name,
+                        destination = destination.name,
+                        fileName = fileName,
+                        sha256Hex = prepared.vaultSha256Hex,
+                        schemaVersion = sourceVersion,
+                        appVersion = appVersion,
+                        byteSize = prepared.preview.header.payloadPlainSizeBytes,
+                        createdAt = nowEpochMs,
+                    ),
+                )
+            } finally {
+                restoredDb.close()
+            }
+
+            VaultRestoreResult(
+                preview = prepared.preview,
+                restoredSchemaVersion = CidoDatabase.CURRENT_SCHEMA_VERSION,
+                vaultSha256Hex = prepared.vaultSha256Hex,
+            )
+        } catch (e: Throwable) {
+            if (swapAttempted) {
+                restoreRollbackSnapshot(rollbackDir, targetDbFile)
+                throw VaultException.RestoreRollbackApplied(
+                    "Falha ao finalizar restauração; o banco anterior foi preservado via rollback.",
+                    e,
+                )
+            }
+            throw e
+        } finally {
+            prepared.close()
+        }
+    }
+
+    private fun exportPlaintextSnapshot(
+        supportDb: SupportSQLiteDatabase,
+        plainFile: File,
+    ): Int {
+        supportDb.query("PRAGMA wal_checkpoint(FULL)").use { cursor ->
+            while (cursor.moveToNext()) { /* drain */ }
+        }
+        val userVersion = readSingleInt(supportDb, "PRAGMA user_version")
+            .takeIf { it > 0 } ?: CidoDatabase.CURRENT_SCHEMA_VERSION
+
+        var attached = false
+        try {
+            supportDb.execSQL("ATTACH DATABASE '${escapeSqlLiteral(plainFile.absolutePath)}' AS plaintext KEY ''")
+            attached = true
+            supportDb.query("SELECT sqlcipher_export('plaintext')").use { cursor ->
+                while (cursor.moveToNext()) { /* drain */ }
+            }
+            // sqlcipher_export does not copy PRAGMA user_version.
+            supportDb.execSQL("PRAGMA plaintext.user_version = $userVersion")
+        } finally {
+            if (attached) {
+                runCatching { supportDb.execSQL("DETACH DATABASE plaintext") }
+            }
+        }
+        return userVersion
+    }
+
+    private fun verifyQuickCheck(plainFile: File) {
+        PlatformSQLiteDatabase.openDatabase(
+            plainFile.absolutePath,
+            null,
+            PlatformSQLiteDatabase.OPEN_READONLY,
+        ).use { sqliteDb ->
+            val rows = mutableListOf<String>()
+            sqliteDb.rawQuery("PRAGMA quick_check", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    rows.add(cursor.getString(0) ?: "")
+                }
+            }
+            if (rows.size != 1 || !rows.first().equals("ok", ignoreCase = true)) {
+                throw VaultException.IntegrityCheckFailed(
+                    "PRAGMA quick_check falhou no snapshot: ${rows.joinToString("; ")}",
+                )
+            }
+        }
+    }
+
+    private fun verifySqliteHeader(plainBytes: ByteArray) {
+        if (plainBytes.size < SQLITE_HEADER_MAGIC.size) {
+            throw VaultException.IntegrityCheckFailed("Payload decifrado não é um arquivo SQLite válido.")
+        }
+        val prefix = plainBytes.copyOfRange(0, SQLITE_HEADER_MAGIC.size)
+        if (!prefix.contentEquals(SQLITE_HEADER_MAGIC)) {
+            throw VaultException.IntegrityCheckFailed("Cabeçalho SQLite inválido no payload decifrado.")
+        }
+    }
+
+    private fun inspectAndVerifyPlaintext(
+        plainFile: File,
+        header: VaultHeader,
+        appSchemaVersion: Int,
+    ): VaultRestorePreview {
+        return PlatformSQLiteDatabase.openDatabase(
+            plainFile.absolutePath,
+            null,
+            PlatformSQLiteDatabase.OPEN_READONLY,
+        ).use { sqliteDb ->
+            val integrityRows = mutableListOf<String>()
+            sqliteDb.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    integrityRows.add(cursor.getString(0) ?: "")
+                }
+            }
+            if (integrityRows.size != 1 || !integrityRows.first().equals("ok", ignoreCase = true)) {
+                throw VaultException.IntegrityCheckFailed(
+                    "PRAGMA integrity_check falhou: ${integrityRows.joinToString("; ")}",
+                )
+            }
+
+            sqliteDb.rawQuery("PRAGMA foreign_key_check", null).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    throw VaultException.IntegrityCheckFailed(
+                        "PRAGMA foreign_key_check encontrou inconsistências no backup.",
+                    )
+                }
+            }
+
+            VaultRestorePreview(
+                header = header,
+                transactionCount = countIfTableExists(sqliteDb, "transactions"),
+                accountCount = countIfTableExists(sqliteDb, "accounts"),
+                categoryCount = countIfTableExists(sqliteDb, "categories"),
+                requiresSchemaMigration = header.schemaVersion < appSchemaVersion,
+                shoppingSessionCount = countIfTableExists(sqliteDb, "shopping_sessions"),
+                shoppingItemCount = countIfTableExists(sqliteDb, "shopping_session_items"),
+                budgetCount = countIfTableExists(sqliteDb, "budgets"),
+                goalCount = countIfTableExists(sqliteDb, "goals"),
+                allowlistCount = countIfTableExists(sqliteDb, "notification_allowlist"),
+                installmentPlanCount = countIfTableExists(sqliteDb, "installment_plans"),
+                installmentEntryCount = countIfTableExists(sqliteDb, "installment_entries"),
+                recurringBillCount = countIfTableExists(sqliteDb, "recurring_bills"),
+                recurringOccurrenceCount = countIfTableExists(sqliteDb, "recurring_occurrences"),
+            )
+        }
+    }
+
+    private fun reencryptPlaintextToSqlCipher(
+        plainFile: File,
+        encryptedTargetFile: File,
+        localDek: ByteArray,
+        fallbackVersion: Int,
+    ): Int {
+        if (encryptedTargetFile.exists()) {
+            encryptedTargetFile.delete()
+        }
+        val userVersion = PlatformSQLiteDatabase.openDatabase(
+            plainFile.absolutePath,
+            null,
+            PlatformSQLiteDatabase.OPEN_READONLY,
+        ).use { plainDb ->
+            plainDb.rawQuery("PRAGMA user_version", null).use { cursor ->
+                if (cursor.moveToFirst()) cursor.getInt(0) else 0
+            }
+        }.takeIf { it > 0 } ?: fallbackVersion
+
+        val dekCopy = localDek.copyOf()
+        return try {
+            // Open the new target DB directly with the binary ByteArray DEK so key derivation
+            // matches SupportOpenHelperFactory(localDek) byte-for-byte (including null bytes).
+            val encryptedDb = CipherSQLiteDatabase.openOrCreateDatabase(
+                encryptedTargetFile,
+                dekCopy,
+                null,
+                null,
+            )
+            try {
+                encryptedDb.disableWriteAheadLogging()
+                var attached = false
+                try {
+                    encryptedDb.rawExecSQL(
+                        "ATTACH DATABASE '${escapeSqlLiteral(plainFile.absolutePath)}' AS plaintext KEY ''",
+                    )
+                    attached = true
+                    encryptedDb.rawQuery("SELECT sqlcipher_export('main', 'plaintext')", null).use { cursor ->
+                        while (cursor.moveToNext()) { /* drain */ }
+                    }
+                } finally {
+                    if (attached) {
+                        runCatching { encryptedDb.rawExecSQL("DETACH DATABASE plaintext") }
+                    }
+                }
+                // sqlcipher_export does not copy PRAGMA user_version.
+                encryptedDb.version = userVersion
+                userVersion
+            } finally {
+                encryptedDb.close()
+            }
+        } finally {
+            dekCopy.fill(0)
+        }
+    }
+
+    private fun snapshotDatabaseFiles(targetDbFile: File, rollbackDir: File) {
+        if (!rollbackDir.exists()) rollbackDir.mkdirs()
+        SIDE_SUFFIXES.forEach { suffix ->
+            val src = File("${targetDbFile.absolutePath}$suffix")
+            if (src.exists()) {
+                src.copyTo(File(rollbackDir, "${targetDbFile.name}$suffix"), overwrite = true)
+            }
+        }
+    }
+
+    private fun replaceDatabaseFile(sourceFile: File, targetFile: File) {
+        targetFile.parentFile?.let { parent ->
+            if (!parent.exists()) parent.mkdirs()
+        }
+        deleteSidecarFiles(targetFile)
+        if (!sourceFile.renameTo(targetFile)) {
+            sourceFile.copyTo(targetFile, overwrite = true)
+            sourceFile.delete()
+        }
+    }
+
+    private fun restoreRollbackSnapshot(rollbackDir: File, targetDbFile: File) {
+        deleteSidecarFiles(targetDbFile)
+        if (targetDbFile.exists()) targetDbFile.delete()
+        if (!rollbackDir.exists()) return
+        SIDE_SUFFIXES.forEach { suffix ->
+            val backup = File(rollbackDir, "${targetDbFile.name}$suffix")
+            if (backup.exists()) {
+                backup.copyTo(File("${targetDbFile.absolutePath}$suffix"), overwrite = true)
+            }
+        }
+    }
+
+    private fun deleteSidecarFiles(dbFile: File) {
+        for (suffix in listOf("-wal", "-shm", "-journal")) {
+            val sidecar = File("${dbFile.absolutePath}$suffix")
+            if (sidecar.exists()) sidecar.delete()
+        }
+    }
+
+    private fun countIfTableExists(sqliteDb: PlatformSQLiteDatabase, tableName: String): Int {
+        val exists = sqliteDb.rawQuery(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ? LIMIT 1",
+            arrayOf(tableName),
+        ).use { cursor -> cursor.moveToFirst() }
+        if (!exists) return 0
+        return sqliteDb.rawQuery("SELECT COUNT(*) FROM `$tableName`", null).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else 0
+        }
+    }
+
+    private fun readSingleInt(supportDb: SupportSQLiteDatabase, sql: String): Int {
+        return supportDb.query(sql).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) else 0
+        }
+    }
+
+    private fun escapeSqlLiteral(value: String): String = value.replace("'", "''")
+
+    private fun createStagingSubdir(prefix: String): File {
+        if (!stagingRootDir.exists()) stagingRootDir.mkdirs()
+        val dir = File(stagingRootDir, "${prefix}_${EntityId.newUuidV4()}")
+        if (!dir.mkdirs()) {
+            throw VaultException.IntegrityCheckFailed("Não foi possível criar diretório de staging.")
+        }
+        return dir
+    }
+
+    companion object {
+        private val SQLITE_HEADER_MAGIC: ByteArray = "SQLite format 3\u0000".toByteArray(StandardCharsets.US_ASCII)
+        private val SIDE_SUFFIXES = listOf("", "-wal", "-shm")
+    }
+}

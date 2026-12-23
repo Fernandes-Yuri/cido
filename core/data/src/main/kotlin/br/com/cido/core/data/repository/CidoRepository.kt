@@ -1,0 +1,710 @@
+package br.com.cido.core.data.repository
+
+import androidx.room.withTransaction
+import br.com.cido.core.data.local.CidoDatabase
+import br.com.cido.core.data.local.entity.BackupHistoryEntity
+import br.com.cido.core.data.local.entity.DuplicateCandidateEntity
+import br.com.cido.core.data.local.entity.InstallmentEntryEntity
+import br.com.cido.core.data.local.entity.InstallmentPlanEntity
+import br.com.cido.core.data.local.entity.MerchantRuleEntity
+import br.com.cido.core.data.local.entity.RecurringBillEntity
+import br.com.cido.core.data.local.entity.RecurringOccurrenceEntity
+import br.com.cido.core.data.local.entity.ShoppingSessionEntity
+import br.com.cido.core.data.local.entity.TransactionEntity
+import br.com.cido.core.data.local.entity.TransactionSourceEntity
+import br.com.cido.core.domain.card.CardBillingConfig
+import br.com.cido.core.domain.card.InstallmentEngine
+import br.com.cido.core.domain.card.InstallmentEntryStatus
+import br.com.cido.core.domain.card.InstallmentPlanStatus
+import br.com.cido.core.domain.recurring.OccurrenceStatus
+import br.com.cido.core.domain.recurring.RecurrenceFrequency
+import br.com.cido.core.domain.recurring.RecurrenceSeriesStatus
+import br.com.cido.core.domain.recurring.RecurringBillSpec
+import br.com.cido.core.domain.recurring.RecurringEngine
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneOffset
+import br.com.cido.core.domain.dedupe.DeduplicationDecision
+import br.com.cido.core.domain.dedupe.Deduplicator
+import br.com.cido.core.domain.dedupe.ExistingSourceRef
+import br.com.cido.core.domain.dedupe.ExistingTransactionRecord
+import br.com.cido.core.domain.dedupe.IncomingTransactionRecord
+import br.com.cido.core.domain.model.BackupDestination
+import br.com.cido.core.domain.model.BackupOperation
+import br.com.cido.core.domain.model.ClassificationInput
+import br.com.cido.core.domain.model.DuplicateStatus
+import br.com.cido.core.domain.model.EntityId
+import br.com.cido.core.domain.model.MerchantRule
+import br.com.cido.core.domain.model.RuleExplanation
+import br.com.cido.core.domain.model.RuleMatchType
+import br.com.cido.core.domain.model.RuleSource
+import br.com.cido.core.domain.model.ShoppingSessionStatus
+import br.com.cido.core.domain.model.SourceType
+import br.com.cido.core.domain.model.TransactionDirection
+import br.com.cido.core.domain.model.TransactionStatus
+import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.rules.DeclarativeKotlinRuleEngine
+import br.com.cido.core.domain.rules.RuleContext
+import br.com.cido.core.domain.rules.RuleEngine
+import java.security.MessageDigest
+
+data class IngestTransactionRequest(
+    val accountId: String,
+    val amountCents: Long,
+    val direction: TransactionDirection,
+    val occurredAtEpochMs: Long,
+    val zoneOffsetMinutes: Int = -180,
+    val counterpartyRaw: String,
+    val notes: String? = null,
+    val sourceType: SourceType,
+    val externalId: String? = null,
+    val payloadHash: String,
+    val confidenceMilli: Int = 1_000,
+    val rawMetadataJson: String? = null,
+    val manualCategoryId: String? = null,
+    val manualSubcategoryId: String? = null,
+    val initialStatus: TransactionStatus = TransactionStatus.CONFIRMED,
+)
+
+sealed interface IngestResult {
+    data class Inserted(
+        val transactionId: String,
+        val duplicateCandidatesCreated: Int,
+    ) : IngestResult
+
+    data class DiscardedExactDuplicate(
+        val matchedTransactionId: String,
+    ) : IngestResult
+}
+
+/**
+ * Coordinates atomic writes, hybrid deduplication, RuleEngine classification and loss-free
+ * duplicate merging over [CidoDatabase].
+ */
+class CidoRepository(
+    private val db: CidoDatabase,
+    private val ruleEngine: RuleEngine = DeclarativeKotlinRuleEngine(),
+) {
+    suspend fun ingestTransaction(
+        request: IngestTransactionRequest,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): IngestResult {
+        require(request.amountCents > 0L) { "amountCents must be positive" }
+        val counterpartyNorm = PtBrNormalizer.normalizeCounterparty(request.counterpartyRaw)
+        val fingerprint = sha256Hex(
+            "${request.accountId}|${request.direction.name}|${request.amountCents}|" +
+                "${request.occurredAtEpochMs / 86_400_000L}|$counterpartyNorm",
+        )
+
+        return db.withTransaction {
+            val allTransactions = db.transactionDao().listAll()
+            val allSourcesByTx = db.transactionSourceDao().listAll().groupBy { it.transactionId }
+            val existingRecords = allTransactions.map { tx ->
+                ExistingTransactionRecord(
+                    transactionId = tx.id,
+                    accountId = tx.accountId,
+                    amountCents = tx.amountCents,
+                    direction = TransactionDirection.valueOf(tx.direction),
+                    occurredAtEpochMs = tx.occurredAtEpochMs,
+                    counterpartyNorm = tx.counterpartyNorm,
+                    status = TransactionStatus.valueOf(tx.status),
+                    sources = allSourcesByTx[tx.id].orEmpty().map { src ->
+                        ExistingSourceRef(
+                            sourceType = SourceType.valueOf(src.sourceType),
+                            externalId = src.externalId,
+                            payloadHash = src.payloadHash,
+                        )
+                    },
+                )
+            }
+
+            val decision = Deduplicator.evaluate(
+                incoming = IncomingTransactionRecord(
+                    sourceType = request.sourceType,
+                    externalId = request.externalId,
+                    payloadHash = request.payloadHash,
+                    accountId = request.accountId,
+                    amountCents = request.amountCents,
+                    direction = request.direction,
+                    occurredAtEpochMs = request.occurredAtEpochMs,
+                    counterpartyNorm = counterpartyNorm,
+                ),
+                existing = existingRecords,
+            )
+
+            if (decision is DeduplicationDecision.ExactDuplicate) {
+                return@withTransaction IngestResult.DiscardedExactDuplicate(decision.matchedTransactionId)
+            }
+
+            val enabledRules = db.merchantRuleDao().listEnabled().map { entity ->
+                MerchantRule(
+                    id = entity.id,
+                    pattern = entity.pattern,
+                    matchType = RuleMatchType.valueOf(entity.matchType),
+                    categoryId = entity.categoryId,
+                    subcategoryId = entity.subcategoryId,
+                    source = RuleSource.valueOf(entity.source),
+                    priority = entity.priority,
+                    hitCount = entity.hitCount,
+                    isEnabled = entity.isEnabled,
+                )
+            }
+            val classification = ruleEngine.classify(
+                input = ClassificationInput(
+                    counterpartyRaw = request.counterpartyRaw,
+                    counterpartyNorm = counterpartyNorm,
+                    direction = request.direction,
+                    amountCents = request.amountCents,
+                    manualCategoryId = request.manualCategoryId,
+                    manualSubcategoryId = request.manualSubcategoryId,
+                    notes = request.notes,
+                ),
+                context = RuleContext(rules = enabledRules),
+            )
+            classification.explanation.ruleId?.let { matchedRuleId ->
+                if (enabledRules.any { it.id == matchedRuleId }) {
+                    db.merchantRuleDao().incrementHitCount(matchedRuleId, nowEpochMs)
+                }
+            }
+
+            val txId = EntityId.newUuidV4()
+            db.transactionDao().upsert(
+                TransactionEntity(
+                    id = txId,
+                    accountId = request.accountId,
+                    categoryId = classification.categoryId,
+                    subcategoryId = classification.subcategoryId,
+                    amountCents = request.amountCents,
+                    direction = request.direction.name,
+                    status = request.initialStatus.name,
+                    occurredAtEpochMs = request.occurredAtEpochMs,
+                    zoneOffsetMinutes = request.zoneOffsetMinutes,
+                    counterpartyRaw = request.counterpartyRaw,
+                    counterpartyNorm = counterpartyNorm,
+                    notes = request.notes,
+                    dedupeFingerprint = fingerprint,
+                    explanationJson = encodeExplanationJson(classification.explanation),
+                    mergedIntoId = null,
+                    createdAt = nowEpochMs,
+                    updatedAt = nowEpochMs,
+                ),
+            )
+
+            db.transactionSourceDao().insert(
+                TransactionSourceEntity(
+                    id = EntityId.newUuidV4(),
+                    transactionId = txId,
+                    sourceType = request.sourceType.name,
+                    externalId = request.externalId,
+                    payloadHash = request.payloadHash,
+                    confidenceMilli = request.confidenceMilli,
+                    rawMetadataJson = request.rawMetadataJson,
+                    ingestedAt = nowEpochMs,
+                ),
+            )
+
+            var dupCount = 0
+            if (decision is DeduplicationDecision.ProbableDuplicate) {
+                for (match in decision.candidates) {
+                    val inserted = db.duplicateCandidateDao().insertIgnore(
+                        DuplicateCandidateEntity(
+                            id = EntityId.newUuidV4(),
+                            primaryTxId = match.existingTransactionId,
+                            candidateTxId = txId,
+                            scoreMilli = match.scoreMilli,
+                            reasonCode = match.reasonCode.name,
+                            status = DuplicateStatus.OPEN.name,
+                            createdAt = nowEpochMs,
+                            resolvedAt = null,
+                        ),
+                    )
+                    if (inserted != -1L) dupCount++
+                }
+            }
+
+            IngestResult.Inserted(transactionId = txId, duplicateCandidatesCreated = dupCount)
+        }
+    }
+
+    /**
+     * Atomically merges two duplicate transactions without losing any provenance sources or OCR
+     * shopping session items.
+     */
+    suspend fun mergeDuplicatePair(
+        duplicateCandidateId: String,
+        keepPrimary: Boolean = true,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): Boolean = db.withTransaction {
+        val candidate = db.duplicateCandidateDao().getById(duplicateCandidateId) ?: return@withTransaction false
+        val canonicalId = if (keepPrimary) candidate.primaryTxId else candidate.candidateTxId
+        val absorbedId = if (keepPrimary) candidate.candidateTxId else candidate.primaryTxId
+
+        db.transactionSourceDao().reassignTransaction(
+            fromTransactionId = absorbedId,
+            targetTransactionId = canonicalId,
+        )
+        db.shoppingSessionDao().reassignTransaction(
+            oldTransactionId = absorbedId,
+            newTransactionId = canonicalId,
+        )
+        db.transactionDao().updateStatusAndMerge(
+            id = absorbedId,
+            status = TransactionStatus.MERGED.name,
+            mergedIntoId = canonicalId,
+            updatedAt = nowEpochMs,
+        )
+        db.duplicateCandidateDao().updateStatus(
+            id = duplicateCandidateId,
+            status = DuplicateStatus.MERGED.name,
+            resolvedAt = nowEpochMs,
+        )
+        true
+    }
+
+    suspend fun resolveDuplicateStatus(
+        duplicateCandidateId: String,
+        resolution: DuplicateStatus,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ) {
+        require(resolution == DuplicateStatus.KEPT_BOTH || resolution == DuplicateStatus.IGNORED) {
+            "Use mergeDuplicatePair() for MERGED resolution"
+        }
+        db.duplicateCandidateDao().updateStatus(
+            id = duplicateCandidateId,
+            status = resolution.name,
+            resolvedAt = nowEpochMs,
+        )
+    }
+
+    /**
+     * Consolidates an open [ShoppingSessionEntity] into a single transaction linked via
+     * `OCR_SESSION` source.
+     */
+    suspend fun finalizeShoppingSession(
+        sessionId: String,
+        accountId: String,
+        categoryId: String,
+        subcategoryId: String?,
+        zoneOffsetMinutes: Int = -180,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): String? = db.withTransaction {
+        val session = db.shoppingSessionDao().getById(sessionId) ?: return@withTransaction null
+        val items = db.shoppingSessionDao().listItems(sessionId)
+        val totalCents = items.sumOf { it.lineTotalCents }
+        if (totalCents <= 0L) return@withTransaction null
+
+        val storeName = session.storeName?.takeIf { it.isNotBlank() } ?: "Compra Mercado"
+        val ingest = ingestTransaction(
+            request = IngestTransactionRequest(
+                accountId = accountId,
+                amountCents = totalCents,
+                direction = TransactionDirection.EXPENSE,
+                occurredAtEpochMs = nowEpochMs,
+                zoneOffsetMinutes = zoneOffsetMinutes,
+                counterpartyRaw = storeName,
+                notes = "${items.size} itens escaneados",
+                sourceType = SourceType.OCR_SESSION,
+                externalId = session.id,
+                payloadHash = sha256Hex("OCR_SESSION|${session.id}|$totalCents|${items.size}"),
+                manualCategoryId = categoryId,
+                manualSubcategoryId = subcategoryId,
+            ),
+            nowEpochMs = nowEpochMs,
+        )
+        val txId = when (ingest) {
+            is IngestResult.Inserted -> ingest.transactionId
+            is IngestResult.DiscardedExactDuplicate -> ingest.matchedTransactionId
+        }
+        db.shoppingSessionDao().finalizeSession(
+            id = session.id,
+            totalCents = totalCents,
+            status = ShoppingSessionStatus.COMPLETED.name,
+            transactionId = txId,
+            finishedAt = nowEpochMs,
+        )
+        txId
+    }
+
+    suspend fun recordLearnedRule(
+        pattern: String,
+        categoryId: String,
+        subcategoryId: String?,
+        source: RuleSource = RuleSource.LEARNED,
+        priority: Int = 50,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): String {
+        val id = EntityId.newUuidV4()
+        val normalized = PtBrNormalizer.normalizeCounterparty(pattern)
+        db.merchantRuleDao().upsert(
+            MerchantRuleEntity(
+                id = id,
+                pattern = normalized,
+                matchType = RuleMatchType.EXACT_NORM.name,
+                categoryId = categoryId,
+                subcategoryId = subcategoryId,
+                source = source.name,
+                priority = priority,
+                hitCount = 1,
+                isEnabled = true,
+                updatedAt = nowEpochMs,
+            ),
+        )
+        return id
+    }
+
+    suspend fun recordBackupHistory(
+        operation: BackupOperation,
+        destination: BackupDestination,
+        fileName: String,
+        sha256Hex: String,
+        schemaVersion: Int,
+        appVersion: String,
+        byteSize: Long,
+        createdAt: Long = System.currentTimeMillis(),
+    ) {
+        db.backupHistoryDao().insert(
+            BackupHistoryEntity(
+                id = EntityId.newUuidV4(),
+                operation = operation.name,
+                destination = destination.name,
+                fileName = fileName,
+                sha256Hex = sha256Hex,
+                schemaVersion = schemaVersion,
+                appVersion = appVersion,
+                byteSize = byteSize,
+                createdAt = createdAt,
+            ),
+        )
+    }
+
+    /**
+     * Records a credit-card installment plan and its future (`OPEN`) entries without creating a
+     * duplicate full-amount expense transaction on the purchase date.
+     */
+    suspend fun createInstallmentPlan(
+        accountId: String,
+        categoryId: String,
+        description: String,
+        totalAmountCents: Long,
+        purchaseDate: LocalDate,
+        totalInstallments: Int,
+        startingInstallment: Int = 1,
+        amountIsRemainingOnly: Boolean = false,
+        notes: String? = null,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): String = db.withTransaction {
+        val account = db.accountDao().getById(accountId)
+            ?: throw IllegalArgumentException("Cartão não encontrado.")
+        val closingDay = account.closingDay ?: 25
+        val dueDay = account.dueDay ?: 5
+        val config = CardBillingConfig(
+            closingDay = closingDay,
+            dueDay = dueDay,
+            closingDayGoesToNextInvoice = account.closingDayGoesToNextInvoice,
+        )
+        val schedule = InstallmentEngine.generateSchedule(
+            totalAmountCents = totalAmountCents,
+            purchaseDate = purchaseDate,
+            totalInstallments = totalInstallments,
+            startingInstallment = startingInstallment,
+            config = config,
+            amountIsRemainingOnly = amountIsRemainingOnly,
+        )
+        val planId = EntityId.newUuidV4()
+        db.installmentDao().upsertPlan(
+            InstallmentPlanEntity(
+                id = planId,
+                accountId = accountId,
+                categoryId = categoryId,
+                description = description.trim(),
+                totalAmountCents = totalAmountCents,
+                totalInstallments = totalInstallments,
+                startingInstallment = startingInstallment,
+                purchaseDateIso = purchaseDate.toString(),
+                status = InstallmentPlanStatus.ACTIVE.name,
+                notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                createdAt = nowEpochMs,
+                updatedAt = nowEpochMs,
+            ),
+        )
+        val entries = schedule.map { item ->
+            InstallmentEntryEntity(
+                id = EntityId.newUuidV4(),
+                planId = planId,
+                accountId = accountId,
+                installmentNumber = item.installmentNumber,
+                totalInstallments = item.totalInstallments,
+                amountCents = item.amountCents,
+                invoiceYearMonth = item.invoiceYearMonth.toString(),
+                closingDateIso = item.closingDate.toString(),
+                dueDateIso = item.dueDate.toString(),
+                status = InstallmentEntryStatus.OPEN.name,
+                updatedAt = nowEpochMs,
+            )
+        }
+        db.installmentDao().upsertEntries(entries)
+        planId
+    }
+
+    /**
+     * Reconciles a single installment entry with an existing transaction (never creating a duplicate).
+     */
+    suspend fun reconcileInstallmentWithTransaction(
+        entryId: String,
+        transactionId: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): Boolean = db.withTransaction {
+        val dao = db.installmentDao()
+        val entry = dao.getEntryById(entryId) ?: return@withTransaction false
+        dao.upsertEntry(
+            entry.copy(
+                status = InstallmentEntryStatus.PAID.name,
+                reconciledTransactionId = transactionId,
+                paidAtEpochMs = nowEpochMs,
+                updatedAt = nowEpochMs,
+            ),
+        )
+        refreshPlanCompletionStatus(entry.planId, nowEpochMs)
+        true
+    }
+
+    /**
+     * Marks all `OPEN` entries of an invoice as `PAID`. If [existingTransactionId] is supplied,
+     * links them without creating any new transaction; otherwise creates a single consolidated
+     * invoice-payment transaction on [paymentAccountId] (idempotent when reopened).
+     */
+    suspend fun markInvoicePaid(
+        accountId: String,
+        invoiceYearMonth: String,
+        existingTransactionId: String? = null,
+        paymentAccountId: String = accountId,
+        categoryId: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): String? = db.withTransaction {
+        val dao = db.installmentDao()
+        val openEntries = dao.listEntriesForInvoice(accountId, invoiceYearMonth)
+            .filter { it.status == InstallmentEntryStatus.OPEN.name }
+        if (openEntries.isEmpty()) return@withTransaction null
+
+        val card = db.accountDao().getById(accountId)
+        val totalCents = openEntries.sumOf { it.amountCents }
+        val txId = if (existingTransactionId != null) {
+            existingTransactionId
+        } else {
+            val ym = YearMonth.parse(invoiceYearMonth)
+            val anchoredMs = ym.atDay(1).atTime(12, 0).toInstant(ZoneOffset.ofHours(-3)).toEpochMilli()
+            val externalKey = "INV|$accountId|$invoiceYearMonth"
+            val ingest = ingestTransaction(
+                request = IngestTransactionRequest(
+                    accountId = paymentAccountId,
+                    amountCents = totalCents,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = nowEpochMs.coerceAtLeast(anchoredMs),
+                    counterpartyRaw = "Fatura ${card?.name ?: "Cartão"} ($invoiceYearMonth)",
+                    notes = "${openEntries.size} parcela(s) liquidada(s)",
+                    sourceType = SourceType.MANUAL,
+                    externalId = externalKey,
+                    payloadHash = sha256Hex("$externalKey|$totalCents"),
+                    manualCategoryId = categoryId,
+                ),
+                nowEpochMs = nowEpochMs,
+            )
+            when (ingest) {
+                is IngestResult.Inserted -> ingest.transactionId
+                is IngestResult.DiscardedExactDuplicate -> ingest.matchedTransactionId
+            }
+        }
+
+        openEntries.forEach { entry ->
+            dao.upsertEntry(
+                entry.copy(
+                    status = InstallmentEntryStatus.PAID.name,
+                    reconciledTransactionId = txId,
+                    paidAtEpochMs = nowEpochMs,
+                    updatedAt = nowEpochMs,
+                ),
+            )
+        }
+        openEntries.map { it.planId }.distinct().forEach { planId ->
+            refreshPlanCompletionStatus(planId, nowEpochMs)
+        }
+        txId
+    }
+
+    suspend fun updateFutureInstallments(
+        planId: String,
+        newPerOpenEntryCents: Long,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ) = db.withTransaction {
+        require(newPerOpenEntryCents > 0L) { "newPerOpenEntryCents must be positive" }
+        db.installmentDao().updateOpenEntriesAmount(planId, newPerOpenEntryCents, nowEpochMs)
+    }
+
+    suspend fun cancelFutureInstallments(
+        planId: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ) = db.withTransaction {
+        val dao = db.installmentDao()
+        dao.cancelOpenEntriesForPlan(planId, nowEpochMs)
+        val entries = dao.listEntriesForPlan(planId)
+        val nextStatus = if (entries.any { it.status == InstallmentEntryStatus.PAID.name }) {
+            InstallmentPlanStatus.COMPLETED.name
+        } else {
+            InstallmentPlanStatus.CANCELED.name
+        }
+        dao.updatePlanStatus(planId, nextStatus, nowEpochMs)
+    }
+
+    private suspend fun refreshPlanCompletionStatus(planId: String, nowEpochMs: Long) {
+        val dao = db.installmentDao()
+        val entries = dao.listEntriesForPlan(planId)
+        val hasOpen = entries.any { it.status == InstallmentEntryStatus.OPEN.name }
+        if (!hasOpen && entries.isNotEmpty()) {
+            dao.updatePlanStatus(planId, InstallmentPlanStatus.COMPLETED.name, nowEpochMs)
+        }
+    }
+
+    /**
+     * Generates missing occurrences for active recurring bills in [targetMonth] without duplicating
+     * periods. Pending forecasts never create transactions or move account balances.
+     */
+    suspend fun ensureRecurringOccurrencesForMonth(
+        targetMonth: YearMonth,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): Int = db.withTransaction {
+        val dao = db.recurringDao()
+        val activeBills = dao.listActiveBills()
+        var created = 0
+        for (bill in activeBills) {
+            val spec = RecurringBillSpec(
+                id = bill.id,
+                amountCents = bill.amountCents,
+                frequency = runCatching { RecurrenceFrequency.valueOf(bill.frequency) }.getOrDefault(RecurrenceFrequency.MONTHLY),
+                dueDay = bill.dueDay,
+                startDate = LocalDate.parse(bill.startDateIso),
+                endDate = bill.endDateIso?.let(LocalDate::parse),
+                status = runCatching { RecurrenceSeriesStatus.valueOf(bill.status) }.getOrDefault(RecurrenceSeriesStatus.ACTIVE),
+                reminderDaysBefore = bill.reminderDaysBefore,
+            )
+            for (occ in RecurringEngine.generateOccurrencesForMonth(spec, targetMonth)) {
+                val inserted = dao.insertOccurrenceIgnore(
+                    RecurringOccurrenceEntity(
+                        id = EntityId.newUuidV4(),
+                        billId = occ.billId,
+                        periodKey = occ.periodKey,
+                        dueDateIso = occ.dueDate.toString(),
+                        yearMonth = occ.yearMonth.toString(),
+                        expectedAmountCents = occ.expectedAmountCents,
+                        status = OccurrenceStatus.PENDING.name,
+                        updatedAt = nowEpochMs,
+                    ),
+                )
+                if (inserted != -1L) created++
+            }
+        }
+        created
+    }
+
+    /**
+     * Marks a recurring occurrence as `PAID` by reconciling it with an existing transaction or
+     * creating exactly one confirmed expense transaction on the bill's linked account.
+     */
+    suspend fun markRecurringOccurrencePaid(
+        occurrenceId: String,
+        existingTransactionId: String? = null,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): String? = db.withTransaction {
+        val dao = db.recurringDao()
+        val occ = dao.getOccurrenceById(occurrenceId) ?: return@withTransaction null
+        if (occ.status == OccurrenceStatus.PAID.name) return@withTransaction occ.reconciledTransactionId
+        val bill = dao.getBillById(occ.billId) ?: return@withTransaction null
+
+        val txId = if (existingTransactionId != null) {
+            existingTransactionId
+        } else {
+            val externalKey = "REC|${bill.id}|${occ.periodKey}"
+            val ingest = ingestTransaction(
+                request = IngestTransactionRequest(
+                    accountId = bill.accountId,
+                    amountCents = occ.expectedAmountCents,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = nowEpochMs,
+                    counterpartyRaw = bill.name,
+                    notes = "Conta fixa (${occ.periodKey})",
+                    sourceType = SourceType.MANUAL,
+                    externalId = externalKey,
+                    payloadHash = sha256Hex("$externalKey|${occ.expectedAmountCents}"),
+                    manualCategoryId = bill.categoryId,
+                ),
+                nowEpochMs = nowEpochMs,
+            )
+            when (ingest) {
+                is IngestResult.Inserted -> ingest.transactionId
+                is IngestResult.DiscardedExactDuplicate -> ingest.matchedTransactionId
+            }
+        }
+
+        dao.upsertOccurrence(
+            occ.copy(
+                status = OccurrenceStatus.PAID.name,
+                reconciledTransactionId = txId,
+                paidAtEpochMs = nowEpochMs,
+                updatedAt = nowEpochMs,
+            ),
+        )
+        txId
+    }
+
+    /**
+     * Pausing or ending a recurring series preserves all prior `PAID` occurrences and only
+     * cancels pending ones when ending.
+     */
+    suspend fun setRecurringBillStatus(
+        billId: String,
+        newStatus: RecurrenceSeriesStatus,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ) = db.withTransaction {
+        val dao = db.recurringDao()
+        dao.updateBillStatus(billId, newStatus.name, nowEpochMs)
+        if (newStatus == RecurrenceSeriesStatus.ENDED) {
+            dao.cancelPendingOccurrencesForBill(billId, nowEpochMs)
+        }
+    }
+
+    companion object {
+        fun sha256Hex(value: String): String {
+            val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            return buildString(digest.size * 2) {
+                for (byte in digest) {
+                    val v = byte.toInt() and 0xFF
+                    append("0123456789abcdef"[v ushr 4])
+                    append("0123456789abcdef"[v and 0x0F])
+                }
+            }
+        }
+
+        fun encodeExplanationJson(explanation: RuleExplanation): String {
+            val ruleIdJson = explanation.ruleId?.let { "\"${escapeJson(it)}\"" } ?: "null"
+            val tokenJson = explanation.matchedToken?.let { "\"${escapeJson(it)}\"" } ?: "null"
+            return "{" +
+                "\"ruleId\":$ruleIdJson," +
+                "\"source\":\"${escapeJson(explanation.source.name)}\"," +
+                "\"matchedToken\":$tokenJson," +
+                "\"reasonText\":\"${escapeJson(explanation.reasonText)}\"" +
+                "}"
+        }
+
+        private fun escapeJson(value: String): String = buildString(value.length + 8) {
+            for (ch in value) {
+                when (ch) {
+                    '\\' -> append("\\\\")
+                    '"' -> append("\\\"")
+                    '\n' -> append("\\n")
+                    '\r' -> append("\\r")
+                    '\t' -> append("\\t")
+                    else -> append(ch)
+                }
+            }
+        }
+    }
+}

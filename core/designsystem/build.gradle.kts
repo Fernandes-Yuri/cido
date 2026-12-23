@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "br.com.jotta.core.designsystem"
+    namespace = "br.com.cido.core.designsystem"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {

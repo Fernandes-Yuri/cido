@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "br.com.jotta.core.vault"
+    namespace = "br.com.cido.core.vault"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
