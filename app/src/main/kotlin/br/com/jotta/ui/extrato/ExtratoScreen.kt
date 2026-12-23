@@ -433,38 +433,7 @@ private fun TransactionDetailDialog(
                     }
                 }
                 if (selectedCategory != null) {
-                    if (activeAccounts.isNotEmpty()) {
-                    ExposedDropdownMenuBox(
-                        expanded = accountExpanded,
-                        onExpandedChange = { accountExpanded = it },
-                    ) {
-                        OutlinedTextField(
-                            value = selectedAccount?.let(::formatAccountLabel) ?: "Conta Principal",
-                            onValueChange = {},
-                            readOnly = true,
-                            label = { Text("Conta / cartão") },
-                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = accountExpanded) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
-                        )
-                        ExposedDropdownMenu(
-                            expanded = accountExpanded,
-                            onDismissRequest = { accountExpanded = false },
-                        ) {
-                            activeAccounts.forEach { acc ->
-                                DropdownMenuItem(
-                                    text = { Text(formatAccountLabel(acc)) },
-                                    onClick = {
-                                        selectedAccount = acc
-                                        accountExpanded = false
-                                    },
-                                )
-                            }
-                        }
-                    }
-                }
-                ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
+                    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                         OutlinedTextField(
                             value = selectedCategory!!.name,
                             onValueChange = {},
