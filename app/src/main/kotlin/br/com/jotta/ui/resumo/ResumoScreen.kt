@@ -62,9 +62,13 @@ import br.com.jotta.core.domain.model.TransactionStatus
 import br.com.jotta.core.domain.normalize.PtBrNormalizer
 import br.com.jotta.ui.state.JotaAppState
 import java.time.YearMonth
+import br.com.jotta.core.domain.model.AdaptiveMetrics
+import br.com.jotta.core.domain.model.MonthTotals
+import br.com.jotta.core.designsystem.components.MetricGrid
 
 @Composable
 fun ResumoScreen(
+    appState: JotaAppState,
     yearMonth: String,
     hideBalances: Boolean,
     flagSecureEnabled: Boolean,
@@ -111,6 +115,32 @@ fun ResumoScreen(
             .groupBy { it.categoryId }
             .mapValues { (_, list) -> list.sumOf { it.amountCents } }
     }
+    val month = YearMonth.parse(yearMonth)
+    val today = java.time.LocalDate.now(java.time.ZoneOffset.ofHours(-3))
+    val elapsed = when {
+        month == YearMonth.from(today) -> today.dayOfMonth
+        month < YearMonth.from(today) -> month.lengthOfMonth()
+        else -> 0
+    }
+    val previousExpense = remember(transactions, month) {
+        val (start, end) = JotaAppState.monthBoundsUtc(month.minusMonths(1))
+        transactions.filter {
+            it.status == TransactionStatus.CONFIRMED.name && it.direction == TransactionDirection.EXPENSE.name &&
+                it.occurredAtEpochMs in start..end
+        }.sumOf { it.amountCents }
+    }
+    var basket by remember(month) { mutableStateOf<Long?>(null) }
+    androidx.compose.runtime.LaunchedEffect(month, transactions, openShoppingSession) {
+        basket = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+            AdaptiveMetrics.basketChange(appState.loadPriceHistoryContext().history, month)
+        }
+    }
+    val metrics = AdaptiveMetrics.select(
+        MonthTotals(month, totalIncome, totalExpense), previousExpense, elapsed,
+        spentByCategory.values.maxOrNull() ?: 0L,
+        budgets.sumOf { spentByCategory[it.categoryId] ?: 0L }, budgets.sumOf { it.limitCents },
+        goals.sumOf { it.currentCents }, goals.sumOf { it.targetCents }, basket,
+    )
     val categoryMap = remember(categories) { categories.associateBy { it.id } }
     val expenseParents = remember(categories) {
         categories.filter { it.parentId == null && it.kind == CategoryKind.EXPENSE.name }
@@ -256,6 +286,8 @@ fun ResumoScreen(
                 }
             }
         }
+
+        if (metrics.isNotEmpty()) item { MetricGrid(metrics, hideBalances) }
 
         item {
             Row(

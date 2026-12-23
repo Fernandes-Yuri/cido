@@ -12,6 +12,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import br.com.jotta.core.designsystem.components.OfflineCharts
+import br.com.jotta.core.data.local.entity.TransactionEntity
+import br.com.jotta.core.domain.model.AdaptiveMetrics
+import br.com.jotta.core.domain.model.CategoryTotal
+import br.com.jotta.core.domain.model.MonthTotals
+import br.com.jotta.core.domain.model.TransactionDirection
+import br.com.jotta.core.domain.model.TransactionStatus
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
@@ -46,6 +53,7 @@ import br.com.jotta.ui.state.JotaAppState
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConsultorScreen(
+    transactions: List<TransactionEntity>,
     appState: JotaAppState,
     yearMonth: String,
     hideBalances: Boolean,
@@ -99,6 +107,28 @@ fun ConsultorScreen(
         )
     }
 
+    val (top, months) = remember(yearMonth, transactions, categories) {
+        val end = java.time.YearMonth.parse(yearMonth)
+        val grouped = transactions.filter { it.status == TransactionStatus.CONFIRMED.name }
+            .groupBy { AdaptiveMetrics.monthOf(it.occurredAtEpochMs) }
+        val topCategories = grouped[end].orEmpty()
+            .filter { it.direction == TransactionDirection.EXPENSE.name && it.amountCents > 0 }
+            .groupBy { it.categoryId }
+            .mapNotNull { (id, rows) ->
+                val name = categories.find { it.id == id }?.name ?: return@mapNotNull null
+                CategoryTotal(name, rows.sumOf { it.amountCents })
+            }
+        topCategories to (5L downTo 0L).map { offset ->
+            val key = end.minusMonths(offset)
+            val rows = grouped[key].orEmpty()
+            MonthTotals(
+                key,
+                rows.filter { it.direction == TransactionDirection.INCOME.name }.sumOf { it.amountCents },
+                rows.filter { it.direction == TransactionDirection.EXPENSE.name }.sumOf { it.amountCents },
+            )
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -115,6 +145,10 @@ fun ConsultorScreen(
                     color = neutrals.textSecondary,
                 )
             }
+        }
+
+        if (!hideBalances && (AdaptiveMetrics.hasCategories(top) || AdaptiveMetrics.hasEvolution(months))) {
+            item { OfflineCharts(top, months, hideBalances) }
         }
 
         item {

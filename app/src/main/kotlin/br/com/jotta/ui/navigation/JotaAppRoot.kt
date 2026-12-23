@@ -394,6 +394,7 @@ private fun JotaMainScaffold(
         ) {
             when (currentTab) {
                 JotaTab.RESUMO -> ResumoScreen(
+                    appState = appState,
                     yearMonth = yearMonth,
                     hideBalances = activeProfile.hideBalancesDefault,
                     flagSecureEnabled = activeProfile.flagSecureEnabled,
@@ -458,6 +459,7 @@ private fun JotaMainScaffold(
                 )
 
                 JotaTab.CONSULTOR -> ConsultorScreen(
+                    transactions = transactions,
                     appState = appState,
                     yearMonth = yearMonth,
                     hideBalances = activeProfile.hideBalancesDefault,
