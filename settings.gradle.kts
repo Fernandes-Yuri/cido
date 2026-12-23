@@ -20,7 +20,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Jota"
+rootProject.name = "Cido"
 
 include(":app")
 include(":core:domain")

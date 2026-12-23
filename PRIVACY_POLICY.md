@@ -1,7 +1,7 @@
-# Política de Privacidade — Jota
+# Política de Privacidade — Cido
 
 - **Última atualização:** 22 de dezembro de 2026
-- **Aplicativo:** Jota (`br.com.jotta`)
+- **Aplicativo:** Cido (`br.com.cido`)
 - **Site oficial:** https://jota-br.web.app
 - **Versão web desta política:** https://jota-br.web.app/privacidade
 - **Termos de Uso:** https://jota-br.web.app/termos
@@ -14,7 +14,7 @@
 
 ### 1. Resumo Executivo
 
-O **Jota** é um aplicativo Android de finanças pessoais **100% local-first (on-device)** e gratuito.
+O **Cido** é um aplicativo Android de finanças pessoais **100% local-first (on-device)** e gratuito.
 
 - **Zero servidores próprios:** não possuímos backend, banco de dados na nuvem ou conta de usuário.
 - **Zero coleta de dados pessoais ou financeiros:** não coletamos, vendemos, compartilhamos ou transmitimos seus lançamentos, saldos, notas fiscais, fotos ou hábitos de uso.
@@ -36,7 +36,7 @@ O **Jota** é um aplicativo Android de finanças pessoais **100% local-first (on
 - Por padrão, todos os backups são gerados localmente no formato **`.vault`** via Storage Access Framework (SAF), cifrados com **Argon2id + AES-256-GCM** usando sua senha-mestre.
 - A senha-mestre **nunca é armazenada** pelo aplicativo nem pelo desenvolvedor.
 - Caso você ative voluntariamente o backup opcional no Google Drive:
-  - O Jota solicita apenas o escopo restrito `https://www.googleapis.com/auth/drive.appdata` (pasta oculta privada do app).
+  - O Cido solicita apenas o escopo restrito `https://www.googleapis.com/auth/drive.appdata` (pasta oculta privada do app).
   - O token OAuth permanece **apenas em memória** durante a sessão atual e nunca é gravado em disco.
   - O arquivo enviado já sai do aparelho **cifrado ponta a ponta (zero-knowledge)**; nem o Google nem o desenvolvedor conseguem ler seu conteúdo.
 
@@ -46,20 +46,20 @@ Você tem controle total sobre todos os seus dados:
 
 - **Exportar:** gere a qualquer momento um snapshot `.vault` local no Cofre.
 - **Excluir dados específicos:** edite ou exclua lançamentos, limites mensais, metas e sessões de compras diretamente no app.
-- **Excluir tudo:** limpe o armazenamento do aplicativo nas Configurações do Android ou desinstale o Jota. Como não há servidores próprios, nenhum dado permanece em nossa infraestrutura.
+- **Excluir tudo:** limpe o armazenamento do aplicativo nas Configurações do Android ou desinstale o Cido. Como não há servidores próprios, nenhum dado permanece em nossa infraestrutura.
 - **Remover backups no Drive:** desconecte o Google Drive no Cofre e/ou gerencie os dados ocultos do app nas configurações da sua Conta Google.
 
 ### 5. Segurança e Código Aberto
 
-O código-fonte do Jota é auditável sob a licença **Apache License 2.0**. Caso encontre uma vulnerabilidade ou dúvida de privacidade, abra uma issue em [github.com/Fernandes-Yuri/jota/issues](https://github.com/Fernandes-Yuri/jota/issues).
+O código-fonte do Cido é auditável sob a licença **Apache License 2.0**. Caso encontre uma vulnerabilidade ou dúvida de privacidade, abra uma issue em [github.com/Fernandes-Yuri/jota/issues](https://github.com/Fernandes-Yuri/jota/issues).
 
 ---
 
 ## English Summary (EN)
 
-**Jota** (`br.com.jotta`) is a free, open-source (**Apache-2.0**), **100% on-device / local-first** Android personal finance app.
+**Cido** (`br.com.cido`) is a free, open-source (**Apache-2.0**), **100% on-device / local-first** Android personal finance app.
 
-- **Data collected:** **None.** Jota operates with zero backend servers, zero user accounts, zero ads, and zero telemetry/analytics SDKs.
+- **Data collected:** **None.** Cido operates with zero backend servers, zero user accounts, zero ads, and zero telemetry/analytics SDKs.
 - **Local storage & encryption:** All financial records stay inside an encrypted **Room + SQLCipher** database whose key is wrapped by the **Android Keystore**. Android auto-backup is disabled (`android:allowBackup="false"`).
 - **Permissions:**
   - `CAMERA` (runtime opt-in): offline on-device ML Kit scanning for shelf labels, receipts, and NFC-e QR codes. Images stay in memory and are never uploaded.

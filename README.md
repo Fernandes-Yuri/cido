@@ -1,4 +1,4 @@
-# Jota
+# Cido
 
 Aplicativo Android nativo de **Finanças Pessoais 100% on-device (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, login remoto ou servidores próprios.
 
@@ -19,7 +19,7 @@ Para habilitar o backup opcional **zero-knowledge** na pasta privada `appDataFol
 1. No **Google Cloud Console**, ative a **Google Drive API**.
 2. Configure a **OAuth consent screen** solicitando exclusivamente o escopo `https://www.googleapis.com/auth/drive.appdata`.
 3. Em **Credentials → Create Credentials → OAuth client ID**, crie um cliente do tipo **Android**:
-   - **Package name:** `br.com.jotta`
+   - **Package name:** `br.com.cido`
    - **SHA-1 certificate fingerprint:** impressão digital da sua keystore de `debug` ou `release` (`keytool -list -v -keystore ...`).
 4. **Nunca** comite `google-services.json`, keystores (`.jks`), senhas ou tokens no repositório.
 

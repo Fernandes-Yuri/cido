@@ -37,9 +37,11 @@ jobs:
             exit 1
           fi
 
-          echo "2. Checking for forbidden package names (com.example / br.com.jota single-t)..."
-          if grep -rnE '\bcom\.example\b|\bbr\.com\.jota\b' app/ core/ gradle/ settings.gradle.kts 2>/dev/null; then
-            echo "::error::Forbidden package name detected. Official reserved namespace is br.com.jotta (double t)."
+          echo "2. Checking Cido namespace..."
+          if grep -rnE '\bcom\.example\b|\bbr\.com\.(jota|jotta)\b' app/ core/ gradle/ settings.gradle.kts ||
+             ! grep -Eq '^[[:space:]]*applicationId = "br\.com\.cido"$' app/build.gradle.kts ||
+             ! grep -Eq '^[[:space:]]*namespace = "br\.com\.cido"$' app/build.gradle.kts; then
+            echo "::error::Use br.com.cido and remove all legacy or placeholder packages."
             exit 1
           fi
 
@@ -119,7 +121,7 @@ jobs:
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v7
         with:
-          name: jota-debug-apk
+          name: cido-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 14
           if-no-files-found: error
@@ -129,12 +131,12 @@ jobs:
         run: |
           set -euo pipefail
           for SCHEMA_FILE in \
-            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/1.json" \
-            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/2.json" \
-            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/3.json" \
-            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/4.json" \
-            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/5.json" \
-            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/6.json"; do
+            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/1.json" \
+            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/2.json" \
+            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/3.json" \
+            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/4.json" \
+            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/5.json" \
+            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/6.json"; do
             if [ ! -f "$SCHEMA_FILE" ]; then
               echo "::error::Missing versioned Room schema file: $SCHEMA_FILE"
               exit 1

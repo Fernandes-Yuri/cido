@@ -1,0 +1,115 @@
+package br.com.cido.di
+
+import android.content.Context
+import br.com.cido.core.data.local.CidoDatabase
+import br.com.cido.core.data.local.CidoDatabaseFactory
+import br.com.cido.core.data.repository.CidoRepository
+import br.com.cido.core.data.security.SqlCipherKeyManager
+import br.com.cido.core.domain.model.SecurityDefaults
+import br.com.cido.core.domain.rules.DeclarativeKotlinRuleEngine
+import br.com.cido.core.domain.rules.RuleEngine
+import br.com.cido.core.vault.kdf.Argon2IdPasswordKdf
+import br.com.cido.core.vault.kdf.PasswordKdf
+import br.com.cido.core.vault.manager.VaultBackupManager
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+/**
+ * Explicit, testable manual dependency container for Cido v1.0 (OPEN-05).
+ *
+ * Replaces reflection/codegen DI frameworks (no Hilt/Koin) while keeping module boundaries strict.
+ */
+interface AppContainer {
+    val applicationContext: Context
+    val passwordKdf: PasswordKdf
+    val defaultBiometricGraceSeconds: Int
+    val keyManager: SqlCipherKeyManager
+    val ruleEngine: RuleEngine
+    val vaultBackupManager: VaultBackupManager
+    val databaseGeneration: StateFlow<Int>
+
+    val database: CidoDatabase
+    val repository: CidoRepository
+
+    fun openDatabase(passphrase: ByteArray): CidoDatabase
+    fun reopenDatabase(): CidoDatabase
+    fun closeDatabase()
+}
+
+class DefaultAppContainer(
+    override val applicationContext: Context,
+    override val passwordKdf: PasswordKdf = Argon2IdPasswordKdf(),
+    override val defaultBiometricGraceSeconds: Int = SecurityDefaults.DEFAULT_BIOMETRIC_GRACE_SECONDS,
+    override val ruleEngine: RuleEngine = DeclarativeKotlinRuleEngine(),
+) : AppContainer {
+    override val keyManager: SqlCipherKeyManager by lazy {
+        SqlCipherKeyManager(applicationContext)
+    }
+
+    override val vaultBackupManager: VaultBackupManager by lazy {
+        VaultBackupManager(applicationContext)
+    }
+
+    private val _databaseGeneration = MutableStateFlow(0)
+    override val databaseGeneration: StateFlow<Int> = _databaseGeneration.asStateFlow()
+
+    @Volatile
+    private var activeDatabase: CidoDatabase? = null
+
+    @Volatile
+    private var activeRepository: CidoRepository? = null
+
+    override val database: CidoDatabase
+        get() = activeDatabase ?: synchronized(this) {
+            activeDatabase ?: keyManager.useDek { dek ->
+                CidoDatabaseFactory.open(
+                    context = applicationContext,
+                    passphrase = dek,
+                )
+            }.also { db ->
+                activeDatabase = db
+                activeRepository = CidoRepository(db, ruleEngine)
+            }
+        }
+
+    override val repository: CidoRepository
+        get() {
+            database
+            return activeRepository ?: synchronized(this) {
+                activeRepository ?: CidoRepository(database, ruleEngine).also { activeRepository = it }
+            }
+        }
+
+    override fun openDatabase(passphrase: ByteArray): CidoDatabase =
+        CidoDatabaseFactory.open(
+            context = applicationContext,
+            passphrase = passphrase,
+        )
+
+    override fun closeDatabase() {
+        synchronized(this) {
+            activeDatabase?.close()
+            activeDatabase = null
+            activeRepository = null
+        }
+    }
+
+    override fun reopenDatabase(): CidoDatabase {
+        synchronized(this) {
+            activeDatabase?.close()
+            activeDatabase = null
+            activeRepository = null
+            val fresh = keyManager.useDek { dek ->
+                CidoDatabaseFactory.open(
+                    context = applicationContext,
+                    passphrase = dek,
+                )
+            }
+            activeDatabase = fresh
+            activeRepository = CidoRepository(fresh, ruleEngine)
+            _databaseGeneration.value += 1
+            return fresh
+        }
+    }
+}

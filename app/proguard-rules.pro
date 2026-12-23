@@ -8,7 +8,7 @@
 # Note: Argon2id/JNA consumer keep rules are encapsulated in core/vault/consumer-rules.pro.
 
 # Room database, entities, DAOs and generated implementations
--keep class br.com.jotta.core.data.local.** { *; }
+-keep class br.com.cido.core.data.local.** { *; }
 
 # ML Kit on-device Text Recognition & Barcode Scanning (NFC-e QR Code)
 -keep class com.google.mlkit.** { *; }
