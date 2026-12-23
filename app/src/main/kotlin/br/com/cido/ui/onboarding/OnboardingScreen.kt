@@ -1,270 +1,238 @@
 package br.com.cido.ui.onboarding
 
 import android.os.Build
-import androidx.compose.foundation.BorderStroke
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import br.com.cido.core.designsystem.components.CidoBrandMark
-import br.com.cido.core.designsystem.theme.CidoShapes
-import br.com.cido.core.designsystem.theme.CidoSpacing
-import br.com.cido.core.designsystem.theme.CidoTextStyles
-import br.com.cido.core.designsystem.theme.CidoTheme
-import br.com.cido.core.designsystem.theme.CidoThemeTokens
-import br.com.cido.core.domain.model.ThemeMode
-import br.com.cido.core.domain.model.ThemePreset
+import br.com.cido.core.data.local.entity.LocalProfileEntity
+import br.com.cido.core.data.local.entity.TransactionEntity
+import br.com.cido.core.designsystem.components.*
+import br.com.cido.core.designsystem.theme.*
+import br.com.cido.core.domain.model.*
+import br.com.cido.ui.state.CidoAppState
+import java.time.YearMonth
+import kotlinx.coroutines.launch
 
 @Composable
 fun OnboardingScreen(
-    selectedPreset: ThemePreset,
-    selectedMode: ThemeMode,
-    dynamicColorEnabled: Boolean,
-    onPreviewThemeChange: (ThemePreset, ThemeMode, Boolean) -> Unit,
-    onComplete: (ThemePreset, ThemeMode, Boolean, Boolean) -> Unit,
-    onRestoreBackup: () -> Unit = {},
+    profile: LocalProfileEntity,
+    onComplete: (Appearance, Boolean) -> Unit,
+    onRestoreBackup: () -> Unit,
 ) {
-    val neutrals = CidoTheme.neutrals
-    val semantics = CidoTheme.semantics
-    var biometricEnabled by remember { mutableStateOf(false) }
+    Editor(profile, emptyList(), onComplete, onRestoreBackup, null)
+}
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(neutrals.bgCanvas)
-            .systemBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(CidoSpacing.lg),
-        verticalArrangement = Arrangement.spacedBy(CidoSpacing.lg),
+@Composable
+fun AppearanceStudioScreen(appState: CidoAppState, profile: LocalProfileEntity, close: () -> Unit) {
+    BackHandler(onBack = close)
+    val scope = rememberCoroutineScope()
+    val transactions by appState.transactions.collectAsState(initial = emptyList())
+    val selected by appState.selectedYearMonth.collectAsState()
+    val month = remember(selected, transactions) {
+        val (start, end) = CidoAppState.monthBoundsUtc(YearMonth.parse(selected))
+        transactions.filter { it.status == TransactionStatus.CONFIRMED.name && it.occurredAtEpochMs in start..end }
+    }
+    Editor(profile, month, { choice, _ ->
+        scope.launch {
+            appState.updateProfile { choice.applyTo(it) }
+            close()
+        }
+    }, null, close)
+}
+
+@Composable
+private fun Editor(
+    profile: LocalProfileEntity,
+    transactions: List<TransactionEntity>,
+    save: (Appearance, Boolean) -> Unit,
+    restore: (() -> Unit)?,
+    close: (() -> Unit)?,
+) {
+    val onboarding = close == null
+    var draft by remember(profile.id) { mutableStateOf(profile.appearance()) }
+    var bio by remember { mutableStateOf(profile.biometricLockEnabled) }
+    CidoTheme(
+        preset = draft.preset, mode = draft.mode, dynamicColorEnabled = draft.dynamic,
+        atmosphere = draft.fixedAtmosphere, customArgb = draft.custom, cardStyle = draft.cards,
+        density = draft.density, updateSystemBars = false,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CidoBrandMark(size = 36.dp)
-                Text(
-                    text = "Cido",
-                    style = CidoTextStyles.headline,
-                    color = neutrals.textPrimary,
-                )
-            }
-            TextButton(
-                onClick = {
-                    onComplete(
-                        CidoThemeTokens.defaultPreset,
-                        ThemeMode.SYSTEM,
-                        false,
-                        false,
-                    )
-                },
-                modifier = Modifier.heightIn(min = CidoSpacing.minTouchTarget),
-            ) {
-                Text("Pular")
-            }
-        }
-
-        Column(verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
-            PrincipleCard("100% local", "Seus dados ficam apenas neste aparelho, criptografados.", semantics.neutralInfoContainer, semantics.neutralInfo)
-            PrincipleCard("Sem servidor", "Nenhuma conta, rastreador ou envio automático para a nuvem.", semantics.incomeContainer, semantics.income)
-            PrincipleCard("Gratuito", "Sem anúncios, assinaturas ou funcionalidades travadas.", semantics.neutralInfoContainer, semantics.neutralInfo)
-        }
-
-        Surface(
-            shape = CidoShapes.card,
-            color = neutrals.bgSurface,
-            border = BorderStroke(1.dp, neutrals.borderHairline),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(CidoSpacing.lg),
-                verticalArrangement = Arrangement.spacedBy(CidoSpacing.md),
-            ) {
-                Text(text = "Aparência", style = CidoTextStyles.title, color = neutrals.textPrimary)
-                Column(verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
-                    CidoThemeTokens.presets.forEach { spec ->
-                        val isSelected = spec.preset == selectedPreset
-                        Surface(
-                            shape = CidoShapes.control,
-                            color = if (isSelected) neutrals.bgSurfaceMuted else neutrals.bgSurface,
-                            border = BorderStroke(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) MaterialTheme.colorScheme.primary else neutrals.borderHairline,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = CidoSpacing.minTouchTarget)
-                                .clickable {
-                                    onPreviewThemeChange(spec.preset, selectedMode, dynamicColorEnabled)
-                                },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = CidoSpacing.md, vertical = CidoSpacing.sm),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(CidoSpacing.md),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(spec.primaryLight)),
-                                )
-                                Text(
-                                    text = spec.labelPtBr,
-                                    style = CidoTextStyles.body,
-                                    color = neutrals.textPrimary,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                if (spec.preset == CidoThemeTokens.defaultPreset) {
-                                    Text(
-                                        text = "Padrão",
-                                        style = CidoTextStyles.label,
-                                        color = neutrals.textSecondary,
-                                    )
+        Surface(color = CidoTheme.neutrals.bgCanvas, modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.then(if (onboarding) Modifier.systemBarsPadding() else Modifier).imePadding()) {
+                val keepPreview = maxHeight >= 540.dp
+                Column(Modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        CidoBrandMark(size = 32.dp)
+                        Spacer(Modifier.width(10.dp))
+                        Text(if (onboarding) "Cido" else "Estúdio de Aparência",
+                            style = CidoTextStyles.title, modifier = Modifier.weight(1f))
+                        if (close != null) TextButton(onClick = close) { Text("Voltar") }
+                        else TextButton(onClick = { save(profile.appearance(), false) }) { Text("Pular") }
+                    }
+                    if (keepPreview) PreviewCard(draft.name, transactions, profile.hideBalancesDefault)
+                    Column(
+                        Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        if (!keepPreview) PreviewCard(draft.name, transactions, profile.hideBalancesDefault)
+                        if (onboarding) {
+                            Text("Um espaço só seu", style = CidoTextStyles.headline)
+                            Text("Seus dados ficam neste aparelho. Você escolhe se quer fazer backup.",
+                                color = CidoTheme.neutrals.textSecondary)
+                            if (restore != null) TextButton(onClick = restore) { Text("Já tenho backup (Restaurar no Cofre)") }
+                        }
+                        OutlinedTextField(
+                            value = draft.name, onValueChange = { draft = draft.copy(name = it.take(40)) },
+                            singleLine = true, label = { Text("Nome do espaço") }, modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Atmosfera", style = CidoTextStyles.title)
+                        Choices {
+                            Choice("Sistema", draft.mode == ThemeMode.SYSTEM) { draft = draft.copy(mode = ThemeMode.SYSTEM) }
+                            SurfaceAtmosphere.entries.forEach { scene ->
+                                Choice(scene.label, draft.fixedAtmosphere == scene) {
+                                    draft = draft.copy(atmosphere = scene, mode = if (scene.dark) ThemeMode.DARK else ThemeMode.LIGHT)
                                 }
                             }
                         }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
-                    listOf(
-                        ThemeMode.LIGHT to "Claro",
-                        ThemeMode.DARK to "Escuro",
-                        ThemeMode.SYSTEM to "Sistema",
-                    ).forEach { (mode, label) ->
-                        FilterChip(
-                            selected = selectedMode == mode,
-                            onClick = { onPreviewThemeChange(selectedPreset, mode, dynamicColorEnabled) },
-                            label = { Text(label) },
-                        )
-                    }
-                }
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Cores dinâmicas", style = CidoTextStyles.body, color = neutrals.textPrimary)
-                            Text("Semânticos financeiros permanecem protegidos.", style = CidoTextStyles.label, color = neutrals.textSecondary)
+                        AccentPicker(draft) { draft = it }
+                        if (!onboarding) {
+                            Text("Cartões", style = CidoTextStyles.title)
+                            Choices {
+                                CardVisualStyle.entries.forEach { style ->
+                                    Choice(style.label, draft.cards == style) { draft = draft.copy(cards = style) }
+                                }
+                            }
+                            Text("Espaçamento", style = CidoTextStyles.title)
+                            Choices {
+                                UiDensity.entries.forEach { value ->
+                                    Choice(value.label, draft.density == value) { draft = draft.copy(density = value) }
+                                }
+                            }
+                            Text("Ícone na tela inicial", style = CidoTextStyles.title)
+                            Choices {
+                                AppIconVariant.entries.forEach { icon ->
+                                    FilterChip(selected = draft.icon == icon, onClick = { draft = draft.copy(icon = icon) },
+                                        label = { Text(icon.label) }, leadingIcon = {
+                                            val background = when (icon) {
+                                                AppIconVariant.SLATE_INDIGO -> 0xFF233B65
+                                                AppIconVariant.EMERALD -> 0xFF075343
+                                                AppIconVariant.MONOCHROME_DARK -> 0xFF101115
+                                                AppIconVariant.WARM_AMBER -> 0xFF733E09
+                                                AppIconVariant.PLUM -> 0xFF592D52
+                                            }
+                                            CidoBrandMark(Modifier.background(Color(background), RoundedCornerShape(6.dp)),
+                                                24.dp, Color.White, Color.White)
+                                        })
+                                }
+                            }
                         }
-                        Switch(
-                            checked = dynamicColorEnabled,
-                            onCheckedChange = { onPreviewThemeChange(selectedPreset, selectedMode, it) },
-                        )
+                        Text("Como usar o Cido", style = CidoTextStyles.title)
+                        Choices {
+                            ExperienceMode.entries.forEach { mode ->
+                                Choice(mode.label, draft.experience == mode) { draft = draft.copy(experience = mode) }
+                            }
+                        }
+                        Text(if (draft.experience == ExperienceMode.ESSENTIAL)
+                            "Saldo, lançamentos, metas e orçamentos. Cartões e contas fixas aparecem quando você os cadastrar."
+                        else "Veja também faturas, parcelas e compromissos desde o início.",
+                            color = CidoTheme.neutrals.textSecondary)
+                        if (onboarding) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Bloqueio biométrico", Modifier.weight(1f))
+                            Switch(checked = bio, onCheckedChange = { bio = it })
+                        }
+                    }
+                    Button(onClick = { save(draft, bio) }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Text(if (onboarding) "Entrar no Cido" else "Salvar aparência")
                     }
                 }
             }
         }
-
-        Surface(
-            shape = CidoShapes.card,
-            color = neutrals.bgSurface,
-            border = BorderStroke(1.dp, neutrals.borderHairline),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(CidoSpacing.lg),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Bloqueio biométrico", style = CidoTextStyles.title, color = neutrals.textPrimary)
-                    Text(
-                        "Opcional. Pede autenticação após 60s em segundo plano.",
-                        style = CidoTextStyles.label,
-                        color = neutrals.textSecondary,
-                    )
-                }
-                Switch(
-                    checked = biometricEnabled,
-                    onCheckedChange = { biometricEnabled = it },
-                )
-            }
-        }
-
-        Button(
-            onClick = {
-                onComplete(selectedPreset, selectedMode, dynamicColorEnabled, biometricEnabled)
-            },
-            shape = CidoShapes.control,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = CidoSpacing.minTouchTarget),
-        ) {
-            Text("Entrar no Cido")
-        }
-        OutlinedButton(
-            onClick = onRestoreBackup,
-            shape = CidoShapes.control,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = CidoSpacing.minTouchTarget),
-        ) {
-            Text("Já tenho backup (Restaurar no Cofre)")
-        }
-        Spacer(modifier = Modifier.height(CidoSpacing.md))
     }
 }
 
 @Composable
-private fun PrincipleCard(
-    title: String,
-    subtitle: String,
-    containerColor: Color,
-    accentColor: Color,
-) {
-    Surface(
-        shape = CidoShapes.card,
-        color = containerColor,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(CidoSpacing.lg),
-            verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-        ) {
-            Text(text = title, style = CidoTextStyles.title, color = accentColor)
-            Text(text = subtitle, style = CidoTextStyles.body, color = CidoTheme.neutrals.textPrimary)
+private fun Choices(content: @Composable RowScope.() -> Unit) {
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+}
+
+@Composable
+private fun Choice(label: String, selected: Boolean, click: () -> Unit) {
+    FilterChip(selected = selected, onClick = click, label = { Text(label) })
+}
+
+@Composable
+private fun AccentPicker(draft: Appearance, update: (Appearance) -> Unit) {
+    val hsv = remember { FloatArray(3).also {
+        android.graphics.Color.colorToHSV((draft.custom ?: 0xff456cc4L).toInt(), it)
+    } }
+    var hue by remember { mutableFloatStateOf(hsv[0]) }
+    var saturation by remember { mutableFloatStateOf(hsv[1]) }
+    fun change() = update(draft.copy(custom = Color.hsv(hue, saturation, 0.85f).toArgb().toLong() and 0xffffffffL, dynamic = false))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Cor de destaque", style = CidoTextStyles.title, modifier = Modifier.weight(1f))
+        Text("Contraste AA", style = CidoTextStyles.label, color = MaterialTheme.colorScheme.primary)
+    }
+    val dark = LocalCidoVisualStyle.current.atmosphere.dark
+    Choices {
+        Choice("Cor livre", draft.custom != null && !draft.dynamic) { change() }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Choice("Dinâmica", draft.dynamic) { update(draft.copy(dynamic = true)) }
+        }
+        CidoThemeTokens.presets.forEach { spec ->
+            FilterChip(
+                selected = !draft.dynamic && draft.custom == null && spec.preset == draft.preset,
+                onClick = { update(draft.copy(preset = spec.preset, custom = null, dynamic = false)) },
+                leadingIcon = { Box(Modifier.size(16.dp).background(Color(if (dark) spec.primaryDark else spec.primaryLight), CircleShape)) },
+                label = { Text(spec.labelPtBr) },
+            )
+        }
+    }
+    if (draft.custom != null && !draft.dynamic) {
+        Text("Matiz · ${hue.toInt()}°")
+        Box(Modifier.fillMaxWidth().height(8.dp).background(
+            Brush.horizontalGradient((0..12).map { Color.hsv(it * 30f, 0.8f, 0.85f) }), CircleShape))
+        Slider(value = hue, onValueChange = { hue = it; change() }, valueRange = 0f..360f)
+        Text("Saturação · ${(saturation * 100).toInt()}%")
+        Slider(value = saturation, onValueChange = { saturation = it; change() })
+    }
+}
+
+@Composable
+private fun PreviewCard(name: String, transactions: List<TransactionEntity>, masked: Boolean) {
+    val style = LocalCidoVisualStyle.current
+    val balance = remember(transactions) {
+        transactions.sumOf {
+            when (it.direction) {
+                TransactionDirection.INCOME.name -> it.amountCents
+                TransactionDirection.EXPENSE.name -> -it.amountCents
+                else -> 0L
+            }
+        }
+    }
+    val latest = remember(transactions) { transactions.maxByOrNull { it.occurredAtEpochMs } }
+    CidoSurfaceCard {
+        Column(Modifier.fillMaxWidth().background(Brush.linearGradient(style.heroColors), RoundedCornerShape(16.dp)).padding(16.dp)) {
+            Text(name.trim().ifBlank { "Cido" }, color = style.heroOnContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            MoneyText(balance, masked, style = CidoTextStyles.moneyHero, color = style.heroOnContent)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(latest?.counterpartyRaw ?: "Nenhum lançamento", modifier = Modifier.weight(1f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${transactions.size} no mês", style = CidoTextStyles.label, color = MaterialTheme.colorScheme.primary)
         }
     }
 }

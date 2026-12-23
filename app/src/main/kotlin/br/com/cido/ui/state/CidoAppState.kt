@@ -50,8 +50,7 @@ import br.com.cido.core.domain.model.RuleExplanation
 import br.com.cido.core.domain.model.RuleSource
 import br.com.cido.core.domain.model.ShoppingSessionStatus
 import br.com.cido.core.domain.model.SourceType
-import br.com.cido.core.domain.model.ThemeMode
-import br.com.cido.core.domain.model.ThemePreset
+import br.com.cido.ui.onboarding.Appearance
 import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.model.TransactionSummaryItem
@@ -220,9 +219,7 @@ class CidoAppState(
     }
 
     suspend fun completeOnboarding(
-        preset: ThemePreset,
-        mode: ThemeMode,
-        dynamicColorEnabled: Boolean,
+        choice: Appearance,
         biometricLockEnabled: Boolean,
     ) = withContext(Dispatchers.IO) {
         val db = container.database
@@ -230,10 +227,7 @@ class CidoAppState(
         val current = db.localProfileDao().get() ?: return@withContext
         val now = System.currentTimeMillis()
         db.localProfileDao().upsert(
-            current.copy(
-                themePreset = preset.name,
-                themeMode = mode.name,
-                dynamicColorEnabled = dynamicColorEnabled,
+            choice.applyTo(current).copy(
                 biometricLockEnabled = biometricLockEnabled,
                 onboardingCompletedAt = now,
                 updatedAt = now,

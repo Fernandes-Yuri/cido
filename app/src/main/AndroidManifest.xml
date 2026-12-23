@@ -59,12 +59,73 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:theme="@style/Theme.Cido">
+            android:theme="@style/Theme.Cido" />
+
+        <activity-alias
+            android:name=".launcher.SLATE_INDIGO"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/cido_slate_indigo"
+            android:roundIcon="@mipmap/cido_slate_indigo"
+            android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".launcher.EMERALD"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/cido_emerald"
+            android:roundIcon="@mipmap/cido_emerald"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".launcher.MONOCHROME_DARK"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/cido_monochrome_dark"
+            android:roundIcon="@mipmap/cido_monochrome_dark"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".launcher.WARM_AMBER"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/cido_warm_amber"
+            android:roundIcon="@mipmap/cido_warm_amber"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".launcher.PLUM"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/cido_plum"
+            android:roundIcon="@mipmap/cido_plum"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
 
         <service
             android:name=".nls.CidoNotificationListenerService"

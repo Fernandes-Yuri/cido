@@ -1,6 +1,6 @@
 package br.com.cido.core.designsystem.theme
 
-import br.com.cido.core.domain.model.ThemePreset
+import br.com.cido.core.domain.model.*
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -106,5 +106,25 @@ class CidoThemeTokensTest {
         assertTrue(WcagContrast.contrastRatio(ds.expense, ds.expenseContainer) >= 4.5)
         assertTrue(WcagContrast.contrastRatio(ds.warning, ds.warningContainer) >= 4.5)
         assertTrue(WcagContrast.contrastRatio(ds.neutralInfo, ds.neutralInfoContainer) >= 4.5)
+    }
+
+    @Test
+    fun accentIsReadableInEveryAtmosphere() {
+        for (scene in SurfaceAtmosphere.entries) {
+            val n = CidoThemeTokens.neutrals(scene)
+            val semantics = if (scene.dark) CidoThemeTokens.darkSemantics else CidoThemeTokens.lightSemantics
+            for (preset in ThemePreset.entries) {
+                val accent = AccentColorGenerator.generate(preset, scene)
+                for (surface in listOf(n.bgCanvas, n.bgSurface, n.bgSurfaceMuted)) {
+                    for (ink in listOf(accent.primary, n.textPrimary, n.textSecondary)) {
+                        assertTrue(WcagContrast.contrastRatio(ink, surface) >= 4.5)
+                    }
+                    for (icon in listOf(semantics.income, semantics.expense, semantics.warning, semantics.neutralInfo)) {
+                        assertTrue(WcagContrast.contrastRatio(icon, surface) >= 3.0)
+                    }
+                }
+            }
+        }
+        assertEquals(0xff000000L, CidoThemeTokens.neutrals(SurfaceAtmosphere.PURE_AMOLED).bgCanvas)
     }
 }

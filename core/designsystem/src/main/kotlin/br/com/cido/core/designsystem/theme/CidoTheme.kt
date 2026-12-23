@@ -20,8 +20,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
-import br.com.cido.core.domain.model.ThemeMode
-import br.com.cido.core.domain.model.ThemePreset
+import br.com.cido.core.domain.model.*
+import androidx.compose.runtime.remember
 
 data class CidoSemanticPalette(
     val income: Color,
@@ -73,6 +73,17 @@ val LocalCidoNeutrals = staticCompositionLocalOf {
     CidoThemeTokens.lightNeutrals.toCompose()
 }
 
+data class CidoVisualStyle(
+    val atmosphere: SurfaceAtmosphere,
+    val cardStyle: CardVisualStyle,
+    val density: UiDensity,
+    val heroColors: List<Color>,
+    val heroOnContent: Color,
+    val accentTint: Color,
+)
+
+val LocalCidoVisualStyle = staticCompositionLocalOf<CidoVisualStyle> { error("CidoTheme ausente") }
+
 object CidoTheme {
     val semantics: CidoSemanticPalette
         @Composable
@@ -90,9 +101,14 @@ fun CidoTheme(
     preset: ThemePreset = CidoThemeTokens.defaultPreset,
     mode: ThemeMode = ThemeMode.SYSTEM,
     dynamicColorEnabled: Boolean = false,
+    atmosphere: SurfaceAtmosphere? = null,
+    cardStyle: CardVisualStyle = CardVisualStyle.SOFT_ELEVATED,
+    density: UiDensity = UiDensity.COMFORTABLE,
+    customArgb: Long? = null,
+    updateSystemBars: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val isDark = when (mode) {
+    val isDark = atmosphere?.dark ?: when (mode) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
@@ -100,76 +116,39 @@ fun CidoTheme(
 
     val context = LocalContext.current
     val view = LocalView.current
-    val accent = CidoThemeTokens.accentFor(preset)
-    val neutrals = if (isDark) CidoThemeTokens.darkNeutrals else CidoThemeTokens.lightNeutrals
+    val scene = atmosphere ?: if (isDark) SurfaceAtmosphere.SLATE_DARK else SurfaceAtmosphere.EDITORIAL_LIGHT
+    val seed = if (dynamicColorEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val scheme = if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        scheme.primary.toArgb().toLong() and 0xffffffffL
+    } else customArgb
+    val accent = remember(preset, scene, seed) { AccentColorGenerator.generate(preset, scene, seed) }
+    val neutrals = CidoThemeTokens.neutrals(scene)
+    val semantics = if (isDark) CidoThemeTokens.darkSemantics else CidoThemeTokens.lightSemantics
+    val visual = CidoVisualStyle(
+        scene, cardStyle, density, listOf(Color(accent.heroGradientStart), Color(accent.heroGradientEnd)),
+        Color(accent.heroOnContent), Color(accent.surfaceTint),
+    )
+    val base = if (isDark) darkColorScheme() else lightColorScheme()
+    val colorScheme = base.copy(
+        primary = Color(accent.primary), onPrimary = Color(accent.onPrimary),
+        primaryContainer = Color(accent.primaryContainer), onPrimaryContainer = Color(accent.onPrimaryContainer),
+        secondary = Color(accent.primary), onSecondary = Color(accent.onPrimary),
+        secondaryContainer = Color(accent.primaryContainer), onSecondaryContainer = Color(accent.onPrimaryContainer),
+        tertiary = Color(semantics.neutralInfo), onTertiary = Color(accent.onPrimary),
+        tertiaryContainer = Color(semantics.neutralInfoContainer), onTertiaryContainer = Color(neutrals.textPrimary),
+        background = Color(neutrals.bgCanvas), onBackground = Color(neutrals.textPrimary),
+        surface = Color(neutrals.bgSurface), surfaceVariant = Color(neutrals.bgSurfaceMuted),
+        surfaceTint = Color.Transparent,
+        surfaceContainerLowest = Color(neutrals.bgSurface), surfaceContainerLow = Color(neutrals.bgCanvas),
+        surfaceContainer = Color(neutrals.bgSurface), surfaceContainerHigh = Color(neutrals.bgSurfaceMuted),
+        surfaceContainerHighest = Color(neutrals.bgSurfaceMuted),
+        outline = Color(neutrals.textSecondary), outlineVariant = Color(neutrals.borderHairline),
+        onSurface = Color(neutrals.textPrimary), onSurfaceVariant = Color(neutrals.textSecondary),
+        error = Color(semantics.expense), errorContainer = Color(semantics.expenseContainer),
+        onError = Color(accent.onPrimary), onErrorContainer = Color(neutrals.textPrimary),
+    )
 
-    val colorScheme = if (dynamicColorEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-    } else if (isDark) {
-        darkColorScheme(
-            primary = Color(accent.primaryDark),
-            onPrimary = Color(0xFF0E1116),
-            primaryContainer = Color(accent.secondaryContainerDark),
-            onPrimaryContainer = Color(accent.onSecondaryContainerDark),
-            secondary = Color(accent.primaryDark),
-            onSecondary = Color(0xFF0E1116),
-            secondaryContainer = Color(accent.secondaryContainerDark),
-            onSecondaryContainer = Color(accent.onSecondaryContainerDark),
-            tertiary = Color(CidoThemeTokens.darkSemantics.neutralInfo),
-            onTertiary = Color(0xFF0E1116),
-            tertiaryContainer = Color(CidoThemeTokens.darkSemantics.neutralInfoContainer),
-            onTertiaryContainer = Color(neutrals.textPrimary),
-            background = Color(neutrals.bgCanvas),
-            surface = Color(neutrals.bgSurface),
-            surfaceVariant = Color(neutrals.bgSurfaceMuted),
-            surfaceTint = Color.Transparent,
-            surfaceContainerLowest = Color(neutrals.bgSurface),
-            surfaceContainerLow = Color(neutrals.bgCanvas),
-            surfaceContainer = Color(neutrals.bgSurface),
-            surfaceContainerHigh = Color(neutrals.bgSurfaceMuted),
-            surfaceContainerHighest = Color(neutrals.bgSurfaceMuted),
-            outline = Color(neutrals.borderHairline),
-            outlineVariant = Color(neutrals.borderHairline),
-            onBackground = Color(neutrals.textPrimary),
-            onSurface = Color(neutrals.textPrimary),
-            onSurfaceVariant = Color(neutrals.textSecondary),
-            error = Color(CidoThemeTokens.darkSemantics.expense),
-            errorContainer = Color(CidoThemeTokens.darkSemantics.expenseContainer),
-        )
-    } else {
-        lightColorScheme(
-            primary = Color(accent.primaryLight),
-            onPrimary = Color(0xFFFFFFFF),
-            primaryContainer = Color(accent.secondaryContainerLight),
-            onPrimaryContainer = Color(accent.onSecondaryContainerLight),
-            secondary = Color(accent.primaryLight),
-            onSecondary = Color(0xFFFFFFFF),
-            secondaryContainer = Color(accent.secondaryContainerLight),
-            onSecondaryContainer = Color(accent.onSecondaryContainerLight),
-            tertiary = Color(CidoThemeTokens.lightSemantics.neutralInfo),
-            onTertiary = Color(0xFFFFFFFF),
-            tertiaryContainer = Color(CidoThemeTokens.lightSemantics.neutralInfoContainer),
-            onTertiaryContainer = Color(neutrals.textPrimary),
-            background = Color(neutrals.bgCanvas),
-            surface = Color(neutrals.bgSurface),
-            surfaceVariant = Color(neutrals.bgSurfaceMuted),
-            surfaceTint = Color.Transparent,
-            surfaceContainerLowest = Color(neutrals.bgSurface),
-            surfaceContainerLow = Color(neutrals.bgCanvas),
-            surfaceContainer = Color(neutrals.bgSurface),
-            surfaceContainerHigh = Color(neutrals.bgSurfaceMuted),
-            surfaceContainerHighest = Color(neutrals.bgSurfaceMuted),
-            outline = Color(neutrals.borderHairline),
-            outlineVariant = Color(neutrals.borderHairline),
-            onBackground = Color(neutrals.textPrimary),
-            onSurface = Color(neutrals.textPrimary),
-            onSurfaceVariant = Color(neutrals.textSecondary),
-            error = Color(CidoThemeTokens.lightSemantics.expense),
-            errorContainer = Color(CidoThemeTokens.lightSemantics.expenseContainer),
-        )
-    }
-
-    if (!view.isInEditMode) {
+    if (updateSystemBars && !view.isInEditMode) {
         SideEffect {
             val activity = context.findActivity() ?: return@SideEffect
             val window = activity.window
@@ -189,10 +168,8 @@ fun CidoTheme(
         }
     }
 
-    // Protected financial semantics are never overridden by presets or Dynamic Color.
-    val semantics = if (isDark) CidoThemeTokens.darkSemantics else CidoThemeTokens.lightSemantics
-
     CompositionLocalProvider(
+        LocalCidoVisualStyle provides visual,
         LocalCidoSemantics provides semantics.toCompose(),
         LocalCidoNeutrals provides neutrals.toCompose(),
     ) {
