@@ -9,6 +9,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
@@ -69,6 +70,9 @@ fun AccountEditorDialog(
         externalAccountRef: String?,
         lastFour: String?,
         parentAccountId: String?,
+        closingDay: Int?,
+        dueDay: Int?,
+        closingDayGoesToNextInvoice: Boolean,
     ) -> Unit,
 ) {
     var name by remember(existing?.id) { mutableStateOf(existing?.name.orEmpty()) }
@@ -83,12 +87,19 @@ fun AccountEditorDialog(
     var externalRef by remember(existing?.id) { mutableStateOf(existing?.externalAccountRef.orEmpty()) }
     var lastFour by remember(existing?.id) { mutableStateOf(existing?.lastFour.orEmpty()) }
     var parentId by remember(existing?.id) { mutableStateOf(existing?.parentAccountId) }
+    var closingDayText by remember(existing?.id) { mutableStateOf(existing?.closingDay?.toString().orEmpty()) }
+    var dueDayText by remember(existing?.id) { mutableStateOf(existing?.dueDay?.toString().orEmpty()) }
+    var closingGoesNext by remember(existing?.id) { mutableStateOf(existing?.closingDayGoesToNextInvoice ?: true) }
     var bankMenuExpanded by remember { mutableStateOf(false) }
     var parentMenuExpanded by remember { mutableStateOf(false) }
 
     val digitsOnlyLastFour = lastFour.filter { it.isDigit() }
     val lastFourValid = lastFour.isBlank() || digitsOnlyLastFour.length == 4
-    val canSave = name.isNotBlank() && lastFourValid
+    val parsedClosingDay = closingDayText.toIntOrNull()?.takeIf { it in 1..31 }
+    val parsedDueDay = dueDayText.toIntOrNull()?.takeIf { it in 1..31 }
+    val billingValid = accountType != AccountType.CREDIT ||
+        ((closingDayText.isBlank() || parsedClosingDay != null) && (dueDayText.isBlank() || parsedDueDay != null))
+    val canSave = name.isNotBlank() && lastFourValid && billingValid
     val selectedBankLabel = BrazilianBankCatalog.ALL.firstOrNull { it.id == selectedBankId }?.displayName ?: "Nenhum"
     val eligibleParents = remember(availableParents, existing?.id) {
         availableParents.filter {
@@ -172,6 +183,33 @@ fun AccountEditorDialog(
                         },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+                        OutlinedTextField(
+                            value = closingDayText,
+                            onValueChange = { raw -> closingDayText = raw.filter { it.isDigit() }.take(2) },
+                            label = { Text("Fechamento (1–31)") },
+                            singleLine = true,
+                            isError = closingDayText.isNotBlank() && parsedClosingDay == null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = dueDayText,
+                            onValueChange = { raw -> dueDayText = raw.filter { it.isDigit() }.take(2) },
+                            label = { Text("Vencimento (1–31)") },
+                            singleLine = true,
+                            isError = dueDayText.isNotBlank() && parsedDueDay == null,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(checked = closingGoesNext, onCheckedChange = { closingGoesNext = it })
+                        Text(
+                            "Compra no dia do fechamento entra na próxima fatura",
+                            style = JotaTextStyles.label,
+                        )
+                    }
                     if (eligibleParents.isNotEmpty()) {
                         ExposedDropdownMenuBox(
                             expanded = parentMenuExpanded,
@@ -241,6 +279,9 @@ fun AccountEditorDialog(
                         externalRef.takeIf { it.isNotBlank() },
                         digitsOnlyLastFour.takeIf { it.length == 4 },
                         parentId,
+                        if (accountType == AccountType.CREDIT) parsedClosingDay else null,
+                        if (accountType == AccountType.CREDIT) parsedDueDay else null,
+                        closingGoesNext,
                     )
                 },
             ) { Text("Salvar") }

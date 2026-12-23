@@ -40,6 +40,12 @@ data class AccountEntity(
     val lastFour: String? = null,
     @ColumnInfo(name = "parent_account_id")
     val parentAccountId: String? = null,
+    @ColumnInfo(name = "closing_day")
+    val closingDay: Int? = null,
+    @ColumnInfo(name = "due_day")
+    val dueDay: Int? = null,
+    @ColumnInfo(name = "closing_day_goes_to_next_invoice", defaultValue = "1")
+    val closingDayGoesToNextInvoice: Boolean = true,
 )
 
 @Entity(
@@ -525,4 +531,112 @@ data class BackupHistoryEntity(
     val byteSize: Long,
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
+)
+
+@Entity(
+    tableName = "installment_plans",
+    foreignKeys = [
+        ForeignKey(
+            entity = AccountEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["account_id"],
+            onDelete = ForeignKey.RESTRICT,
+        ),
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["category_id"],
+            onDelete = ForeignKey.RESTRICT,
+        ),
+    ],
+    indices = [
+        Index(value = ["account_id"], name = "idx_installment_plans_account"),
+        Index(value = ["category_id"], name = "idx_installment_plans_category"),
+        Index(value = ["status"], name = "idx_installment_plans_status"),
+    ],
+)
+data class InstallmentPlanEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "account_id")
+    val accountId: String,
+    @ColumnInfo(name = "category_id")
+    val categoryId: String,
+    @ColumnInfo(name = "description")
+    val description: String,
+    @ColumnInfo(name = "total_amount_cents")
+    val totalAmountCents: Long,
+    @ColumnInfo(name = "total_installments")
+    val totalInstallments: Int,
+    @ColumnInfo(name = "starting_installment", defaultValue = "1")
+    val startingInstallment: Int = 1,
+    @ColumnInfo(name = "purchase_date_iso")
+    val purchaseDateIso: String,
+    @ColumnInfo(name = "status", defaultValue = "'ACTIVE'")
+    val status: String = "ACTIVE",
+    @ColumnInfo(name = "notes")
+    val notes: String? = null,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "installment_entries",
+    foreignKeys = [
+        ForeignKey(
+            entity = InstallmentPlanEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["plan_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = AccountEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["account_id"],
+            onDelete = ForeignKey.RESTRICT,
+        ),
+        ForeignKey(
+            entity = TransactionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["reconciled_transaction_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
+    indices = [
+        Index(value = ["plan_id", "installment_number"], unique = true, name = "idx_installment_entry_plan_number"),
+        Index(value = ["account_id", "invoice_year_month"], name = "idx_installment_entry_account_month"),
+        Index(value = ["reconciled_transaction_id"], name = "idx_installment_entry_reconciled_tx"),
+    ],
+)
+data class InstallmentEntryEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "plan_id")
+    val planId: String,
+    @ColumnInfo(name = "account_id")
+    val accountId: String,
+    @ColumnInfo(name = "installment_number")
+    val installmentNumber: Int,
+    @ColumnInfo(name = "total_installments")
+    val totalInstallments: Int,
+    @ColumnInfo(name = "amount_cents")
+    val amountCents: Long,
+    @ColumnInfo(name = "invoice_year_month")
+    val invoiceYearMonth: String,
+    @ColumnInfo(name = "closing_date_iso")
+    val closingDateIso: String,
+    @ColumnInfo(name = "due_date_iso")
+    val dueDateIso: String,
+    @ColumnInfo(name = "status", defaultValue = "'OPEN'")
+    val status: String = "OPEN",
+    @ColumnInfo(name = "reconciled_transaction_id")
+    val reconciledTransactionId: String? = null,
+    @ColumnInfo(name = "paid_at_epoch_ms")
+    val paidAtEpochMs: Long? = null,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
 )

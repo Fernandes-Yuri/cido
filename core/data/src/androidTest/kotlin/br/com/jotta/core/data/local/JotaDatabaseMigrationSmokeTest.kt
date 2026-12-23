@@ -22,6 +22,7 @@ import br.com.jotta.core.domain.model.SourceType
 import br.com.jotta.core.domain.model.TransactionDirection
 import br.com.jotta.core.domain.model.TransactionStatus
 import java.nio.charset.StandardCharsets
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.junit.After
@@ -97,6 +98,13 @@ class JotaDatabaseMigrationSmokeTest {
             4,
             true,
             JotaMigrations.MIGRATION_3_4,
+        ).close()
+
+        helper.runMigrationsAndValidate(
+            testDbName,
+            5,
+            true,
+            JotaMigrations.MIGRATION_4_5,
         ).close()
 
         val dbFile = context.getDatabasePath(testDbName)
@@ -303,6 +311,13 @@ class JotaDatabaseMigrationSmokeTest {
                 4,
                 true,
                 JotaMigrations.MIGRATION_3_4,
+            ).close()
+
+            helper.runMigrationsAndValidate(
+                v2DbName,
+                5,
+                true,
+                JotaMigrations.MIGRATION_4_5,
             ).close()
 
             val db = JotaDatabaseFactory.open(
@@ -600,6 +615,13 @@ class JotaDatabaseMigrationSmokeTest {
                 JotaMigrations.MIGRATION_3_4,
             ).close()
 
+            helper.runMigrationsAndValidate(
+                v3DbName,
+                5,
+                true,
+                JotaMigrations.MIGRATION_4_5,
+            ).close()
+
             val db = JotaDatabaseFactory.open(
                 context = context,
                 passphrase = testPassphrase.copyOf(),
@@ -672,6 +694,91 @@ class JotaDatabaseMigrationSmokeTest {
             }
         } finally {
             context.deleteDatabase(v3DbName)
+        }
+    }
+
+    @Test
+    fun migrateV4ToV5WithSqlCipher_installmentsPreservePaidAndAvoidDoubleCounting() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val v4DbName = "jota-migration-v4-v5.db"
+        context.deleteDatabase(v4DbName)
+        val baseTime = 1_766_600_000_000L
+
+        try {
+            helper.createDatabase(v4DbName, 4).use { sqliteDb ->
+                sqliteDb.execSQL(JotaMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+                sqliteDb.execSQL(
+                    """
+                    INSERT INTO accounts (
+                        id, name, account_type, currency, is_archived, created_at, updated_at,
+                        bank_id, bank_code, external_account_ref, last_four, parent_account_id
+                    ) VALUES (
+                        'acc_card_v4', 'Cartão V4', 'CREDIT', 'BRL', 0, $baseTime, $baseTime,
+                        'nubank', '0260', NULL, '1234', NULL
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            helper.runMigrationsAndValidate(
+                v4DbName,
+                5,
+                true,
+                JotaMigrations.MIGRATION_4_5,
+            ).close()
+
+            val db = JotaDatabaseFactory.open(context, testPassphrase.copyOf(), v4DbName)
+            try {
+                JotaInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val existingCard = db.accountDao().getById("acc_card_v4")!!
+                db.accountDao().upsert(existingCard.copy(closingDay = 10, dueDay = 17, closingDayGoesToNextInvoice = true))
+                val repo = JotaRepository(db)
+
+                // Creating a 3x installment plan creates zero transactions up front.
+                val planId = repo.createInstallmentPlan(
+                    accountId = "acc_card_v4",
+                    categoryId = DefaultPfCategories.COMPRAS.id,
+                    description = "Notebook Teste",
+                    totalAmountCents = 10_000L,
+                    purchaseDate = LocalDate.of(2026, 5, 9),
+                    totalInstallments = 3,
+                    nowEpochMs = baseTime,
+                )
+                assertEquals(0, db.transactionDao().listAll().size)
+                val entries = db.installmentDao().listEntriesForPlan(planId)
+                assertEquals(3, entries.size)
+                assertEquals(listOf(3_334L, 3_333L, 3_333L), entries.map { it.amountCents })
+
+                // Pay first invoice; reopening produces no second transaction.
+                val txId1 = repo.markInvoicePaid(
+                    accountId = "acc_card_v4",
+                    invoiceYearMonth = "2026-05",
+                    paymentAccountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    categoryId = DefaultPfCategories.COMPRAS.id,
+                    nowEpochMs = baseTime + 1_000L,
+                )
+                assertNotNull(txId1)
+                val txIdAgain = repo.markInvoicePaid(
+                    accountId = "acc_card_v4",
+                    invoiceYearMonth = "2026-05",
+                    paymentAccountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    categoryId = DefaultPfCategories.COMPRAS.id,
+                    nowEpochMs = baseTime + 2_000L,
+                )
+                assertNull(txIdAgain)
+                assertEquals(1, db.transactionDao().listAll().size)
+
+                // Cancel future installments preserves PAID entry 1.
+                repo.cancelFutureInstallments(planId, nowEpochMs = baseTime + 3_000L)
+                val afterCancel = db.installmentDao().listEntriesForPlan(planId)
+                assertEquals("PAID", afterCancel[0].status)
+                assertEquals("CANCELED", afterCancel[1].status)
+                assertEquals("CANCELED", afterCancel[2].status)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(v4DbName)
         }
     }
 }

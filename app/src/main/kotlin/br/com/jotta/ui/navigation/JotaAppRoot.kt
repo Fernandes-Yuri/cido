@@ -70,6 +70,7 @@ import br.com.jotta.core.domain.model.ThemeMode
 import br.com.jotta.core.domain.model.ThemePreset
 import br.com.jotta.core.domain.price.PriceComparisonWindow
 import br.com.jotta.di.AppContainer
+import br.com.jotta.ui.cartoes.InstallmentPurchaseDialog
 import br.com.jotta.ui.cofre.CofreScreen
 import br.com.jotta.ui.consultor.ConsultorScreen
 import br.com.jotta.ui.contas.CsvImportReviewDialog
@@ -357,6 +358,9 @@ private fun JotaMainScaffold(
 ) {
     val scope = rememberCoroutineScope()
     val allAccounts by appState.allAccounts.collectAsState(initial = emptyList())
+    val installmentPlans by appState.installmentPlans.collectAsState(initial = emptyList())
+    val installmentEntries by appState.installmentEntries.collectAsState(initial = emptyList())
+    var showInstallmentDialog by remember { mutableStateOf(false) }
     val categories by appState.categories.collectAsState(initial = emptyList())
     val transactions by appState.transactions.collectAsState(initial = emptyList())
     val budgets by appState.budgets.collectAsState(initial = emptyList())
@@ -435,6 +439,22 @@ private fun JotaMainScaffold(
                     transactions = transactions,
                     budgets = budgets,
                     goals = goals,
+                    accounts = allAccounts,
+                    installmentPlans = installmentPlans,
+                    installmentEntries = installmentEntries,
+                    onNewInstallment = { showInstallmentDialog = true },
+                    onMarkInvoicePaid = { accId, txId ->
+                        scope.launch { appState.markInvoicePaid(accId, yearMonth, txId) }
+                    },
+                    onReconcileInstallment = { entryId, txId ->
+                        scope.launch { appState.reconcileInstallment(entryId, txId) }
+                    },
+                    onEditFutureInstallments = { planId, cents ->
+                        scope.launch { appState.updateFutureInstallments(planId, cents) }
+                    },
+                    onCancelFutureInstallments = { planId ->
+                        scope.launch { appState.cancelFutureInstallments(planId) }
+                    },
                     openDuplicatesCount = openDuplicates.size,
                     openShoppingSession = openShoppingSession,
                     openShoppingItems = openShoppingItems,
@@ -569,6 +589,16 @@ private fun JotaMainScaffold(
                 OutlinedButton(
                     onClick = {
                         onShowFabMenuChange(false)
+                        showInstallmentDialog = true
+                    },
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Compra parcelada", maxLines = 1) }
+                OutlinedButton(
+                    onClick = {
+                        onShowFabMenuChange(false)
                         onLaunchOfx()
                     },
                     shape = JotaShapes.control,
@@ -615,6 +645,33 @@ private fun JotaMainScaffold(
                 onShowManualDialogChange(false)
                 scope.launch {
                     appState.recordManualTransaction(cents, dir, cp, catId, null, notes, occurredAtMs, accountId)
+                }
+            },
+        )
+    }
+
+    if (showInstallmentDialog) {
+        InstallmentPurchaseDialog(
+            accounts = allAccounts,
+            categories = categories,
+            onDismiss = { showInstallmentDialog = false },
+            onConfirm = { accId, catId, desc, cents, date, total, start, remainingOnly ->
+                showInstallmentDialog = false
+                scope.launch {
+                    runCatching {
+                        appState.createInstallmentPlan(
+                            accountId = accId,
+                            categoryId = catId,
+                            description = desc,
+                            totalAmountCents = cents,
+                            purchaseDate = date,
+                            totalInstallments = total,
+                            startingInstallment = start,
+                            amountIsRemainingOnly = remainingOnly,
+                        )
+                    }.onFailure { err ->
+                        appState.showMessage(err.message ?: "Não foi possível salvar o parcelamento.")
+                    }
                 }
             },
         )

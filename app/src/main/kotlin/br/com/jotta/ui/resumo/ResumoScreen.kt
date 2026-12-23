@@ -44,12 +44,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import br.com.jotta.core.data.local.entity.AccountEntity
 import br.com.jotta.core.data.local.entity.BudgetEntity
 import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
+import br.com.jotta.core.data.local.entity.InstallmentEntryEntity
+import br.com.jotta.core.data.local.entity.InstallmentPlanEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
+import br.com.jotta.ui.cartoes.InvoicesOverviewSection
 import br.com.jotta.core.designsystem.components.BudgetProgressBar
 import br.com.jotta.core.designsystem.components.MoneyText
 import br.com.jotta.core.designsystem.theme.JotaShapes
@@ -76,6 +80,14 @@ fun ResumoScreen(
     transactions: List<TransactionEntity>,
     budgets: List<BudgetEntity>,
     goals: List<GoalEntity>,
+    accounts: List<AccountEntity> = emptyList(),
+    installmentPlans: List<InstallmentPlanEntity> = emptyList(),
+    installmentEntries: List<InstallmentEntryEntity> = emptyList(),
+    onNewInstallment: () -> Unit = {},
+    onMarkInvoicePaid: (String, String?) -> Unit = { _, _ -> },
+    onReconcileInstallment: (String, String) -> Unit = { _, _ -> },
+    onEditFutureInstallments: (String, Long) -> Unit = { _, _ -> },
+    onCancelFutureInstallments: (String) -> Unit = {},
     openDuplicatesCount: Int,
     openShoppingSession: ShoppingSessionEntity? = null,
     openShoppingItems: List<ShoppingSessionItemEntity> = emptyList(),
@@ -288,6 +300,24 @@ fun ResumoScreen(
         }
 
         if (metrics.isNotEmpty()) item { MetricGrid(metrics, hideBalances) }
+
+        if (accounts.any { it.accountType == "CREDIT" } || installmentEntries.isNotEmpty()) {
+            item {
+                InvoicesOverviewSection(
+                    yearMonth = yearMonth,
+                    hideBalances = hideBalances,
+                    accounts = accounts,
+                    plans = installmentPlans,
+                    entries = installmentEntries,
+                    transactions = transactions,
+                    onNewInstallment = onNewInstallment,
+                    onMarkInvoicePaid = onMarkInvoicePaid,
+                    onReconcileEntry = onReconcileInstallment,
+                    onEditFuture = onEditFutureInstallments,
+                    onCancelFuture = onCancelFutureInstallments,
+                )
+            }
+        }
 
         item {
             Row(

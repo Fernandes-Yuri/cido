@@ -9,6 +9,7 @@ import br.com.jotta.core.data.local.dao.CategoryDao
 import br.com.jotta.core.data.local.dao.DuplicateCandidateDao
 import br.com.jotta.core.data.local.dao.GoalDao
 import br.com.jotta.core.data.local.dao.ImportProfileDao
+import br.com.jotta.core.data.local.dao.InstallmentDao
 import br.com.jotta.core.data.local.dao.LocalProfileDao
 import br.com.jotta.core.data.local.dao.MerchantRuleDao
 import br.com.jotta.core.data.local.dao.NotificationAllowlistDao
@@ -23,6 +24,8 @@ import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.ImportProfileEntity
+import br.com.jotta.core.data.local.entity.InstallmentEntryEntity
+import br.com.jotta.core.data.local.entity.InstallmentPlanEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.local.entity.MerchantRuleEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
@@ -56,6 +59,8 @@ import br.com.jotta.core.data.local.entity.TransactionSourceEntity
         ImportProfileEntity::class,
         NotificationAllowlistEntity::class,
         BackupHistoryEntity::class,
+        InstallmentPlanEntity::class,
+        InstallmentEntryEntity::class,
     ],
     version = JotaDatabase.CURRENT_SCHEMA_VERSION,
     exportSchema = true,
@@ -75,9 +80,10 @@ abstract class JotaDatabase : RoomDatabase() {
     abstract fun importProfileDao(): ImportProfileDao
     abstract fun notificationAllowlistDao(): NotificationAllowlistDao
     abstract fun backupHistoryDao(): BackupHistoryDao
+    abstract fun installmentDao(): InstallmentDao
 
     companion object {
         const val DATABASE_NAME = "jota.db"
-        const val CURRENT_SCHEMA_VERSION = 4
+        const val CURRENT_SCHEMA_VERSION = 5
     }
 }

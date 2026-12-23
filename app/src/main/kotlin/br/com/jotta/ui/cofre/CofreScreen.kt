@@ -894,7 +894,7 @@ fun CofreScreen(
                 showAccountEditor = false
                 editingAccount = null
             },
-            onSave = { name, type, bankId, bankCode, extRef, lastFour, parentId ->
+            onSave = { name, type, bankId, bankCode, extRef, lastFour, parentId, closingDay, dueDay, closingGoesNext ->
                 val targetId = editingAccount?.id
                 showAccountEditor = false
                 editingAccount = null
@@ -909,6 +909,9 @@ fun CofreScreen(
                             externalAccountRef = extRef,
                             lastFour = lastFour,
                             parentAccountId = parentId,
+                            closingDay = closingDay,
+                            dueDay = dueDay,
+                            closingDayGoesToNextInvoice = closingGoesNext,
                         )
                     }.onFailure { err ->
                         appState.showMessage(err.message ?: "Não foi possível salvar a conta.")

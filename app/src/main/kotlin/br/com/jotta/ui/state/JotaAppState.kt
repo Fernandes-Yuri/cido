@@ -19,6 +19,8 @@ import br.com.jotta.core.data.local.entity.BudgetEntity
 import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
+import br.com.jotta.core.data.local.entity.InstallmentEntryEntity
+import br.com.jotta.core.data.local.entity.InstallmentPlanEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
 import br.com.jotta.core.data.local.entity.ProductAliasEntity
@@ -146,6 +148,12 @@ class JotaAppState(
     val allAccounts: Flow<List<AccountEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.accountDao().observeAll()
     }
+    val installmentPlans: Flow<List<InstallmentPlanEntity>> = readyDatabaseGeneration.flatMapLatest {
+        container.database.installmentDao().observeAllPlans()
+    }
+    val installmentEntries: Flow<List<InstallmentEntryEntity>> = readyDatabaseGeneration.flatMapLatest {
+        container.database.installmentDao().observeAllEntries()
+    }
     val categories: Flow<List<CategoryEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.categoryDao().observeActive()
     }
@@ -239,6 +247,9 @@ class JotaAppState(
         externalAccountRef: String? = null,
         lastFour: String? = null,
         parentAccountId: String? = null,
+        closingDay: Int? = null,
+        dueDay: Int? = null,
+        closingDayGoesToNextInvoice: Boolean = true,
     ): String = withContext(Dispatchers.IO) {
         val cleanName = name.trim()
         require(cleanName.isNotEmpty()) { "Informe um nome para a conta ou cartão." }
@@ -270,10 +281,70 @@ class JotaAppState(
                 externalAccountRef = externalAccountRef?.trim()?.takeIf { it.isNotEmpty() },
                 lastFour = cleanLastFour,
                 parentAccountId = cleanParent,
+                closingDay = if (accountType == AccountType.CREDIT) closingDay else null,
+                dueDay = if (accountType == AccountType.CREDIT) dueDay else null,
+                closingDayGoesToNextInvoice = closingDayGoesToNextInvoice,
             ),
         )
         _statusMessage.value = if (existing == null) "Conta/cartão salvo." else "Conta/cartão atualizado."
         id
+    }
+
+    suspend fun createInstallmentPlan(
+        accountId: String,
+        categoryId: String,
+        description: String,
+        totalAmountCents: Long,
+        purchaseDate: LocalDate,
+        totalInstallments: Int,
+        startingInstallment: Int = 1,
+        amountIsRemainingOnly: Boolean = false,
+    ): String = withContext(Dispatchers.IO) {
+        val planId = container.repository.createInstallmentPlan(
+            accountId = accountId,
+            categoryId = categoryId,
+            description = description,
+            totalAmountCents = totalAmountCents,
+            purchaseDate = purchaseDate,
+            totalInstallments = totalInstallments,
+            startingInstallment = startingInstallment,
+            amountIsRemainingOnly = amountIsRemainingOnly,
+        )
+        _statusMessage.value = "Compra parcelada registrada."
+        planId
+    }
+
+    suspend fun reconcileInstallment(entryId: String, transactionId: String) = withContext(Dispatchers.IO) {
+        container.repository.reconcileInstallmentWithTransaction(entryId, transactionId)
+        _statusMessage.value = "Parcela conciliada sem duplicação."
+    }
+
+    suspend fun markInvoicePaid(accountId: String, invoiceYearMonth: String, existingTransactionId: String?) =
+        withContext(Dispatchers.IO) {
+            val card = container.database.accountDao().getById(accountId)
+            val paymentAccountId = card?.parentAccountId ?: JotaInitialSeeder.DEFAULT_ACCOUNT_ID
+            val txId = container.repository.markInvoicePaid(
+                accountId = accountId,
+                invoiceYearMonth = invoiceYearMonth,
+                existingTransactionId = existingTransactionId,
+                paymentAccountId = paymentAccountId,
+                categoryId = br.com.jotta.core.domain.catalog.DefaultPfCategories.OUTROS.id,
+            )
+            _statusMessage.value = if (txId != null) {
+                if (existingTransactionId != null) "Fatura conciliada." else "Fatura marcada como paga."
+            } else {
+                "Nenhuma parcela aberta nesta fatura."
+            }
+        }
+
+    suspend fun updateFutureInstallments(planId: String, newAmountCents: Long) = withContext(Dispatchers.IO) {
+        container.repository.updateFutureInstallments(planId, newAmountCents)
+        _statusMessage.value = "Parcelas futuras atualizadas."
+    }
+
+    suspend fun cancelFutureInstallments(planId: String) = withContext(Dispatchers.IO) {
+        container.repository.cancelFutureInstallments(planId)
+        _statusMessage.value = "Parcelas futuras canceladas (pagas preservadas)."
     }
 
     suspend fun setAccountArchived(accountId: String, archived: Boolean): Boolean = withContext(Dispatchers.IO) {
