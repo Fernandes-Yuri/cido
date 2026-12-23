@@ -47,6 +47,8 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import br.com.jotta.core.data.local.JotaInitialSeeder
+import br.com.jotta.core.data.local.entity.AccountEntity
 import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
@@ -65,6 +67,7 @@ import br.com.jotta.core.domain.model.RuleSource
 import br.com.jotta.core.domain.model.TransactionDirection
 import br.com.jotta.core.domain.model.TransactionStatus
 import br.com.jotta.core.domain.normalize.PtBrNormalizer
+import br.com.jotta.ui.contas.formatAccountLabel
 import br.com.jotta.ui.resumo.OpenShoppingListCard
 import br.com.jotta.ui.state.JotaAppState
 
@@ -81,6 +84,7 @@ enum class ExtratoFilter(val label: String) {
 fun ExtratoScreen(
     appState: JotaAppState,
     hideBalances: Boolean,
+    accounts: List<AccountEntity> = emptyList(),
     categories: List<CategoryEntity>,
     transactions: List<TransactionEntity>,
     openDuplicates: List<DuplicateCandidateEntity>,
@@ -92,17 +96,18 @@ fun ExtratoScreen(
     onSelectFilter: (ExtratoFilter) -> Unit,
     onMergeDuplicate: (String) -> Unit,
     onResolveDuplicate: (String, DuplicateStatus) -> Unit,
-    onUpdateTransaction: (TransactionEntity, Long, TransactionDirection, Long, String, String, String?, String?, Boolean) -> Unit,
+    onUpdateTransaction: (TransactionEntity, Long, TransactionDirection, Long, String, String, String?, String?, Boolean, String) -> Unit,
     onDeleteTransaction: (String) -> Unit,
 ) {
     val neutrals = JotaTheme.neutrals
     val semantics = JotaTheme.semantics
+    val accountMap = remember(accounts) { accounts.associateBy { it.id } }
     val categoryMap = remember(categories) { categories.associateBy { it.id } }
     val txMap = remember(transactions) { transactions.associateBy { it.id } }
     var searchQuery by remember { mutableStateOf("") }
     var detailTarget by remember { mutableStateOf<TransactionEntity?>(null) }
 
-    val filteredTxs = remember(transactions, selectedFilter, searchQuery) {
+    val filteredTxs = remember(transactions, selectedFilter, searchQuery, accountMap) {
         val normQuery = PtBrNormalizer.stripAccents(searchQuery).lowercase().trim()
         transactions.filter { tx ->
             if (tx.status == TransactionStatus.MERGED.name) return@filter false
@@ -113,9 +118,13 @@ fun ExtratoScreen(
                 ExtratoFilter.EXPENSE -> tx.direction == TransactionDirection.EXPENSE.name
                 ExtratoFilter.DUPLICATES -> false
             }
+            val accountNameMatch = accountMap[tx.accountId]?.name?.let {
+                PtBrNormalizer.stripAccents(it).lowercase().contains(normQuery)
+            } == true
             val matchesQuery = normQuery.isEmpty() ||
                 tx.counterpartyNorm.contains(normQuery) ||
                 PtBrNormalizer.stripAccents(tx.counterpartyRaw).lowercase().contains(normQuery) ||
+                accountNameMatch ||
                 (categoryMap[tx.categoryId]?.name?.let { PtBrNormalizer.stripAccents(it).lowercase().contains(normQuery) } == true)
             matchesFilter && matchesQuery
         }
@@ -254,8 +263,13 @@ fun ExtratoScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(tx.counterpartyRaw, style = JotaTextStyles.body, color = neutrals.textPrimary)
+                            val accountLabel = accountMap[tx.accountId]?.let(::formatAccountLabel)
                             Text(
-                                "${categoryMap[tx.categoryId]?.name ?: "Outros"} • ${JotaAppState.formatShortDatePtBr(tx.occurredAtEpochMs)}",
+                                listOfNotNull(
+                                    categoryMap[tx.categoryId]?.name ?: "Outros",
+                                    accountLabel,
+                                    JotaAppState.formatShortDatePtBr(tx.occurredAtEpochMs),
+                                ).joinToString(" • "),
                                 style = JotaTextStyles.label,
                                 color = neutrals.textSecondary,
                             )
@@ -283,11 +297,12 @@ fun ExtratoScreen(
         TransactionDetailDialog(
             appState = appState,
             transaction = tx,
+            accounts = accounts,
             categories = categories,
             hideBalances = hideBalances,
             onDismiss = { detailTarget = null },
-            onSave = { amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule ->
-                onUpdateTransaction(tx, amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule)
+            onSave = { amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId ->
+                onUpdateTransaction(tx, amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId)
                 detailTarget = null
             },
             onDelete = {
@@ -303,15 +318,20 @@ fun ExtratoScreen(
 private fun TransactionDetailDialog(
     appState: JotaAppState,
     transaction: TransactionEntity,
+    accounts: List<AccountEntity>,
     categories: List<CategoryEntity>,
     hideBalances: Boolean,
     onDismiss: () -> Unit,
-    onSave: (Long, TransactionDirection, Long, String, String, String?, String?, Boolean) -> Unit,
+    onSave: (Long, TransactionDirection, Long, String, String, String?, String?, Boolean, String) -> Unit,
     onDelete: () -> Unit,
 ) {
     val parentCategories = remember(categories) { categories.filter { it.parentId == null } }
     var sources by remember { mutableStateOf<List<TransactionSourceEntity>>(emptyList()) }
     var expanded by remember { mutableStateOf(false) }
+    var accountExpanded by remember { mutableStateOf(false) }
+    var selectedAccount by remember(transaction.id, accounts) {
+        mutableStateOf(accounts.firstOrNull { it.id == transaction.accountId })
+    }
     var amountText by remember(transaction.id) {
         mutableStateOf(PtBrNormalizer.formatMoneyCents(transaction.amountCents, includeSymbol = false))
     }
@@ -380,6 +400,37 @@ private fun TransactionDetailDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Data: ${JotaAppState.formatShortDatePtBr(occurredAtMs)}")
+                }
+                if (accounts.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = accountExpanded,
+                        onExpandedChange = { accountExpanded = it },
+                    ) {
+                        OutlinedTextField(
+                            value = selectedAccount?.let(::formatAccountLabel) ?: "Conta Principal",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Conta / cartão") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = accountExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = accountExpanded,
+                            onDismissRequest = { accountExpanded = false },
+                        ) {
+                            accounts.filter { !it.isArchived || it.id == transaction.accountId }.forEach { acc ->
+                                DropdownMenuItem(
+                                    text = { Text(formatAccountLabel(acc)) },
+                                    onClick = {
+                                        selectedAccount = acc
+                                        accountExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
                 if (selectedCategory != null) {
                     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
@@ -454,6 +505,7 @@ private fun TransactionDetailDialog(
                         null,
                         notesText.takeIf { it.isNotBlank() },
                         createRule,
+                        selectedAccount?.id ?: transaction.accountId,
                     )
                 },
             ) { Text("Salvar") }
@@ -497,10 +549,12 @@ private fun TransactionDetailDialog(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ManualTransactionDialog(
+    accounts: List<AccountEntity> = emptyList(),
     categories: List<CategoryEntity>,
     onDismiss: () -> Unit,
-    onSave: (Long, TransactionDirection, String, String?, String?, Long) -> Unit,
+    onSave: (Long, TransactionDirection, String, String?, String?, Long, String) -> Unit,
 ) {
+    val activeAccounts = remember(accounts) { accounts.filterNot { it.isArchived } }
     val parentCategories = remember(categories) { categories.filter { it.parentId == null } }
     var amountText by remember { mutableStateOf("") }
     var counterparty by remember { mutableStateOf("") }
@@ -509,6 +563,8 @@ fun ManualTransactionDialog(
     var occurredAtMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var showDatePicker by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
+    var accountExpanded by remember { mutableStateOf(false) }
+    var selectedAccount by remember(activeAccounts) { mutableStateOf(activeAccounts.firstOrNull()) }
     var selectedCategory by remember { mutableStateOf<CategoryEntity?>(null) }
 
     AlertDialog(
@@ -552,6 +608,37 @@ fun ManualTransactionDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Data: ${JotaAppState.formatShortDatePtBr(occurredAtMs)}")
+                }
+                if (activeAccounts.isNotEmpty()) {
+                    ExposedDropdownMenuBox(
+                        expanded = accountExpanded,
+                        onExpandedChange = { accountExpanded = it },
+                    ) {
+                        OutlinedTextField(
+                            value = selectedAccount?.let(::formatAccountLabel) ?: "Conta Principal",
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Conta / cartão") },
+                            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = accountExpanded) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable),
+                        )
+                        ExposedDropdownMenu(
+                            expanded = accountExpanded,
+                            onDismissRequest = { accountExpanded = false },
+                        ) {
+                            activeAccounts.forEach { acc ->
+                                DropdownMenuItem(
+                                    text = { Text(formatAccountLabel(acc)) },
+                                    onClick = {
+                                        selectedAccount = acc
+                                        accountExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
                 ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
                     OutlinedTextField(
@@ -597,7 +684,15 @@ fun ManualTransactionDialog(
                 onClick = {
                     val cents = PtBrNormalizer.parsePositiveMoneyCents(amountText) ?: return@TextButton
                     if (counterparty.isBlank()) return@TextButton
-                    onSave(cents, direction, counterparty.trim(), selectedCategory?.id, notes.takeIf { it.isNotBlank() }, occurredAtMs)
+                    onSave(
+                        cents,
+                        direction,
+                        counterparty.trim(),
+                        selectedCategory?.id,
+                        notes.takeIf { it.isNotBlank() },
+                        occurredAtMs,
+                        selectedAccount?.id ?: JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    )
                 },
             ) { Text("Salvar") }
         },

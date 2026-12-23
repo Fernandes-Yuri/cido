@@ -1,5 +1,6 @@
 package br.com.jotta.core.domain.model
 
+import br.com.jotta.core.domain.account.PaymentModality
 import java.util.UUID
 
 /**
@@ -223,6 +224,9 @@ data class ParsedNotificationResult(
     val confidenceMilli: Int,
     val status: TransactionStatus,
     val matchedKeywords: List<String>,
+    val paymentModality: PaymentModality = PaymentModality.UNKNOWN,
+    val cardLastFour: String? = null,
+    val bankId: String? = null,
 ) {
     init {
         require(amountCents > 0L) { "amountCents must be positive" }

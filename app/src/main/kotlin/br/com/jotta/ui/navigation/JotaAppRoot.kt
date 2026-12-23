@@ -72,6 +72,8 @@ import br.com.jotta.core.domain.price.PriceComparisonWindow
 import br.com.jotta.di.AppContainer
 import br.com.jotta.ui.cofre.CofreScreen
 import br.com.jotta.ui.consultor.ConsultorScreen
+import br.com.jotta.ui.contas.CsvImportReviewDialog
+import br.com.jotta.ui.contas.OfxImportReviewDialog
 import br.com.jotta.ui.extrato.ExtratoFilter
 import br.com.jotta.ui.extrato.ExtratoScreen
 import br.com.jotta.ui.extrato.ManualTransactionDialog
@@ -79,6 +81,8 @@ import br.com.jotta.ui.ocr.OcrScannerScreen
 import br.com.jotta.ui.onboarding.OnboardingScreen
 import br.com.jotta.ui.resumo.ResumoScreen
 import br.com.jotta.ui.state.JotaAppState
+import br.com.jotta.ui.state.PendingCsvImport
+import br.com.jotta.ui.state.PendingOfxImport
 import kotlinx.coroutines.launch
 
 enum class JotaTab(val label: String) {
@@ -172,12 +176,22 @@ fun JotaAppRoot(
     var showManualDialog by remember { mutableStateOf(false) }
     var showOcrScanner by remember { mutableStateOf(false) }
     var openScannerInCart by remember { mutableStateOf(false) }
+    var pendingOfxImport by remember { mutableStateOf<PendingOfxImport?>(null) }
+    var pendingCsvImport by remember { mutableStateOf<PendingCsvImport?>(null) }
+    val allAccounts by appState.allAccounts.collectAsState(initial = emptyList())
 
     val ofxLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            scope.launch { appState.importOfxFromUri(uri) }
+            scope.launch {
+                val preview = appState.previewOfxFromUri(uri)
+                if (preview == null) {
+                    appState.showMessage("Não foi possível ler o arquivo OFX.")
+                } else {
+                    pendingOfxImport = preview
+                }
+            }
         }
     }
 
@@ -186,18 +200,12 @@ fun JotaAppRoot(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                appState.importCsvFromUri(
-                    uri = uri,
-                    mapping = CsvImportMapping(
-                        dateColumn = 0,
-                        descriptionColumn = 1,
-                        amountColumn = 2,
-                        directionColumn = 3,
-                        delimiter = ';',
-                        decimalSeparator = ',',
-                        dateFormat = "dd/MM/yyyy",
-                    ),
-                )
+                val preview = appState.previewCsvFromUri(uri)
+                if (preview == null) {
+                    appState.showMessage("Não foi possível ler o arquivo CSV.")
+                } else {
+                    pendingCsvImport = preview
+                }
             }
         }
     }
@@ -295,6 +303,30 @@ fun JotaAppRoot(
                     onLaunchCsv = { csvLauncher.launch(arrayOf("text/*", "*/*")) },
                     onLaunchReceipt = { receiptLauncher.launch(arrayOf("application/pdf", "image/*")) },
                 )
+
+                pendingOfxImport?.let { preview ->
+                    OfxImportReviewDialog(
+                        preview = preview,
+                        activeAccounts = allAccounts.filterNot { it.isArchived },
+                        onDismiss = { pendingOfxImport = null },
+                        onConfirm = { accountId ->
+                            pendingOfxImport = null
+                            scope.launch { appState.commitOfxImport(preview, accountId) }
+                        },
+                    )
+                }
+
+                pendingCsvImport?.let { preview ->
+                    CsvImportReviewDialog(
+                        preview = preview,
+                        activeAccounts = allAccounts.filterNot { it.isArchived },
+                        onDismiss = { pendingCsvImport = null },
+                        onConfirm = { mapping, fallbackAccountId ->
+                            pendingCsvImport = null
+                            scope.launch { appState.commitCsvImport(preview, mapping, fallbackAccountId) }
+                        },
+                    )
+                }
             }
         }
     }
@@ -324,6 +356,7 @@ private fun JotaMainScaffold(
     onLaunchReceipt: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val allAccounts by appState.allAccounts.collectAsState(initial = emptyList())
     val categories by appState.categories.collectAsState(initial = emptyList())
     val transactions by appState.transactions.collectAsState(initial = emptyList())
     val budgets by appState.budgets.collectAsState(initial = emptyList())
@@ -437,6 +470,7 @@ private fun JotaMainScaffold(
                 JotaTab.EXTRATO -> ExtratoScreen(
                     appState = appState,
                     hideBalances = activeProfile.hideBalancesDefault,
+                    accounts = allAccounts,
                     categories = categories,
                     transactions = transactions,
                     openDuplicates = openDuplicates,
@@ -448,9 +482,9 @@ private fun JotaMainScaffold(
                     onSelectFilter = onSelectExtratoFilter,
                     onMergeDuplicate = { id -> scope.launch { appState.mergeDuplicate(id) } },
                     onResolveDuplicate = { id, res -> scope.launch { appState.resolveDuplicate(id, res) } },
-                    onUpdateTransaction = { tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule ->
+                    onUpdateTransaction = { tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule, accId ->
                         scope.launch {
-                            appState.updateTransaction(tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule)
+                            appState.updateTransaction(tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule, accId)
                         }
                     },
                     onDeleteTransaction = { txId ->
@@ -574,12 +608,13 @@ private fun JotaMainScaffold(
 
     if (showManualDialog) {
         ManualTransactionDialog(
+            accounts = allAccounts,
             categories = categories,
             onDismiss = { onShowManualDialogChange(false) },
-            onSave = { cents, dir, cp, catId, notes, occurredAtMs ->
+            onSave = { cents, dir, cp, catId, notes, occurredAtMs, accountId ->
                 onShowManualDialogChange(false)
                 scope.launch {
-                    appState.recordManualTransaction(cents, dir, cp, catId, null, notes, occurredAtMs)
+                    appState.recordManualTransaction(cents, dir, cp, catId, null, notes, occurredAtMs, accountId)
                 }
             },
         )

@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteConstraintException
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import br.com.jotta.core.data.local.entity.AccountEntity
 import br.com.jotta.core.data.local.entity.BudgetEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
@@ -89,6 +90,13 @@ class JotaDatabaseMigrationSmokeTest {
             3,
             true,
             JotaMigrations.MIGRATION_2_3,
+        ).close()
+
+        helper.runMigrationsAndValidate(
+            testDbName,
+            4,
+            true,
+            JotaMigrations.MIGRATION_3_4,
         ).close()
 
         val dbFile = context.getDatabasePath(testDbName)
@@ -290,6 +298,13 @@ class JotaDatabaseMigrationSmokeTest {
                 JotaMigrations.MIGRATION_2_3,
             ).close()
 
+            helper.runMigrationsAndValidate(
+                v2DbName,
+                4,
+                true,
+                JotaMigrations.MIGRATION_3_4,
+            ).close()
+
             val db = JotaDatabaseFactory.open(
                 context = context,
                 passphrase = testPassphrase.copyOf(),
@@ -398,6 +413,7 @@ class JotaDatabaseMigrationSmokeTest {
                 val txId = (first as IngestResult.Inserted).transactionId
                 db.transactionDao().updateDetails(
                     id = txId,
+                    accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
                     amountCents = 3_490L,
                     direction = TransactionDirection.EXPENSE.name,
                     occurredAtEpochMs = baseTime + 172_800_000L,
@@ -556,6 +572,106 @@ class JotaDatabaseMigrationSmokeTest {
             }
         } finally {
             context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun migrateV3ToV4WithSqlCipher_preservesV12Accounts_linksCards_andArchivesWithoutDataLoss() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val v3DbName = "jota-migration-v3-v4.db"
+        context.deleteDatabase(v3DbName)
+        val baseTime = 1_766_500_000_000L
+
+        try {
+            helper.createDatabase(v3DbName, 3).use { sqliteDb ->
+                sqliteDb.execSQL(JotaMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+                sqliteDb.execSQL(
+                    """
+                    INSERT INTO accounts (id, name, account_type, currency, is_archived, created_at, updated_at)
+                    VALUES ('acc_default_checking', 'Conta Principal', 'CHECKING', 'BRL', 0, $baseTime, $baseTime)
+                    """.trimIndent(),
+                )
+            }
+
+            helper.runMigrationsAndValidate(
+                v3DbName,
+                4,
+                true,
+                JotaMigrations.MIGRATION_3_4,
+            ).close()
+
+            val db = JotaDatabaseFactory.open(
+                context = context,
+                passphrase = testPassphrase.copyOf(),
+                databaseName = v3DbName,
+            )
+            try {
+                JotaInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val legacyAcc = db.accountDao().getById(JotaInitialSeeder.DEFAULT_ACCOUNT_ID)
+                assertNotNull(legacyAcc)
+                assertEquals("Conta Principal", legacyAcc?.name)
+                assertNull(legacyAcc?.lastFour)
+
+                val cardId = EntityId.newUuidV4()
+                db.accountDao().upsert(
+                    AccountEntity(
+                        id = cardId,
+                        name = "Cartão Exemplo",
+                        accountType = "CREDIT",
+                        currency = "BRL",
+                        isArchived = false,
+                        createdAt = baseTime,
+                        updatedAt = baseTime,
+                        bankId = "itau",
+                        bankCode = "0341",
+                        externalAccountRef = "000123-4",
+                        lastFour = "4321",
+                        parentAccountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    ),
+                )
+                val repo = JotaRepository(db)
+                val first = repo.ingestTransaction(
+                    IngestTransactionRequest(
+                        accountId = cardId,
+                        amountCents = 4_500L,
+                        direction = TransactionDirection.EXPENSE,
+                        occurredAtEpochMs = baseTime,
+                        counterpartyRaw = "Padaria Vinculada",
+                        sourceType = SourceType.OFX,
+                        externalId = "FITID-LINK-1",
+                        payloadHash = "hash-link-1",
+                    ),
+                    nowEpochMs = baseTime,
+                )
+                assertTrue(first is IngestResult.Inserted)
+
+                // Re-importing same OFX FITID is silently discarded.
+                val repeat = repo.ingestTransaction(
+                    IngestTransactionRequest(
+                        accountId = cardId,
+                        amountCents = 4_500L,
+                        direction = TransactionDirection.EXPENSE,
+                        occurredAtEpochMs = baseTime,
+                        counterpartyRaw = "Padaria Vinculada",
+                        sourceType = SourceType.OFX,
+                        externalId = "FITID-LINK-1",
+                        payloadHash = "hash-link-1",
+                    ),
+                    nowEpochMs = baseTime + 1_000L,
+                )
+                assertTrue(repeat is IngestResult.DiscardedExactDuplicate)
+
+                // Archiving card preserves linked transaction history.
+                db.accountDao().setArchived(cardId, true, baseTime + 2_000L)
+                assertTrue(db.accountDao().getById(cardId)?.isArchived == true)
+                assertTrue(db.accountDao().listActive().none { it.id == cardId })
+                val txAfterArchive = db.transactionDao().getById((first as IngestResult.Inserted).transactionId)
+                assertEquals(cardId, txAfterArchive?.accountId)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(v3DbName)
         }
     }
 }

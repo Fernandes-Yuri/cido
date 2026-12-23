@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import br.com.jotta.core.data.local.JotaDatabase
 import br.com.jotta.core.data.local.JotaDatabaseFactory
 import br.com.jotta.core.data.local.JotaInitialSeeder
+import br.com.jotta.core.data.local.entity.AccountEntity
 import br.com.jotta.core.data.local.entity.BudgetEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
@@ -344,7 +345,7 @@ class VaultBackupManagerInstrumentedTest {
             appVersion = "1.0",
             fileName = "v2.vault",
         )
-        assertEquals(3, restoreResult.restoredSchemaVersion)
+        assertEquals(JotaDatabase.CURRENT_SCHEMA_VERSION, restoreResult.restoredSchemaVersion)
 
         val restoredFile = context.getDatabasePath(restoredDbName)
         val fileHeader = restoredFile.inputStream().use { stream ->
@@ -391,7 +392,7 @@ class VaultBackupManagerInstrumentedTest {
         assertEquals(3, prepared.preview.header.schemaVersion)
         assertEquals(2, prepared.preview.transactionCount)
         assertEquals(1, prepared.preview.accountCount)
-        assertFalse(prepared.preview.requiresSchemaMigration)
+        assertEquals(prepared.preview.header.schemaVersion < JotaDatabase.CURRENT_SCHEMA_VERSION, prepared.preview.requiresSchemaMigration)
 
         val restoreResult = manager.commitRestore(
             prepared = prepared,
@@ -401,7 +402,7 @@ class VaultBackupManagerInstrumentedTest {
             appVersion = "1.0",
             fileName = "v3.vault",
         )
-        assertEquals(3, restoreResult.restoredSchemaVersion)
+        assertEquals(JotaDatabase.CURRENT_SCHEMA_VERSION, restoreResult.restoredSchemaVersion)
 
         val restoredDb = JotaDatabaseFactory.open(context, localDek.copyOf(), restoredDbName)
         try {
@@ -678,6 +679,22 @@ class VaultBackupManagerInstrumentedTest {
                     ),
                 )
             }
+            sourceDb.accountDao().upsert(
+                AccountEntity(
+                    id = "acc_linked_card",
+                    name = "Cartão Sintético",
+                    accountType = "CREDIT",
+                    currency = "BRL",
+                    isArchived = false,
+                    createdAt = now,
+                    updatedAt = now,
+                    bankId = "itau",
+                    bankCode = "0341",
+                    externalAccountRef = "998877-6",
+                    lastFour = "4321",
+                    parentAccountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                ),
+            )
 
             manager.export(
                 db = sourceDb,
@@ -732,6 +749,11 @@ class VaultBackupManagerInstrumentedTest {
             assertEquals("Arroz Branco 5kg", restoredItems.first().label)
             assertEquals(1, restoredDb.budgetDao().listByMonth("2026-12").size)
             assertEquals(3, restoredDb.notificationAllowlistDao().listEnabled().size)
+            val restoredCard = restoredDb.accountDao().getById("acc_linked_card")
+            assertNotNull(restoredCard)
+            assertEquals("itau", restoredCard?.bankId)
+            assertEquals("4321", restoredCard?.lastFour)
+            assertEquals(JotaInitialSeeder.DEFAULT_ACCOUNT_ID, restoredCard?.parentAccountId)
             assertEquals(BackupOperation.RESTORE.name, restoredDb.backupHistoryDao().getLatest()?.operation)
             assertEquals(BackupDestination.GDRIVE_APPDATA.name, restoredDb.backupHistoryDao().getLatest()?.destination)
         } finally {

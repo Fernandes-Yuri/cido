@@ -1,5 +1,6 @@
 package br.com.jotta.core.domain.notification
 
+import br.com.jotta.core.domain.account.NotificationPaymentExtractor
 import br.com.jotta.core.domain.model.ParsedNotificationResult
 import br.com.jotta.core.domain.model.TransactionDirection
 import br.com.jotta.core.domain.model.TransactionStatus
@@ -390,9 +391,18 @@ object BankNotificationRouter {
             return NotificationRouteDiagnosis.Rejected(NotificationRejectionReason.MARKETING_OR_NON_TX)
         }
 
+        val extractedPayment = NotificationPaymentExtractor.extract(title = title, text = text, bigText = bigText)
         val bank = BrazilianBankCatalog.findByPackage(packageName)
         if (bank != null) {
-            parseForBank(bank, combined)?.let { return NotificationRouteDiagnosis.Accepted(it) }
+            parseForBank(bank, combined)?.let {
+                return NotificationRouteDiagnosis.Accepted(
+                    it.copy(
+                        paymentModality = extractedPayment.modality,
+                        cardLastFour = extractedPayment.lastFour,
+                        bankId = bank.id,
+                    ),
+                )
+            }
         }
 
         val fallback = GenericNotificationParser.parse(title = title, text = text, bigText = bigText)
@@ -402,9 +412,16 @@ object BankNotificationRouter {
                 confidenceMilli = maxOf(fallback.confidenceMilli, 850),
                 status = TransactionStatus.CONFIRMED,
                 matchedKeywords = (fallback.matchedKeywords + "bank:${bank.id}").distinct(),
+                paymentModality = extractedPayment.modality,
+                cardLastFour = extractedPayment.lastFour,
+                bankId = bank.id,
             )
         } else {
-            fallback
+            fallback.copy(
+                paymentModality = extractedPayment.modality,
+                cardLastFour = extractedPayment.lastFour,
+                bankId = bank?.id,
+            )
         }
         return NotificationRouteDiagnosis.Accepted(enriched)
     }

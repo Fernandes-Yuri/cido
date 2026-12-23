@@ -19,6 +19,7 @@ data class ImportedTransactionRow(
     val counterpartyRaw: String,
     val payloadHash: String,
     val rawMetadata: String? = null,
+    val accountIdentifier: String? = null,
 )
 
 data class OfxParseResult(

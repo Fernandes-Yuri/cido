@@ -274,7 +274,25 @@ object JotaMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP INDEX IF EXISTS `idx_tx_sources_source_external_unique`")
+
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `bank_id` TEXT")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `bank_code` TEXT")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `external_account_ref` TEXT")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `last_four` TEXT")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `parent_account_id` TEXT")
+
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_accounts_parent` ON `accounts` (`parent_account_id`)")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_accounts_bank_last_four` " +
+                    "ON `accounts` (`bank_id`, `last_four`)",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }
 
 /**

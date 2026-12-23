@@ -16,11 +16,19 @@ data class CsvImportMapping(
     val descriptionColumn: Int,
     val directionColumn: Int? = null,
     val externalIdColumn: Int? = null,
+    val accountIdentifierColumn: Int? = null,
     val delimiter: Char = ';',
     val decimalSeparator: Char = ',',
     val dateFormat: String = "dd/MM/yyyy",
     val hasHeader: Boolean = true,
     val skipRows: Int = 0,
+)
+
+data class CsvInspection(
+    val delimiter: Char,
+    val headers: List<String>,
+    val sampleRows: List<List<String>>,
+    val totalLines: Int,
 )
 
 data class CsvParseResult(
@@ -34,6 +42,26 @@ data class CsvParseResult(
  * Zero floating-point arithmetic is used for monetary amounts.
  */
 object CsvParser {
+    fun inspect(content: String): CsvInspection {
+        val lines = content
+            .removePrefix("\uFEFF")
+            .split(Regex("\\r?\\n"))
+            .filter { it.isNotBlank() }
+        if (lines.isEmpty()) {
+            return CsvInspection(delimiter = ';', headers = emptyList(), sampleRows = emptyList(), totalLines = 0)
+        }
+        val first = lines.first()
+        val delimiter = if (first.count { it == ';' } >= first.count { it == ',' }) ';' else ','
+        val headers = splitCsvLine(first, delimiter).map { it.trim() }
+        val samples = lines.drop(1).take(3).map { line -> splitCsvLine(line, delimiter).map { it.trim() } }
+        return CsvInspection(
+            delimiter = delimiter,
+            headers = headers,
+            sampleRows = samples,
+            totalLines = (lines.size - 1).coerceAtLeast(0),
+        )
+    }
+
     fun parse(
         content: String,
         mapping: CsvImportMapping,
@@ -68,6 +96,9 @@ object CsvParser {
             val descRaw = cols.getOrNull(mapping.descriptionColumn)?.trim().orEmpty()
             val directionRaw = mapping.directionColumn?.let { cols.getOrNull(it)?.trim() }
             val externalId = mapping.externalIdColumn?.let { cols.getOrNull(it)?.trim()?.takeIf(String::isNotEmpty) }
+            val accountIdentifier = mapping.accountIdentifierColumn?.let {
+                cols.getOrNull(it)?.trim()?.takeIf(String::isNotEmpty)
+            }
 
             val epochMs = dateRaw?.let { parseDate(it, dateFormatter, zoneOffset, defaultZoneOffsetMinutes) }
             val signedCents = amountRaw?.let { parseAmountCents(it, mapping.decimalSeparator) }
@@ -93,6 +124,7 @@ object CsvParser {
                     zoneOffsetMinutes = defaultZoneOffsetMinutes,
                     counterpartyRaw = description,
                     payloadHash = hash,
+                    accountIdentifier = accountIdentifier,
                 ),
             )
         }
