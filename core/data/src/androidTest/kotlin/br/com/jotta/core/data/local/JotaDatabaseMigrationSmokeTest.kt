@@ -9,6 +9,7 @@ import br.com.jotta.core.data.local.entity.BudgetEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.local.entity.ProductAliasEntity
+import br.com.jotta.core.data.local.entity.RecurringBillEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionSourceEntity
@@ -21,8 +22,10 @@ import br.com.jotta.core.domain.model.EntityId
 import br.com.jotta.core.domain.model.SourceType
 import br.com.jotta.core.domain.model.TransactionDirection
 import br.com.jotta.core.domain.model.TransactionStatus
+import br.com.jotta.core.domain.recurring.RecurrenceSeriesStatus
 import java.nio.charset.StandardCharsets
 import java.time.LocalDate
+import java.time.YearMonth
 import kotlinx.coroutines.runBlocking
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import org.junit.After
@@ -105,6 +108,13 @@ class JotaDatabaseMigrationSmokeTest {
             5,
             true,
             JotaMigrations.MIGRATION_4_5,
+        ).close()
+
+        helper.runMigrationsAndValidate(
+            testDbName,
+            6,
+            true,
+            JotaMigrations.MIGRATION_5_6,
         ).close()
 
         val dbFile = context.getDatabasePath(testDbName)
@@ -318,6 +328,13 @@ class JotaDatabaseMigrationSmokeTest {
                 5,
                 true,
                 JotaMigrations.MIGRATION_4_5,
+            ).close()
+
+            helper.runMigrationsAndValidate(
+                v2DbName,
+                6,
+                true,
+                JotaMigrations.MIGRATION_5_6,
             ).close()
 
             val db = JotaDatabaseFactory.open(
@@ -622,6 +639,13 @@ class JotaDatabaseMigrationSmokeTest {
                 JotaMigrations.MIGRATION_4_5,
             ).close()
 
+            helper.runMigrationsAndValidate(
+                v3DbName,
+                6,
+                true,
+                JotaMigrations.MIGRATION_5_6,
+            ).close()
+
             val db = JotaDatabaseFactory.open(
                 context = context,
                 passphrase = testPassphrase.copyOf(),
@@ -727,6 +751,13 @@ class JotaDatabaseMigrationSmokeTest {
                 JotaMigrations.MIGRATION_4_5,
             ).close()
 
+            helper.runMigrationsAndValidate(
+                v4DbName,
+                6,
+                true,
+                JotaMigrations.MIGRATION_5_6,
+            ).close()
+
             val db = JotaDatabaseFactory.open(context, testPassphrase.copyOf(), v4DbName)
             try {
                 JotaInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
@@ -779,6 +810,66 @@ class JotaDatabaseMigrationSmokeTest {
             }
         } finally {
             context.deleteDatabase(v4DbName)
+        }
+    }
+
+    @Test
+    fun migrateV5ToV6WithSqlCipher_recurringOccurrencesUnique_andEndingPreservesPaid() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val v5DbName = "jota-migration-v5-v6.db"
+        context.deleteDatabase(v5DbName)
+        val baseTime = 1_766_700_000_000L
+
+        try {
+            helper.createDatabase(v5DbName, 5).use { sqliteDb ->
+                sqliteDb.execSQL(JotaMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+            }
+            helper.runMigrationsAndValidate(v5DbName, 6, true, JotaMigrations.MIGRATION_5_6).close()
+
+            val db = JotaDatabaseFactory.open(context, testPassphrase.copyOf(), v5DbName)
+            try {
+                JotaInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val repo = JotaRepository(db)
+                val billId = EntityId.newUuidV4()
+                db.recurringDao().upsertBill(
+                    RecurringBillEntity(
+                        id = billId,
+                        name = "Aluguel Sintético",
+                        accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                        categoryId = DefaultPfCategories.MORADIA.id,
+                        amountCents = 80_000L,
+                        frequency = "MONTHLY",
+                        dueDay = 31,
+                        startDateIso = "2026-01-31",
+                        reminderDaysBefore = 2,
+                        createdAt = baseTime,
+                        updatedAt = baseTime,
+                    ),
+                )
+
+                // Generating twice creates exactly 1 occurrence per month.
+                assertEquals(1, repo.ensureRecurringOccurrencesForMonth(YearMonth.of(2026, 2), baseTime))
+                assertEquals(0, repo.ensureRecurringOccurrencesForMonth(YearMonth.of(2026, 2), baseTime))
+                val febOcc = db.recurringDao().listOccurrencesForBill(billId).single()
+                assertEquals("2026-02-28", febOcc.dueDateIso)
+                assertEquals(0, db.transactionDao().listAll().size) // forecast never moves balance
+
+                // Pay Feb occurrence -> creates 1 tx.
+                val paidTxId = repo.markRecurringOccurrencePaid(febOcc.id, null, baseTime + 1_000L)
+                assertNotNull(paidTxId)
+                assertEquals(1, db.transactionDao().listAll().size)
+
+                // Generate March pending occurrence then END the series -> Feb PAID preserved, Mar CANCELED.
+                assertEquals(1, repo.ensureRecurringOccurrencesForMonth(YearMonth.of(2026, 3), baseTime + 2_000L))
+                repo.setRecurringBillStatus(billId, RecurrenceSeriesStatus.ENDED, baseTime + 3_000L)
+                val occs = db.recurringDao().listOccurrencesForBill(billId)
+                assertEquals("PAID", occs.first { it.yearMonth == "2026-02" }.status)
+                assertEquals("CANCELED", occs.first { it.yearMonth == "2026-03" }.status)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(v5DbName)
         }
     }
 }

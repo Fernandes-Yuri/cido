@@ -59,6 +59,9 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
 import br.com.jotta.core.data.importing.CsvImportMapping
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
+import br.com.jotta.core.data.local.entity.RecurringBillEntity
+import br.com.jotta.core.domain.recurring.RecurrenceSeriesStatus
+import br.com.jotta.ui.recorrencias.RecurringBillEditorDialog
 import br.com.jotta.core.designsystem.components.JotaBrandMark
 import br.com.jotta.core.designsystem.theme.JotaShapes
 import br.com.jotta.core.designsystem.theme.JotaSpacing
@@ -360,7 +363,15 @@ private fun JotaMainScaffold(
     val allAccounts by appState.allAccounts.collectAsState(initial = emptyList())
     val installmentPlans by appState.installmentPlans.collectAsState(initial = emptyList())
     val installmentEntries by appState.installmentEntries.collectAsState(initial = emptyList())
+    val recurringBills by appState.recurringBills.collectAsState(initial = emptyList())
+    val recurringOccurrences by appState.recurringOccurrences.collectAsState(initial = emptyList())
     var showInstallmentDialog by remember { mutableStateOf(false) }
+    var showRecurringDialog by remember { mutableStateOf(false) }
+    var editingRecurringBill by remember { mutableStateOf<RecurringBillEntity?>(null) }
+
+    LaunchedEffect(yearMonth, recurringBills.size) {
+        appState.ensureRecurringOccurrencesForMonth(yearMonth)
+    }
     val categories by appState.categories.collectAsState(initial = emptyList())
     val transactions by appState.transactions.collectAsState(initial = emptyList())
     val budgets by appState.budgets.collectAsState(initial = emptyList())
@@ -442,6 +453,8 @@ private fun JotaMainScaffold(
                     accounts = allAccounts,
                     installmentPlans = installmentPlans,
                     installmentEntries = installmentEntries,
+                    recurringBills = recurringBills,
+                    recurringOccurrences = recurringOccurrences,
                     onNewInstallment = { showInstallmentDialog = true },
                     onMarkInvoicePaid = { accId, txId ->
                         scope.launch { appState.markInvoicePaid(accId, yearMonth, txId) }
@@ -454,6 +467,28 @@ private fun JotaMainScaffold(
                     },
                     onCancelFutureInstallments = { planId ->
                         scope.launch { appState.cancelFutureInstallments(planId) }
+                    },
+                    onNewRecurringBill = {
+                        editingRecurringBill = null
+                        showRecurringDialog = true
+                    },
+                    onEditRecurringBill = { bill ->
+                        editingRecurringBill = bill
+                        showRecurringDialog = true
+                    },
+                    onTogglePauseRecurringBill = { bill ->
+                        val next = if (bill.status == RecurrenceSeriesStatus.PAUSED.name) {
+                            RecurrenceSeriesStatus.ACTIVE
+                        } else {
+                            RecurrenceSeriesStatus.PAUSED
+                        }
+                        scope.launch { appState.setRecurringBillStatus(bill.id, next) }
+                    },
+                    onEndRecurringBill = { bill ->
+                        scope.launch { appState.setRecurringBillStatus(bill.id, RecurrenceSeriesStatus.ENDED) }
+                    },
+                    onPayRecurringOccurrence = { occId, txId ->
+                        scope.launch { appState.markRecurringOccurrencePaid(occId, txId) }
                     },
                     openDuplicatesCount = openDuplicates.size,
                     openShoppingSession = openShoppingSession,
@@ -599,6 +634,17 @@ private fun JotaMainScaffold(
                 OutlinedButton(
                     onClick = {
                         onShowFabMenuChange(false)
+                        editingRecurringBill = null
+                        showRecurringDialog = true
+                    },
+                    shape = JotaShapes.control,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = JotaSpacing.minTouchTarget),
+                ) { Text("Conta fixa", maxLines = 1) }
+                OutlinedButton(
+                    onClick = {
+                        onShowFabMenuChange(false)
                         onLaunchOfx()
                     },
                     shape = JotaShapes.control,
@@ -671,6 +717,40 @@ private fun JotaMainScaffold(
                         )
                     }.onFailure { err ->
                         appState.showMessage(err.message ?: "Não foi possível salvar o parcelamento.")
+                    }
+                }
+            },
+        )
+    }
+
+    if (showRecurringDialog) {
+        RecurringBillEditorDialog(
+            existing = editingRecurringBill,
+            accounts = allAccounts,
+            categories = categories,
+            onDismiss = {
+                showRecurringDialog = false
+                editingRecurringBill = null
+            },
+            onSave = { existingId, name, accId, catId, cents, freq, dueDay, startDate, reminderDays ->
+                showRecurringDialog = false
+                editingRecurringBill = null
+                scope.launch {
+                    runCatching {
+                        appState.saveRecurringBill(
+                            existingId = existingId,
+                            name = name,
+                            accountId = accId,
+                            categoryId = catId,
+                            amountCents = cents,
+                            frequency = freq,
+                            dueDay = dueDay,
+                            startDate = startDate,
+                            reminderDaysBefore = reminderDays,
+                            selectedYearMonthIso = yearMonth,
+                        )
+                    }.onFailure { err ->
+                        appState.showMessage(err.message ?: "Não foi possível salvar a conta fixa.")
                     }
                 }
             },

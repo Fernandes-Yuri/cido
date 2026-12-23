@@ -7,6 +7,8 @@ import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
 import br.com.jotta.core.data.local.entity.InstallmentEntryEntity
 import br.com.jotta.core.data.local.entity.InstallmentPlanEntity
 import br.com.jotta.core.data.local.entity.MerchantRuleEntity
+import br.com.jotta.core.data.local.entity.RecurringBillEntity
+import br.com.jotta.core.data.local.entity.RecurringOccurrenceEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
 import br.com.jotta.core.data.local.entity.TransactionSourceEntity
@@ -14,6 +16,11 @@ import br.com.jotta.core.domain.card.CardBillingConfig
 import br.com.jotta.core.domain.card.InstallmentEngine
 import br.com.jotta.core.domain.card.InstallmentEntryStatus
 import br.com.jotta.core.domain.card.InstallmentPlanStatus
+import br.com.jotta.core.domain.recurring.OccurrenceStatus
+import br.com.jotta.core.domain.recurring.RecurrenceFrequency
+import br.com.jotta.core.domain.recurring.RecurrenceSeriesStatus
+import br.com.jotta.core.domain.recurring.RecurringBillSpec
+import br.com.jotta.core.domain.recurring.RecurringEngine
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
@@ -554,6 +561,113 @@ class JotaRepository(
         val hasOpen = entries.any { it.status == InstallmentEntryStatus.OPEN.name }
         if (!hasOpen && entries.isNotEmpty()) {
             dao.updatePlanStatus(planId, InstallmentPlanStatus.COMPLETED.name, nowEpochMs)
+        }
+    }
+
+    /**
+     * Generates missing occurrences for active recurring bills in [targetMonth] without duplicating
+     * periods. Pending forecasts never create transactions or move account balances.
+     */
+    suspend fun ensureRecurringOccurrencesForMonth(
+        targetMonth: YearMonth,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): Int = db.withTransaction {
+        val dao = db.recurringDao()
+        val activeBills = dao.listActiveBills()
+        var created = 0
+        for (bill in activeBills) {
+            val spec = RecurringBillSpec(
+                id = bill.id,
+                amountCents = bill.amountCents,
+                frequency = runCatching { RecurrenceFrequency.valueOf(bill.frequency) }.getOrDefault(RecurrenceFrequency.MONTHLY),
+                dueDay = bill.dueDay,
+                startDate = LocalDate.parse(bill.startDateIso),
+                endDate = bill.endDateIso?.let(LocalDate::parse),
+                status = runCatching { RecurrenceSeriesStatus.valueOf(bill.status) }.getOrDefault(RecurrenceSeriesStatus.ACTIVE),
+                reminderDaysBefore = bill.reminderDaysBefore,
+            )
+            for (occ in RecurringEngine.generateOccurrencesForMonth(spec, targetMonth)) {
+                val inserted = dao.insertOccurrenceIgnore(
+                    RecurringOccurrenceEntity(
+                        id = EntityId.newUuidV4(),
+                        billId = occ.billId,
+                        periodKey = occ.periodKey,
+                        dueDateIso = occ.dueDate.toString(),
+                        yearMonth = occ.yearMonth.toString(),
+                        expectedAmountCents = occ.expectedAmountCents,
+                        status = OccurrenceStatus.PENDING.name,
+                        updatedAt = nowEpochMs,
+                    ),
+                )
+                if (inserted != -1L) created++
+            }
+        }
+        created
+    }
+
+    /**
+     * Marks a recurring occurrence as `PAID` by reconciling it with an existing transaction or
+     * creating exactly one confirmed expense transaction on the bill's linked account.
+     */
+    suspend fun markRecurringOccurrencePaid(
+        occurrenceId: String,
+        existingTransactionId: String? = null,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): String? = db.withTransaction {
+        val dao = db.recurringDao()
+        val occ = dao.getOccurrenceById(occurrenceId) ?: return@withTransaction null
+        if (occ.status == OccurrenceStatus.PAID.name) return@withTransaction occ.reconciledTransactionId
+        val bill = dao.getBillById(occ.billId) ?: return@withTransaction null
+
+        val txId = if (existingTransactionId != null) {
+            existingTransactionId
+        } else {
+            val externalKey = "REC|${bill.id}|${occ.periodKey}"
+            val ingest = ingestTransaction(
+                request = IngestTransactionRequest(
+                    accountId = bill.accountId,
+                    amountCents = occ.expectedAmountCents,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = nowEpochMs,
+                    counterpartyRaw = bill.name,
+                    notes = "Conta fixa (${occ.periodKey})",
+                    sourceType = SourceType.MANUAL,
+                    externalId = externalKey,
+                    payloadHash = sha256Hex("$externalKey|${occ.expectedAmountCents}"),
+                    manualCategoryId = bill.categoryId,
+                ),
+                nowEpochMs = nowEpochMs,
+            )
+            when (ingest) {
+                is IngestResult.Inserted -> ingest.transactionId
+                is IngestResult.DiscardedExactDuplicate -> ingest.matchedTransactionId
+            }
+        }
+
+        dao.upsertOccurrence(
+            occ.copy(
+                status = OccurrenceStatus.PAID.name,
+                reconciledTransactionId = txId,
+                paidAtEpochMs = nowEpochMs,
+                updatedAt = nowEpochMs,
+            ),
+        )
+        txId
+    }
+
+    /**
+     * Pausing or ending a recurring series preserves all prior `PAID` occurrences and only
+     * cancels pending ones when ending.
+     */
+    suspend fun setRecurringBillStatus(
+        billId: String,
+        newStatus: RecurrenceSeriesStatus,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ) = db.withTransaction {
+        val dao = db.recurringDao()
+        dao.updateBillStatus(billId, newStatus.name, nowEpochMs)
+        if (newStatus == RecurrenceSeriesStatus.ENDED) {
+            dao.cancelPendingOccurrencesForBill(billId, nowEpochMs)
         }
     }
 

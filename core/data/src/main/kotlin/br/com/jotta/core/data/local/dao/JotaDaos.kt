@@ -17,6 +17,8 @@ import br.com.jotta.core.data.local.entity.InstallmentPlanEntity
 import br.com.jotta.core.data.local.entity.MerchantRuleEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
 import br.com.jotta.core.data.local.entity.ProductAliasEntity
+import br.com.jotta.core.data.local.entity.RecurringBillEntity
+import br.com.jotta.core.data.local.entity.RecurringOccurrenceEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
@@ -445,4 +447,58 @@ interface InstallmentDao {
             "WHERE plan_id = :planId AND status = 'OPEN'",
     )
     suspend fun cancelOpenEntriesForPlan(planId: String, updatedAt: Long)
+}
+
+@Dao
+interface RecurringDao {
+    @Query("SELECT * FROM recurring_bills ORDER BY status ASC, due_day ASC, name ASC")
+    fun observeAllBills(): Flow<List<RecurringBillEntity>>
+
+    @Query("SELECT * FROM recurring_bills ORDER BY due_day ASC, name ASC")
+    suspend fun listAllBills(): List<RecurringBillEntity>
+
+    @Query("SELECT * FROM recurring_bills WHERE status = 'ACTIVE'")
+    suspend fun listActiveBills(): List<RecurringBillEntity>
+
+    @Query("SELECT * FROM recurring_bills WHERE id = :id LIMIT 1")
+    suspend fun getBillById(id: String): RecurringBillEntity?
+
+    @Query("SELECT * FROM recurring_occurrences WHERE year_month = :yearMonth ORDER BY due_date_iso ASC")
+    fun observeOccurrencesForMonth(yearMonth: String): Flow<List<RecurringOccurrenceEntity>>
+
+    @Query("SELECT * FROM recurring_occurrences ORDER BY due_date_iso ASC")
+    fun observeAllOccurrences(): Flow<List<RecurringOccurrenceEntity>>
+
+    @Query("SELECT * FROM recurring_occurrences WHERE status = 'PENDING' ORDER BY due_date_iso ASC")
+    suspend fun listPendingOccurrences(): List<RecurringOccurrenceEntity>
+
+    @Query("SELECT * FROM recurring_occurrences WHERE bill_id = :billId ORDER BY due_date_iso ASC")
+    suspend fun listOccurrencesForBill(billId: String): List<RecurringOccurrenceEntity>
+
+    @Query("SELECT * FROM recurring_occurrences WHERE id = :id LIMIT 1")
+    suspend fun getOccurrenceById(id: String): RecurringOccurrenceEntity?
+
+    @Upsert
+    suspend fun upsertBill(bill: RecurringBillEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertOccurrenceIgnore(occurrence: RecurringOccurrenceEntity): Long
+
+    @Upsert
+    suspend fun upsertOccurrence(occurrence: RecurringOccurrenceEntity)
+
+    @Query("UPDATE recurring_bills SET status = :status, updated_at = :updatedAt WHERE id = :id")
+    suspend fun updateBillStatus(id: String, status: String, updatedAt: Long)
+
+    @Query(
+        "UPDATE recurring_occurrences SET status = 'CANCELED', updated_at = :updatedAt " +
+            "WHERE bill_id = :billId AND status = 'PENDING'",
+    )
+    suspend fun cancelPendingOccurrencesForBill(billId: String, updatedAt: Long)
+
+    @Query(
+        "UPDATE recurring_occurrences SET expected_amount_cents = :newAmountCents, updated_at = :updatedAt " +
+            "WHERE bill_id = :billId AND status = 'PENDING'",
+    )
+    suspend fun updatePendingOccurrencesAmount(billId: String, newAmountCents: Long, updatedAt: Long)
 }

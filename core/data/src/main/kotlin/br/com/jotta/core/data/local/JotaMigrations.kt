@@ -357,7 +357,70 @@ object JotaMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP INDEX IF EXISTS `idx_tx_sources_source_external_unique`")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `recurring_bills` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`name` TEXT NOT NULL, " +
+                    "`account_id` TEXT NOT NULL, " +
+                    "`category_id` TEXT NOT NULL, " +
+                    "`amount_cents` INTEGER NOT NULL, " +
+                    "`frequency` TEXT NOT NULL, " +
+                    "`due_day` INTEGER NOT NULL, " +
+                    "`start_date_iso` TEXT NOT NULL, " +
+                    "`end_date_iso` TEXT, " +
+                    "`status` TEXT NOT NULL DEFAULT 'ACTIVE', " +
+                    "`reminder_days_before` INTEGER, " +
+                    "`notes` TEXT, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                    "FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_recurring_bills_account` ON `recurring_bills` (`account_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_recurring_bills_category` ON `recurring_bills` (`category_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_recurring_bills_status` ON `recurring_bills` (`status`)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `recurring_occurrences` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`bill_id` TEXT NOT NULL, " +
+                    "`period_key` TEXT NOT NULL, " +
+                    "`due_date_iso` TEXT NOT NULL, " +
+                    "`year_month` TEXT NOT NULL, " +
+                    "`expected_amount_cents` INTEGER NOT NULL, " +
+                    "`status` TEXT NOT NULL DEFAULT 'PENDING', " +
+                    "`reconciled_transaction_id` TEXT, " +
+                    "`paid_at_epoch_ms` INTEGER, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`bill_id`) REFERENCES `recurring_bills`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                    "FOREIGN KEY(`reconciled_transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `idx_recurring_occurrence_bill_period` " +
+                    "ON `recurring_occurrences` (`bill_id`, `period_key`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_recurring_occurrence_year_month` " +
+                    "ON `recurring_occurrences` (`year_month`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_recurring_occurrence_due_date` " +
+                    "ON `recurring_occurrences` (`due_date_iso`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_recurring_occurrence_reconciled_tx` " +
+                    "ON `recurring_occurrences` (`reconciled_transaction_id`)",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 }
 
 /**

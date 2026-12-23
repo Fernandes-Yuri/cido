@@ -21,6 +21,11 @@ import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.InstallmentEntryEntity
 import br.com.jotta.core.data.local.entity.InstallmentPlanEntity
+import br.com.jotta.core.data.local.entity.RecurringBillEntity
+import br.com.jotta.core.data.local.entity.RecurringOccurrenceEntity
+import br.com.jotta.core.domain.recurring.RecurrenceFrequency
+import br.com.jotta.core.domain.recurring.RecurrenceSeriesStatus
+import br.com.jotta.recurring.RecurringReminderScheduler
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
 import br.com.jotta.core.data.local.entity.ProductAliasEntity
@@ -153,6 +158,12 @@ class JotaAppState(
     }
     val installmentEntries: Flow<List<InstallmentEntryEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.installmentDao().observeAllEntries()
+    }
+    val recurringBills: Flow<List<RecurringBillEntity>> = readyDatabaseGeneration.flatMapLatest {
+        container.database.recurringDao().observeAllBills()
+    }
+    val recurringOccurrences: Flow<List<RecurringOccurrenceEntity>> = readyDatabaseGeneration.flatMapLatest {
+        container.database.recurringDao().observeAllOccurrences()
     }
     val categories: Flow<List<CategoryEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.categoryDao().observeActive()
@@ -346,6 +357,92 @@ class JotaAppState(
         container.repository.cancelFutureInstallments(planId)
         _statusMessage.value = "Parcelas futuras canceladas (pagas preservadas)."
     }
+
+    suspend fun ensureRecurringOccurrencesForMonth(yearMonthIso: String) = withContext(Dispatchers.IO) {
+        val ym = YearMonth.parse(yearMonthIso)
+        container.repository.ensureRecurringOccurrencesForMonth(ym)
+        val db = container.database
+        val billsById = db.recurringDao().listAllBills().associateBy { it.id }
+        db.recurringDao().listPendingOccurrences().forEach { occ ->
+            billsById[occ.billId]?.let { bill ->
+                RecurringReminderScheduler.syncOccurrence(container.applicationContext, bill, occ)
+            }
+        }
+    }
+
+    suspend fun saveRecurringBill(
+        existingId: String?,
+        name: String,
+        accountId: String,
+        categoryId: String,
+        amountCents: Long,
+        frequency: RecurrenceFrequency,
+        dueDay: Int,
+        startDate: LocalDate,
+        reminderDaysBefore: Int?,
+        selectedYearMonthIso: String,
+    ): String = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val dao = container.database.recurringDao()
+        val existing = existingId?.let { dao.getBillById(it) }
+        val id = existing?.id ?: EntityId.newUuidV4()
+        val entity = RecurringBillEntity(
+            id = id,
+            name = name.trim(),
+            accountId = accountId,
+            categoryId = categoryId,
+            amountCents = amountCents,
+            frequency = frequency.name,
+            dueDay = dueDay,
+            startDateIso = startDate.toString(),
+            endDateIso = existing?.endDateIso,
+            status = existing?.status ?: RecurrenceSeriesStatus.ACTIVE.name,
+            reminderDaysBefore = reminderDaysBefore,
+            notes = existing?.notes,
+            createdAt = existing?.createdAt ?: now,
+            updatedAt = now,
+        )
+        dao.upsertBill(entity)
+        if (existing != null) {
+            dao.updatePendingOccurrencesAmount(id, amountCents, now)
+        }
+        container.repository.ensureRecurringOccurrencesForMonth(YearMonth.parse(selectedYearMonthIso), now)
+        dao.listOccurrencesForBill(id).forEach { occ ->
+            RecurringReminderScheduler.syncOccurrence(container.applicationContext, entity, occ, now)
+        }
+        _statusMessage.value = if (existing == null) "Conta fixa cadastrada." else "Conta fixa atualizada."
+        id
+    }
+
+    suspend fun setRecurringBillStatus(billId: String, status: RecurrenceSeriesStatus) = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        container.repository.setRecurringBillStatus(billId, status, now)
+        val dao = container.database.recurringDao()
+        val bill = dao.getBillById(billId)
+        dao.listOccurrencesForBill(billId).forEach { occ ->
+            if (bill == null || status != RecurrenceSeriesStatus.ACTIVE) {
+                RecurringReminderScheduler.cancelOccurrence(container.applicationContext, occ.id)
+            } else {
+                RecurringReminderScheduler.syncOccurrence(container.applicationContext, bill, occ, now)
+            }
+        }
+        _statusMessage.value = when (status) {
+            RecurrenceSeriesStatus.ACTIVE -> "Conta fixa retomada."
+            RecurrenceSeriesStatus.PAUSED -> "Conta fixa pausada."
+            RecurrenceSeriesStatus.ENDED -> "Série encerrada (pagamentos anteriores preservados)."
+        }
+    }
+
+    suspend fun markRecurringOccurrencePaid(occurrenceId: String, existingTxId: String?) =
+        withContext(Dispatchers.IO) {
+            val txId = container.repository.markRecurringOccurrencePaid(occurrenceId, existingTxId)
+            RecurringReminderScheduler.cancelOccurrence(container.applicationContext, occurrenceId)
+            _statusMessage.value = if (txId != null) {
+                if (existingTxId != null) "Conta fixa conciliada sem duplicação." else "Conta fixa marcada como paga."
+            } else {
+                "Não foi possível atualizar a ocorrência."
+            }
+        }
 
     suspend fun setAccountArchived(accountId: String, archived: Boolean): Boolean = withContext(Dispatchers.IO) {
         val dao = container.database.accountDao()

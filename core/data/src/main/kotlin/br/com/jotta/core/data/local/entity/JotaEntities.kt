@@ -640,3 +640,104 @@ data class InstallmentEntryEntity(
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
 )
+
+@Entity(
+    tableName = "recurring_bills",
+    foreignKeys = [
+        ForeignKey(
+            entity = AccountEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["account_id"],
+            onDelete = ForeignKey.RESTRICT,
+        ),
+        ForeignKey(
+            entity = CategoryEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["category_id"],
+            onDelete = ForeignKey.RESTRICT,
+        ),
+    ],
+    indices = [
+        Index(value = ["account_id"], name = "idx_recurring_bills_account"),
+        Index(value = ["category_id"], name = "idx_recurring_bills_category"),
+        Index(value = ["status"], name = "idx_recurring_bills_status"),
+    ],
+)
+data class RecurringBillEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "name")
+    val name: String,
+    @ColumnInfo(name = "account_id")
+    val accountId: String,
+    @ColumnInfo(name = "category_id")
+    val categoryId: String,
+    @ColumnInfo(name = "amount_cents")
+    val amountCents: Long,
+    @ColumnInfo(name = "frequency")
+    val frequency: String,
+    @ColumnInfo(name = "due_day")
+    val dueDay: Int,
+    @ColumnInfo(name = "start_date_iso")
+    val startDateIso: String,
+    @ColumnInfo(name = "end_date_iso")
+    val endDateIso: String? = null,
+    @ColumnInfo(name = "status", defaultValue = "'ACTIVE'")
+    val status: String = "ACTIVE",
+    @ColumnInfo(name = "reminder_days_before")
+    val reminderDaysBefore: Int? = null,
+    @ColumnInfo(name = "notes")
+    val notes: String? = null,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "recurring_occurrences",
+    foreignKeys = [
+        ForeignKey(
+            entity = RecurringBillEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["bill_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = TransactionEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["reconciled_transaction_id"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
+    indices = [
+        Index(value = ["bill_id", "period_key"], unique = true, name = "idx_recurring_occurrence_bill_period"),
+        Index(value = ["year_month"], name = "idx_recurring_occurrence_year_month"),
+        Index(value = ["due_date_iso"], name = "idx_recurring_occurrence_due_date"),
+        Index(value = ["reconciled_transaction_id"], name = "idx_recurring_occurrence_reconciled_tx"),
+    ],
+)
+data class RecurringOccurrenceEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "bill_id")
+    val billId: String,
+    @ColumnInfo(name = "period_key")
+    val periodKey: String,
+    @ColumnInfo(name = "due_date_iso")
+    val dueDateIso: String,
+    @ColumnInfo(name = "year_month")
+    val yearMonth: String,
+    @ColumnInfo(name = "expected_amount_cents")
+    val expectedAmountCents: Long,
+    @ColumnInfo(name = "status", defaultValue = "'PENDING'")
+    val status: String = "PENDING",
+    @ColumnInfo(name = "reconciled_transaction_id")
+    val reconciledTransactionId: String? = null,
+    @ColumnInfo(name = "paid_at_epoch_ms")
+    val paidAtEpochMs: Long? = null,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+)
