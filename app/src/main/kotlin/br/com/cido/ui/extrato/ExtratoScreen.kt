@@ -1,5 +1,14 @@
 package br.com.cido.ui.extrato
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import br.com.cido.core.designsystem.components.CidoIcons
+import br.com.cido.core.designsystem.components.CidoSurfaceCard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -73,10 +82,10 @@ import br.com.cido.ui.state.CidoAppState
 
 enum class ExtratoFilter(val label: String) {
     ALL("Todos"),
-    REVIEW("Revisar"),
+    REVIEW("Pendentes"),
     DUPLICATES("Duplicatas"),
-    INCOME("Entradas"),
-    EXPENSE("Saídas"),
+    INCOME("Receitas"),
+    EXPENSE("Despesas"),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -107,26 +116,36 @@ fun ExtratoScreen(
     var searchQuery by remember { mutableStateOf("") }
     var detailTarget by remember { mutableStateOf<TransactionEntity?>(null) }
 
-    val filteredTxs = remember(transactions, selectedFilter, searchQuery, accountMap) {
-        val normQuery = PtBrNormalizer.stripAccents(searchQuery).lowercase().trim()
+    var selectedAccountId by remember { mutableStateOf<String?>(null) }
+    val searched = remember(transactions, searchQuery, accountMap, categoryMap, selectedAccountId) {
+        val query = PtBrNormalizer.stripAccents(searchQuery).lowercase().trim()
         transactions.filter { tx ->
-            if (tx.status == TransactionStatus.MERGED.name) return@filter false
-            val matchesFilter = when (selectedFilter) {
-                ExtratoFilter.ALL -> true
-                ExtratoFilter.REVIEW -> tx.status == TransactionStatus.PENDING_REVIEW.name
-                ExtratoFilter.INCOME -> tx.direction == TransactionDirection.INCOME.name
-                ExtratoFilter.EXPENSE -> tx.direction == TransactionDirection.EXPENSE.name
-                ExtratoFilter.DUPLICATES -> false
-            }
-            val accountNameMatch = accountMap[tx.accountId]?.name?.let {
-                PtBrNormalizer.stripAccents(it).lowercase().contains(normQuery)
-            } == true
-            val matchesQuery = normQuery.isEmpty() ||
-                tx.counterpartyNorm.contains(normQuery) ||
-                PtBrNormalizer.stripAccents(tx.counterpartyRaw).lowercase().contains(normQuery) ||
-                accountNameMatch ||
-                (categoryMap[tx.categoryId]?.name?.let { PtBrNormalizer.stripAccents(it).lowercase().contains(normQuery) } == true)
-            matchesFilter && matchesQuery
+            tx.status != TransactionStatus.MERGED.name &&
+                (selectedAccountId == null || tx.accountId == selectedAccountId) &&
+                (query.isEmpty() || listOfNotNull(tx.counterpartyNorm, tx.counterpartyRaw, tx.notes,
+                    accountMap[tx.accountId]?.name, categoryMap[tx.categoryId]?.name).any {
+                    PtBrNormalizer.stripAccents(it).lowercase().contains(query)
+                })
+        }
+    }
+    val matchingDuplicates = remember(searched, openDuplicates) {
+        val ids = searched.mapTo(hashSetOf()) { it.id }
+        openDuplicates.filter { it.primaryTxId in ids || it.candidateTxId in ids }
+    }
+    val groups = remember(searched) {
+        mapOf(
+            ExtratoFilter.ALL to searched,
+            ExtratoFilter.REVIEW to searched.filter { it.status == TransactionStatus.PENDING_REVIEW.name },
+            ExtratoFilter.INCOME to searched.filter { it.direction == TransactionDirection.INCOME.name },
+            ExtratoFilter.EXPENSE to searched.filter { it.direction == TransactionDirection.EXPENSE.name },
+        )
+    }
+    val filteredTxs = groups[selectedFilter].orEmpty()
+    val offset = ZoneOffset.ofHours(-3)
+    val today = LocalDate.now(offset)
+    val days = remember(filteredTxs) {
+        filteredTxs.sortedByDescending { it.occurredAtEpochMs }.groupBy {
+            Instant.ofEpochMilli(it.occurredAtEpochMs).atOffset(offset).toLocalDate()
         }
     }
 
@@ -162,34 +181,35 @@ fun ExtratoScreen(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Buscar contraparte ou categoria") },
+                placeholder = { Text("Buscar nome, descrição ou categoria") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
 
         item {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
-                verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-            ) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExtratoFilter.entries.forEach { filter ->
-                    val label = if (filter == ExtratoFilter.DUPLICATES && openDuplicates.isNotEmpty()) {
-                        "Duplicatas (${openDuplicates.size})"
-                    } else {
-                        filter.label
+                    val count = groups[filter]?.size ?: matchingDuplicates.size
+                    FilterChip(selected = selectedFilter == filter, onClick = { onSelectFilter(filter) },
+                        label = { Text("${filter.label} · $count") }, shape = CircleShape)
+                }
+            }
+            if (accounts.isNotEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = selectedAccountId == null, onClick = { selectedAccountId = null },
+                        label = { Text("Todas as contas") }, shape = CircleShape)
+                    accounts.forEach { account ->
+                        FilterChip(selected = selectedAccountId == account.id, onClick = {
+                            selectedAccountId = account.id.takeUnless { it == selectedAccountId }
+                        }, label = { Text(formatAccountLabel(account)) }, shape = CircleShape)
                     }
-                    FilterChip(
-                        selected = selectedFilter == filter,
-                        onClick = { onSelectFilter(filter) },
-                        label = { Text(label) },
-                    )
                 }
             }
         }
 
         if (selectedFilter == ExtratoFilter.DUPLICATES) {
-            if (openDuplicates.isEmpty()) {
+            if (matchingDuplicates.isEmpty()) {
                 item {
                     Text(
                         "Nenhuma duplicata aguardando revisão.",
@@ -198,7 +218,7 @@ fun ExtratoScreen(
                     )
                 }
             } else {
-                items(openDuplicates, key = { it.id }) { dup ->
+                items(matchingDuplicates, key = { it.id }) { dup ->
                     val primary = txMap[dup.primaryTxId]
                     val candidate = txMap[dup.candidateTxId]
                     if (primary != null && candidate != null) {
@@ -226,67 +246,47 @@ fun ExtratoScreen(
                 )
             }
         } else {
-            items(filteredTxs, key = { it.id }) { tx ->
-                val isIncome = tx.direction == TransactionDirection.INCOME.name
-                val isTransfer = tx.direction == TransactionDirection.TRANSFER.name
-                val color = when {
-                    isIncome -> semantics.income
-                    isTransfer -> semantics.neutralInfo
-                    else -> semantics.expense
+            days.forEach { (day, entries) ->
+                item(key = "day-$day") {
+                    val label = when (day) {
+                        today -> "Hoje"
+                        today.minusDays(1) -> "Ontem"
+                        else -> day.format(java.time.format.DateTimeFormatter.ofPattern(
+                            if (day.year == today.year) "d MMM" else "d MMM yyyy", java.util.Locale.forLanguageTag("pt-BR"),
+                        ))
+                    }
+                    Text(label, style = CidoTextStyles.title, color = neutrals.textPrimary)
                 }
-                val sign = when {
-                    isIncome -> "+"
-                    isTransfer -> ""
-                    else -> "−"
-                }
-                val explanation = remember(tx.explanationJson) {
-                    tx.explanationJson?.let(CidoAppState::decodeReasonText)
-                }
-                Surface(
-                    shape = CidoShapes.card,
-                    color = neutrals.bgSurface,
-                    border = BorderStroke(
-                        width = 1.dp,
-                        color = if (tx.status == TransactionStatus.PENDING_REVIEW.name) semantics.warning else neutrals.borderHairline,
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { detailTarget = tx },
-                ) {
-                    Row(
-                        modifier = Modifier.padding(CidoSpacing.md),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp),
-                        ) {
-                            Text(tx.counterpartyRaw, style = CidoTextStyles.body, color = neutrals.textPrimary)
-                            val accountLabel = accountMap[tx.accountId]?.let(::formatAccountLabel)
-                            Text(
-                                listOfNotNull(
-                                    categoryMap[tx.categoryId]?.name ?: "Outros",
-                                    accountLabel,
-                                    CidoAppState.formatShortDatePtBr(tx.occurredAtEpochMs),
-                                ).joinToString(" • "),
-                                style = CidoTextStyles.label,
-                                color = neutrals.textSecondary,
-                            )
-                            if (tx.status == TransactionStatus.PENDING_REVIEW.name) {
-                                RuleBadge(source = RuleSource.FALLBACK, label = "Revisar")
-                            } else if (explanation != null) {
-                                val badgeLabel = when (explanation.source) {
-                                    RuleSource.MANUAL_OVERRIDE -> "Manual"
-                                    RuleSource.USER -> "Regra"
-                                    RuleSource.LEARNED -> "Aprendida"
-                                    RuleSource.SYSTEM -> "Sistema"
-                                    RuleSource.FALLBACK -> "Padrão"
+                items(entries.chunked(12), key = { "group-${it.first().id}" }) { chunk ->
+                    CidoSurfaceCard {
+                        chunk.forEachIndexed { index, tx ->
+                            if (index != 0) HorizontalDivider(color = neutrals.borderHairline)
+                            val category = categoryMap[tx.categoryId]
+                            val (sign, color) = when (tx.direction) {
+                                TransactionDirection.INCOME.name -> "+" to semantics.income
+                                TransactionDirection.TRANSFER.name -> "" to semantics.neutralInfo
+                                else -> "−" to semantics.expense
+                            }
+                            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { detailTarget = tx },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(CidoIcons.category(category?.parentId ?: tx.categoryId), null,
+                                    Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape).padding(8.dp).size(18.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Column(Modifier.weight(1f)) {
+                                    Text(tx.counterpartyRaw, style = CidoTextStyles.body, maxLines = 2,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                                    Text(listOfNotNull(category?.name, accountMap[tx.accountId]?.let(::formatAccountLabel))
+                                        .joinToString(" · "), style = CidoTextStyles.label, color = neutrals.textSecondary)
+                                    if (tx.status == TransactionStatus.PENDING_REVIEW.name) {
+                                        RuleBadge(source = RuleSource.FALLBACK, label = "Revisar")
+                                    } else if (tx.status == TransactionStatus.IGNORED.name) {
+                                        Text("Ignorado", style = CidoTextStyles.label, color = neutrals.textSecondary)
+                                    }
                                 }
-                                RuleBadge(source = explanation.source, label = badgeLabel)
+                                MoneyText(tx.amountCents, hideBalances, signPrefix = sign, color = color)
                             }
                         }
-                        MoneyText(tx.amountCents, hideBalances, signPrefix = sign, color = color)
                     }
                 }
             }

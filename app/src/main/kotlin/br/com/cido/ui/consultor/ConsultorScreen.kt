@@ -1,6 +1,11 @@
 package br.com.cido.ui.consultor
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.TextButton
+import br.com.cido.core.designsystem.components.CidoSurfaceCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -72,7 +77,7 @@ fun ConsultorScreen(
     var priceSummaries by remember { mutableStateOf<List<ProductPriceSummary>>(emptyList()) }
     var answer by remember { mutableStateOf<QueryAnswer?>(null) }
 
-    LaunchedEffect(yearMonth, categories, openDuplicatesCount, refreshKey) {
+    LaunchedEffect(yearMonth, categories, openDuplicatesCount, refreshKey, transactions) {
         val snap = appState.buildFinancialSnapshot(yearMonth, categories, openDuplicatesCount)
         snapshot = snap
         insights = appState.ruleEngine.evaluateInsights(snap)
@@ -147,9 +152,6 @@ fun ConsultorScreen(
             }
         }
 
-        if (!hideBalances && (AdaptiveMetrics.hasCategories(top) || AdaptiveMetrics.hasEvolution(months))) {
-            item { OfflineCharts(top, months, hideBalances) }
-        }
 
         item {
             FlowRow(
@@ -158,6 +160,7 @@ fun ConsultorScreen(
             ) {
                 quickQueries.forEach { (label, intent) ->
                     FilterChip(
+                        shape = CircleShape,
                         selected = !showPriceHistory && selectedIntent == intent,
                         onClick = {
                             showPriceHistory = false
@@ -167,6 +170,7 @@ fun ConsultorScreen(
                     )
                 }
                 FilterChip(
+                        shape = CircleShape,
                     selected = showPriceHistory,
                     onClick = { showPriceHistory = true },
                     label = { Text("Histórico de preços") },
@@ -174,6 +178,9 @@ fun ConsultorScreen(
             }
         }
 
+        if (!showPriceHistory) {
+            item { OfflineCharts(top, months, hideBalances) }
+        }
         if (showPriceHistory) {
             item {
                 FlowRow(
@@ -182,6 +189,7 @@ fun ConsultorScreen(
                 ) {
                     PriceComparisonWindow.entries.forEach { window ->
                         FilterChip(
+                        shape = CircleShape,
                             selected = selectedPriceWindow == window,
                             onClick = { selectedPriceWindow = window },
                             label = { Text(window.labelPtBr) },
@@ -191,30 +199,20 @@ fun ConsultorScreen(
             }
             if (priceSummaries.isEmpty()) {
                 item {
-                    Surface(
-                        shape = CidoShapes.card,
-                        color = neutrals.bgSurface,
-                        border = BorderStroke(1.dp, neutrals.borderHairline),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    CidoSurfaceCard {
                         Text(
                             text = "Nenhum item de compra finalizado ainda. Use o scanner de etiquetas para montar seu histórico local.",
                             style = CidoTextStyles.body,
                             color = neutrals.textSecondary,
-                            modifier = Modifier.padding(CidoSpacing.lg),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
             } else {
                 items(priceSummaries, key = { it.canonicalProductKey + it.latestRecordedAtEpochMs }) { summary ->
-                    Surface(
-                        shape = CidoShapes.card,
-                        color = neutrals.bgSurface,
-                        border = BorderStroke(1.dp, neutrals.borderHairline),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    CidoSurfaceCard {
                         Column(
-                            modifier = Modifier.padding(CidoSpacing.lg),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
                         ) {
                             Row(
@@ -244,6 +242,16 @@ fun ConsultorScreen(
                                     color = neutrals.textPrimary,
                                 )
                             }
+                            val comparison = summary.comparison
+                            comparison.referencePriceCents?.let { reference ->
+                                val store = comparison.referenceStoreName ?: "Referência"
+                                val date = comparison.referenceDateEpochMs?.let { CidoAppState.formatShortDatePtBr(it) }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(listOfNotNull(store, date).joinToString(" · "), Modifier.weight(1f),
+                                        style = CidoTextStyles.label, color = neutrals.textSecondary)
+                                    MoneyText(reference, hideBalances, style = CidoTextStyles.moneyRow)
+                                }
+                            }
                             PriceVariationBanner(
                                 comparison = summary.comparison,
                                 masked = hideBalances,
@@ -255,14 +263,9 @@ fun ConsultorScreen(
         } else {
             answer?.let { current ->
                 item {
-                    Surface(
-                        shape = CidoShapes.card,
-                        color = neutrals.bgSurface,
-                        border = BorderStroke(1.dp, neutrals.borderHairline),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
+                    CidoSurfaceCard {
                         Column(
-                            modifier = Modifier.padding(CidoSpacing.lg),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
                         ) {
                             Text(current.title, style = CidoTextStyles.title, color = neutrals.textPrimary)
@@ -303,22 +306,29 @@ fun ConsultorScreen(
                 InsightSeverity.POSITIVE -> semantics.incomeContainer to semantics.income
                 InsightSeverity.INFO -> semantics.neutralInfoContainer to semantics.neutralInfo
             }
-            Surface(
-                shape = CidoShapes.card,
-                color = container,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(CidoSpacing.lg),
-                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-                ) {
-                    val renderedMessage = if (hideBalances) {
-                        PtBrNormalizer.maskMonetaryAmountsInText(card.message)
-                    } else {
-                        card.message
+            var expanded by remember(card.id) { mutableStateOf(false) }
+            CidoSurfaceCard {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Box(Modifier.width(4.dp).height(28.dp).background(accent, CircleShape))
+                    Text(card.title, style = CidoTextStyles.title)
+                }
+                Text(if (hideBalances) PtBrNormalizer.maskMonetaryAmountsInText(card.message) else card.message,
+                    style = CidoTextStyles.body)
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "Ocultar explicação" else "Por quê?")
+                }
+                if (expanded) {
+                    val reason = when {
+                        card.id.startsWith("insight_duplicates") -> "Há pares de lançamentos semelhantes ainda sem decisão."
+                        card.id.startsWith("insight_review") -> "Os lançamentos pendentes precisam da sua confirmação."
+                        card.id.startsWith("insight_budget") -> "O cálculo compara o gasto confirmado da categoria com o limite definido no mês."
+                        card.id.startsWith("insight_projection") -> "A projeção usa a média diária das despesas e a duração do mês."
+                        card.id.startsWith("insight_surge") -> "O gasto da categoria foi comparado com o mês anterior."
+                        else -> "O cálculo usa os lançamentos confirmados do período selecionado."
                     }
-                    Text(card.title, style = CidoTextStyles.title, color = accent)
-                    Text(renderedMessage, style = CidoTextStyles.body, color = neutrals.textPrimary)
+                    Surface(shape = CidoShapes.card, color = container) {
+                        Text(reason, Modifier.padding(12.dp), style = CidoTextStyles.body, color = neutrals.textPrimary)
+                    }
                 }
             }
         }
