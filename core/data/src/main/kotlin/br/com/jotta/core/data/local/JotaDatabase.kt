@@ -14,6 +14,7 @@ import br.com.jotta.core.data.local.dao.LocalProfileDao
 import br.com.jotta.core.data.local.dao.MerchantRuleDao
 import br.com.jotta.core.data.local.dao.NotificationAllowlistDao
 import br.com.jotta.core.data.local.dao.ProductAliasDao
+import br.com.jotta.core.data.local.dao.RecurringDao
 import br.com.jotta.core.data.local.dao.ShoppingSessionDao
 import br.com.jotta.core.data.local.dao.TransactionDao
 import br.com.jotta.core.data.local.dao.TransactionSourceDao
@@ -30,6 +31,8 @@ import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.local.entity.MerchantRuleEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
 import br.com.jotta.core.data.local.entity.ProductAliasEntity
+import br.com.jotta.core.data.local.entity.RecurringBillEntity
+import br.com.jotta.core.data.local.entity.RecurringOccurrenceEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
@@ -61,6 +64,8 @@ import br.com.jotta.core.data.local.entity.TransactionSourceEntity
         BackupHistoryEntity::class,
         InstallmentPlanEntity::class,
         InstallmentEntryEntity::class,
+        RecurringBillEntity::class,
+        RecurringOccurrenceEntity::class,
     ],
     version = JotaDatabase.CURRENT_SCHEMA_VERSION,
     exportSchema = true,
@@ -81,9 +86,10 @@ abstract class JotaDatabase : RoomDatabase() {
     abstract fun notificationAllowlistDao(): NotificationAllowlistDao
     abstract fun backupHistoryDao(): BackupHistoryDao
     abstract fun installmentDao(): InstallmentDao
+    abstract fun recurringDao(): RecurringDao
 
     companion object {
         const val DATABASE_NAME = "jota.db"
-        const val CURRENT_SCHEMA_VERSION = 5
+        const val CURRENT_SCHEMA_VERSION = 6
     }
 }

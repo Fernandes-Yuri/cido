@@ -133,7 +133,8 @@ jobs:
             "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/2.json" \
             "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/3.json" \
             "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/4.json" \
-            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/5.json"; do
+            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/5.json" \
+            "core/data/schemas/br.com.jotta.core.data.local.JotaDatabase/6.json"; do
             if [ ! -f "$SCHEMA_FILE" ]; then
               echo "::error::Missing versioned Room schema file: $SCHEMA_FILE"
               exit 1
@@ -145,4 +146,4 @@ jobs:
             git diff core/data/schemas
             exit 1
           fi
-          echo "Room schema check passed: all versioned schemas (1.json..5.json) are up to date."
+          echo "Room schema check passed: all versioned schemas (1.json..6.json) are up to date."

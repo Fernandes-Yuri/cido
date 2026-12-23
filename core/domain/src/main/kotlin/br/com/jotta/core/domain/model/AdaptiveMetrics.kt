@@ -1,6 +1,7 @@
 package br.com.jotta.core.domain.model
 
 import br.com.jotta.core.domain.price.HistoricalProductPrice
+import br.com.jotta.core.domain.recurring.FreeBalanceBreakdown
 import java.math.BigInteger
 import java.time.Instant
 import java.time.YearMonth
@@ -48,10 +49,14 @@ object AdaptiveMetrics {
         saved: Long,
         target: Long,
         basket: Long?,
+        freeBalance: FreeBalanceBreakdown? = null,
     ): List<Metric> {
         val income = current.income
         val expense = current.expense
         val metrics = buildList {
+            if (freeBalance != null && freeBalance.hasCommitments) {
+                add(Metric("Saldo livre real", cents = freeBalance.freeBalanceCents))
+            }
             if (income > 0) add(Metric("Taxa de poupança", ratio(income - expense, income)))
             if (expense > 0 && previousExpense > 0) {
                 add(Metric("Gastos vs. mês anterior", ratio(expense - previousExpense, previousExpense), trend = true))

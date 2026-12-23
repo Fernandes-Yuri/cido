@@ -50,10 +50,18 @@ import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.InstallmentEntryEntity
 import br.com.jotta.core.data.local.entity.InstallmentPlanEntity
+import br.com.jotta.core.data.local.entity.RecurringBillEntity
+import br.com.jotta.core.data.local.entity.RecurringOccurrenceEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
+import br.com.jotta.core.domain.card.InstallmentEntryStatus
+import br.com.jotta.core.domain.recurring.OccurrenceStatus
+import br.com.jotta.core.domain.recurring.PendingObligation
+import br.com.jotta.core.domain.recurring.RecurringEngine
 import br.com.jotta.ui.cartoes.InvoicesOverviewSection
+import br.com.jotta.ui.recorrencias.FreeBalanceCard
+import br.com.jotta.ui.recorrencias.RecurringBillsSection
 import br.com.jotta.core.designsystem.components.BudgetProgressBar
 import br.com.jotta.core.designsystem.components.MoneyText
 import br.com.jotta.core.designsystem.theme.JotaShapes
@@ -83,11 +91,18 @@ fun ResumoScreen(
     accounts: List<AccountEntity> = emptyList(),
     installmentPlans: List<InstallmentPlanEntity> = emptyList(),
     installmentEntries: List<InstallmentEntryEntity> = emptyList(),
+    recurringBills: List<RecurringBillEntity> = emptyList(),
+    recurringOccurrences: List<RecurringOccurrenceEntity> = emptyList(),
     onNewInstallment: () -> Unit = {},
     onMarkInvoicePaid: (String, String?) -> Unit = { _, _ -> },
     onReconcileInstallment: (String, String) -> Unit = { _, _ -> },
     onEditFutureInstallments: (String, Long) -> Unit = { _, _ -> },
     onCancelFutureInstallments: (String) -> Unit = {},
+    onNewRecurringBill: () -> Unit = {},
+    onEditRecurringBill: (RecurringBillEntity) -> Unit = {},
+    onTogglePauseRecurringBill: (RecurringBillEntity) -> Unit = {},
+    onEndRecurringBill: (RecurringBillEntity) -> Unit = {},
+    onPayRecurringOccurrence: (String, String?) -> Unit = { _, _ -> },
     openDuplicatesCount: Int,
     openShoppingSession: ShoppingSessionEntity? = null,
     openShoppingItems: List<ShoppingSessionItemEntity> = emptyList(),
@@ -147,11 +162,36 @@ fun ResumoScreen(
             AdaptiveMetrics.basketChange(appState.loadPriceHistoryContext().history, month)
         }
     }
+    val freeBalance = remember(month, netBalance, recurringOccurrences, installmentEntries) {
+        RecurringEngine.computeFreeBalance(
+            targetMonth = month,
+            currentBalanceCents = netBalance,
+            recurringObligations = recurringOccurrences.map { occ ->
+                PendingObligation(
+                    id = occ.id,
+                    yearMonth = YearMonth.parse(occ.yearMonth),
+                    amountCents = occ.expectedAmountCents,
+                    isPending = occ.status == OccurrenceStatus.PENDING.name,
+                    reconciledTransactionId = occ.reconciledTransactionId,
+                )
+            },
+            installmentObligations = installmentEntries.map { entry ->
+                PendingObligation(
+                    id = entry.id,
+                    yearMonth = YearMonth.parse(entry.invoiceYearMonth),
+                    amountCents = entry.amountCents,
+                    isPending = entry.status == InstallmentEntryStatus.OPEN.name,
+                    reconciledTransactionId = entry.reconciledTransactionId,
+                )
+            },
+        )
+    }
     val metrics = AdaptiveMetrics.select(
         MonthTotals(month, totalIncome, totalExpense), previousExpense, elapsed,
         spentByCategory.values.maxOrNull() ?: 0L,
         budgets.sumOf { spentByCategory[it.categoryId] ?: 0L }, budgets.sumOf { it.limitCents },
         goals.sumOf { it.currentCents }, goals.sumOf { it.targetCents }, basket,
+        freeBalance = freeBalance,
     )
     val categoryMap = remember(categories) { categories.associateBy { it.id } }
     val expenseParents = remember(categories) {
@@ -299,7 +339,26 @@ fun ResumoScreen(
             }
         }
 
+        if (freeBalance.hasCommitments) {
+            item { FreeBalanceCard(breakdown = freeBalance, hideBalances = hideBalances) }
+        }
+
         if (metrics.isNotEmpty()) item { MetricGrid(metrics, hideBalances) }
+
+        item {
+            RecurringBillsSection(
+                yearMonth = yearMonth,
+                hideBalances = hideBalances,
+                bills = recurringBills,
+                occurrences = recurringOccurrences,
+                transactions = transactions,
+                onNewBill = onNewRecurringBill,
+                onEditBill = onEditRecurringBill,
+                onTogglePauseBill = onTogglePauseRecurringBill,
+                onEndBill = onEndRecurringBill,
+                onPayOccurrence = onPayRecurringOccurrence,
+            )
+        }
 
         if (accounts.any { it.accountType == "CREDIT" } || installmentEntries.isNotEmpty()) {
             item {

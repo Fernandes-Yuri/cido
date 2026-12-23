@@ -11,6 +11,7 @@ import br.com.jotta.core.data.local.entity.BudgetEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.LocalProfileEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
+import br.com.jotta.core.data.local.entity.RecurringBillEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.jotta.core.data.repository.IngestTransactionRequest
@@ -706,6 +707,22 @@ class VaultBackupManagerInstrumentedTest {
                 totalInstallments = 3,
                 nowEpochMs = now,
             )
+            sourceDb.recurringDao().upsertBill(
+                RecurringBillEntity(
+                    id = "rec_bill_test",
+                    name = "Internet Fibra",
+                    accountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    categoryId = DefaultPfCategories.MORADIA.id,
+                    amountCents = 9_990L,
+                    frequency = "MONTHLY",
+                    dueDay = 15,
+                    startDateIso = "2026-12-01",
+                    reminderDaysBefore = 1,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+            JotaRepository(sourceDb).ensureRecurringOccurrencesForMonth(java.time.YearMonth.of(2026, 12), now)
 
             manager.export(
                 db = sourceDb,
@@ -741,6 +758,8 @@ class VaultBackupManagerInstrumentedTest {
         assertEquals(3, prepared.preview.allowlistCount)
         assertEquals(1, prepared.preview.installmentPlanCount)
         assertEquals(3, prepared.preview.installmentEntryCount)
+        assertEquals(1, prepared.preview.recurringBillCount)
+        assertEquals(1, prepared.preview.recurringOccurrenceCount)
 
         manager.commitRestore(
             prepared = prepared,
@@ -769,6 +788,8 @@ class VaultBackupManagerInstrumentedTest {
             assertEquals(10, restoredCard?.closingDay)
             assertEquals(17, restoredCard?.dueDay)
             assertEquals(1, restoredDb.installmentDao().listAllPlans().size)
+            assertEquals(1, restoredDb.recurringDao().listAllBills().size)
+            assertEquals(1, restoredDb.recurringDao().listPendingOccurrences().size)
             assertEquals(JotaInitialSeeder.DEFAULT_ACCOUNT_ID, restoredCard?.parentAccountId)
             assertEquals(BackupOperation.RESTORE.name, restoredDb.backupHistoryDao().getLatest()?.operation)
             assertEquals(BackupDestination.GDRIVE_APPDATA.name, restoredDb.backupHistoryDao().getLatest()?.destination)

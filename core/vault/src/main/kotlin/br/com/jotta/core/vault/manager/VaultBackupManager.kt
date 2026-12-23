@@ -44,6 +44,8 @@ data class VaultRestorePreview(
     val allowlistCount: Int = 0,
     val installmentPlanCount: Int = 0,
     val installmentEntryCount: Int = 0,
+    val recurringBillCount: Int = 0,
+    val recurringOccurrenceCount: Int = 0,
 )
 
 class PreparedVaultRestore internal constructor(
@@ -406,6 +408,8 @@ class VaultBackupManager(
                 allowlistCount = countIfTableExists(sqliteDb, "notification_allowlist"),
                 installmentPlanCount = countIfTableExists(sqliteDb, "installment_plans"),
                 installmentEntryCount = countIfTableExists(sqliteDb, "installment_entries"),
+                recurringBillCount = countIfTableExists(sqliteDb, "recurring_bills"),
+                recurringOccurrenceCount = countIfTableExists(sqliteDb, "recurring_occurrences"),
             )
         }
     }
