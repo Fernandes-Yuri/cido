@@ -12,6 +12,8 @@ import br.com.jotta.core.data.local.entity.CategoryEntity
 import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
 import br.com.jotta.core.data.local.entity.GoalEntity
 import br.com.jotta.core.data.local.entity.ImportProfileEntity
+import br.com.jotta.core.data.local.entity.InstallmentEntryEntity
+import br.com.jotta.core.data.local.entity.InstallmentPlanEntity
 import br.com.jotta.core.data.local.entity.MerchantRuleEntity
 import br.com.jotta.core.data.local.entity.NotificationAllowlistEntity
 import br.com.jotta.core.data.local.entity.ProductAliasEntity
@@ -395,4 +397,52 @@ interface BackupHistoryDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entry: BackupHistoryEntity)
+}
+
+@Dao
+interface InstallmentDao {
+    @Query("SELECT * FROM installment_plans ORDER BY created_at DESC")
+    fun observeAllPlans(): Flow<List<InstallmentPlanEntity>>
+
+    @Query("SELECT * FROM installment_plans ORDER BY created_at DESC")
+    suspend fun listAllPlans(): List<InstallmentPlanEntity>
+
+    @Query("SELECT * FROM installment_plans WHERE id = :id LIMIT 1")
+    suspend fun getPlanById(id: String): InstallmentPlanEntity?
+
+    @Query("SELECT * FROM installment_entries ORDER BY invoice_year_month ASC, installment_number ASC")
+    fun observeAllEntries(): Flow<List<InstallmentEntryEntity>>
+
+    @Query("SELECT * FROM installment_entries WHERE plan_id = :planId ORDER BY installment_number ASC")
+    suspend fun listEntriesForPlan(planId: String): List<InstallmentEntryEntity>
+
+    @Query("SELECT * FROM installment_entries WHERE account_id = :accountId AND invoice_year_month = :invoiceYearMonth ORDER BY installment_number ASC")
+    suspend fun listEntriesForInvoice(accountId: String, invoiceYearMonth: String): List<InstallmentEntryEntity>
+
+    @Query("SELECT * FROM installment_entries WHERE id = :id LIMIT 1")
+    suspend fun getEntryById(id: String): InstallmentEntryEntity?
+
+    @Upsert
+    suspend fun upsertPlan(plan: InstallmentPlanEntity)
+
+    @Upsert
+    suspend fun upsertEntries(entries: List<InstallmentEntryEntity>)
+
+    @Upsert
+    suspend fun upsertEntry(entry: InstallmentEntryEntity)
+
+    @Query("UPDATE installment_plans SET status = :status, updated_at = :updatedAt WHERE id = :id")
+    suspend fun updatePlanStatus(id: String, status: String, updatedAt: Long)
+
+    @Query(
+        "UPDATE installment_entries SET amount_cents = :newAmountCents, updated_at = :updatedAt " +
+            "WHERE plan_id = :planId AND status = 'OPEN'",
+    )
+    suspend fun updateOpenEntriesAmount(planId: String, newAmountCents: Long, updatedAt: Long)
+
+    @Query(
+        "UPDATE installment_entries SET status = 'CANCELED', updated_at = :updatedAt " +
+            "WHERE plan_id = :planId AND status = 'OPEN'",
+    )
+    suspend fun cancelOpenEntriesForPlan(planId: String, updatedAt: Long)
 }

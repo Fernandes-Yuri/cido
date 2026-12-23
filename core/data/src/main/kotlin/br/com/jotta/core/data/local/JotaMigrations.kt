@@ -292,7 +292,72 @@ object JotaMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP INDEX IF EXISTS `idx_tx_sources_source_external_unique`")
+
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `closing_day` INTEGER")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `due_day` INTEGER")
+            db.execSQL("ALTER TABLE `accounts` ADD COLUMN `closing_day_goes_to_next_invoice` INTEGER NOT NULL DEFAULT 1")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `installment_plans` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`account_id` TEXT NOT NULL, " +
+                    "`category_id` TEXT NOT NULL, " +
+                    "`description` TEXT NOT NULL, " +
+                    "`total_amount_cents` INTEGER NOT NULL, " +
+                    "`total_installments` INTEGER NOT NULL, " +
+                    "`starting_installment` INTEGER NOT NULL DEFAULT 1, " +
+                    "`purchase_date_iso` TEXT NOT NULL, " +
+                    "`status` TEXT NOT NULL DEFAULT 'ACTIVE', " +
+                    "`notes` TEXT, " +
+                    "`created_at` INTEGER NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                    "FOREIGN KEY(`category_id`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_installment_plans_account` ON `installment_plans` (`account_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_installment_plans_category` ON `installment_plans` (`category_id`)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `idx_installment_plans_status` ON `installment_plans` (`status`)")
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `installment_entries` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`plan_id` TEXT NOT NULL, " +
+                    "`account_id` TEXT NOT NULL, " +
+                    "`installment_number` INTEGER NOT NULL, " +
+                    "`total_installments` INTEGER NOT NULL, " +
+                    "`amount_cents` INTEGER NOT NULL, " +
+                    "`invoice_year_month` TEXT NOT NULL, " +
+                    "`closing_date_iso` TEXT NOT NULL, " +
+                    "`due_date_iso` TEXT NOT NULL, " +
+                    "`status` TEXT NOT NULL DEFAULT 'OPEN', " +
+                    "`reconciled_transaction_id` TEXT, " +
+                    "`paid_at_epoch_ms` INTEGER, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`plan_id`) REFERENCES `installment_plans`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE , " +
+                    "FOREIGN KEY(`account_id`) REFERENCES `accounts`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+                    "FOREIGN KEY(`reconciled_transaction_id`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL )",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `idx_installment_entry_plan_number` " +
+                    "ON `installment_entries` (`plan_id`, `installment_number`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_installment_entry_account_month` " +
+                    "ON `installment_entries` (`account_id`, `invoice_year_month`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_installment_entry_reconciled_tx` " +
+                    "ON `installment_entries` (`reconciled_transaction_id`)",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
 }
 
 /**

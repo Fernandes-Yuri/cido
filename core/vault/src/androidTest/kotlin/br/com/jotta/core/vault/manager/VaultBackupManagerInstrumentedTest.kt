@@ -693,7 +693,18 @@ class VaultBackupManagerInstrumentedTest {
                     externalAccountRef = "998877-6",
                     lastFour = "4321",
                     parentAccountId = JotaInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    closingDay = 10,
+                    dueDay = 17,
                 ),
+            )
+            JotaRepository(sourceDb).createInstallmentPlan(
+                accountId = "acc_linked_card",
+                categoryId = DefaultPfCategories.COMPRAS.id,
+                description = "Compra Parcelada Teste",
+                totalAmountCents = 10_000L,
+                purchaseDate = java.time.LocalDate.of(2026, 12, 5),
+                totalInstallments = 3,
+                nowEpochMs = now,
             )
 
             manager.export(
@@ -728,6 +739,8 @@ class VaultBackupManagerInstrumentedTest {
         assertEquals(1, prepared.preview.budgetCount)
         assertEquals(1, prepared.preview.goalCount)
         assertEquals(3, prepared.preview.allowlistCount)
+        assertEquals(1, prepared.preview.installmentPlanCount)
+        assertEquals(3, prepared.preview.installmentEntryCount)
 
         manager.commitRestore(
             prepared = prepared,
@@ -753,6 +766,9 @@ class VaultBackupManagerInstrumentedTest {
             assertNotNull(restoredCard)
             assertEquals("itau", restoredCard?.bankId)
             assertEquals("4321", restoredCard?.lastFour)
+            assertEquals(10, restoredCard?.closingDay)
+            assertEquals(17, restoredCard?.dueDay)
+            assertEquals(1, restoredDb.installmentDao().listAllPlans().size)
             assertEquals(JotaInitialSeeder.DEFAULT_ACCOUNT_ID, restoredCard?.parentAccountId)
             assertEquals(BackupOperation.RESTORE.name, restoredDb.backupHistoryDao().getLatest()?.operation)
             assertEquals(BackupDestination.GDRIVE_APPDATA.name, restoredDb.backupHistoryDao().getLatest()?.destination)

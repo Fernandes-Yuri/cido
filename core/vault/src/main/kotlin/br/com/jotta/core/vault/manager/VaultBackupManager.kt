@@ -42,6 +42,8 @@ data class VaultRestorePreview(
     val budgetCount: Int = 0,
     val goalCount: Int = 0,
     val allowlistCount: Int = 0,
+    val installmentPlanCount: Int = 0,
+    val installmentEntryCount: Int = 0,
 )
 
 class PreparedVaultRestore internal constructor(
@@ -402,6 +404,8 @@ class VaultBackupManager(
                 budgetCount = countIfTableExists(sqliteDb, "budgets"),
                 goalCount = countIfTableExists(sqliteDb, "goals"),
                 allowlistCount = countIfTableExists(sqliteDb, "notification_allowlist"),
+                installmentPlanCount = countIfTableExists(sqliteDb, "installment_plans"),
+                installmentEntryCount = countIfTableExists(sqliteDb, "installment_entries"),
             )
         }
     }

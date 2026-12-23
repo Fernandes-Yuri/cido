@@ -4,10 +4,19 @@ import androidx.room.withTransaction
 import br.com.jotta.core.data.local.JotaDatabase
 import br.com.jotta.core.data.local.entity.BackupHistoryEntity
 import br.com.jotta.core.data.local.entity.DuplicateCandidateEntity
+import br.com.jotta.core.data.local.entity.InstallmentEntryEntity
+import br.com.jotta.core.data.local.entity.InstallmentPlanEntity
 import br.com.jotta.core.data.local.entity.MerchantRuleEntity
 import br.com.jotta.core.data.local.entity.ShoppingSessionEntity
 import br.com.jotta.core.data.local.entity.TransactionEntity
 import br.com.jotta.core.data.local.entity.TransactionSourceEntity
+import br.com.jotta.core.domain.card.CardBillingConfig
+import br.com.jotta.core.domain.card.InstallmentEngine
+import br.com.jotta.core.domain.card.InstallmentEntryStatus
+import br.com.jotta.core.domain.card.InstallmentPlanStatus
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneOffset
 import br.com.jotta.core.domain.dedupe.DeduplicationDecision
 import br.com.jotta.core.domain.dedupe.Deduplicator
 import br.com.jotta.core.domain.dedupe.ExistingSourceRef
@@ -359,6 +368,193 @@ class JotaRepository(
                 createdAt = createdAt,
             ),
         )
+    }
+
+    /**
+     * Records a credit-card installment plan and its future (`OPEN`) entries without creating a
+     * duplicate full-amount expense transaction on the purchase date.
+     */
+    suspend fun createInstallmentPlan(
+        accountId: String,
+        categoryId: String,
+        description: String,
+        totalAmountCents: Long,
+        purchaseDate: LocalDate,
+        totalInstallments: Int,
+        startingInstallment: Int = 1,
+        amountIsRemainingOnly: Boolean = false,
+        notes: String? = null,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): String = db.withTransaction {
+        val account = db.accountDao().getById(accountId)
+            ?: throw IllegalArgumentException("Cartão não encontrado.")
+        val closingDay = account.closingDay ?: 25
+        val dueDay = account.dueDay ?: 5
+        val config = CardBillingConfig(
+            closingDay = closingDay,
+            dueDay = dueDay,
+            closingDayGoesToNextInvoice = account.closingDayGoesToNextInvoice,
+        )
+        val schedule = InstallmentEngine.generateSchedule(
+            totalAmountCents = totalAmountCents,
+            purchaseDate = purchaseDate,
+            totalInstallments = totalInstallments,
+            startingInstallment = startingInstallment,
+            config = config,
+            amountIsRemainingOnly = amountIsRemainingOnly,
+        )
+        val planId = EntityId.newUuidV4()
+        db.installmentDao().upsertPlan(
+            InstallmentPlanEntity(
+                id = planId,
+                accountId = accountId,
+                categoryId = categoryId,
+                description = description.trim(),
+                totalAmountCents = totalAmountCents,
+                totalInstallments = totalInstallments,
+                startingInstallment = startingInstallment,
+                purchaseDateIso = purchaseDate.toString(),
+                status = InstallmentPlanStatus.ACTIVE.name,
+                notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                createdAt = nowEpochMs,
+                updatedAt = nowEpochMs,
+            ),
+        )
+        val entries = schedule.map { item ->
+            InstallmentEntryEntity(
+                id = EntityId.newUuidV4(),
+                planId = planId,
+                accountId = accountId,
+                installmentNumber = item.installmentNumber,
+                totalInstallments = item.totalInstallments,
+                amountCents = item.amountCents,
+                invoiceYearMonth = item.invoiceYearMonth.toString(),
+                closingDateIso = item.closingDate.toString(),
+                dueDateIso = item.dueDate.toString(),
+                status = InstallmentEntryStatus.OPEN.name,
+                updatedAt = nowEpochMs,
+            )
+        }
+        db.installmentDao().upsertEntries(entries)
+        planId
+    }
+
+    /**
+     * Reconciles a single installment entry with an existing transaction (never creating a duplicate).
+     */
+    suspend fun reconcileInstallmentWithTransaction(
+        entryId: String,
+        transactionId: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): Boolean = db.withTransaction {
+        val dao = db.installmentDao()
+        val entry = dao.getEntryById(entryId) ?: return@withTransaction false
+        dao.upsertEntry(
+            entry.copy(
+                status = InstallmentEntryStatus.PAID.name,
+                reconciledTransactionId = transactionId,
+                paidAtEpochMs = nowEpochMs,
+                updatedAt = nowEpochMs,
+            ),
+        )
+        refreshPlanCompletionStatus(entry.planId, nowEpochMs)
+        true
+    }
+
+    /**
+     * Marks all `OPEN` entries of an invoice as `PAID`. If [existingTransactionId] is supplied,
+     * links them without creating any new transaction; otherwise creates a single consolidated
+     * invoice-payment transaction on [paymentAccountId] (idempotent when reopened).
+     */
+    suspend fun markInvoicePaid(
+        accountId: String,
+        invoiceYearMonth: String,
+        existingTransactionId: String? = null,
+        paymentAccountId: String = accountId,
+        categoryId: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ): String? = db.withTransaction {
+        val dao = db.installmentDao()
+        val openEntries = dao.listEntriesForInvoice(accountId, invoiceYearMonth)
+            .filter { it.status == InstallmentEntryStatus.OPEN.name }
+        if (openEntries.isEmpty()) return@withTransaction null
+
+        val card = db.accountDao().getById(accountId)
+        val totalCents = openEntries.sumOf { it.amountCents }
+        val txId = if (existingTransactionId != null) {
+            existingTransactionId
+        } else {
+            val ym = YearMonth.parse(invoiceYearMonth)
+            val anchoredMs = ym.atDay(1).atTime(12, 0).toInstant(ZoneOffset.ofHours(-3)).toEpochMilli()
+            val externalKey = "INV|$accountId|$invoiceYearMonth"
+            val ingest = ingestTransaction(
+                request = IngestTransactionRequest(
+                    accountId = paymentAccountId,
+                    amountCents = totalCents,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = nowEpochMs.coerceAtLeast(anchoredMs),
+                    counterpartyRaw = "Fatura ${card?.name ?: "Cartão"} ($invoiceYearMonth)",
+                    notes = "${openEntries.size} parcela(s) liquidada(s)",
+                    sourceType = SourceType.MANUAL,
+                    externalId = externalKey,
+                    payloadHash = sha256Hex("$externalKey|$totalCents"),
+                    manualCategoryId = categoryId,
+                ),
+                nowEpochMs = nowEpochMs,
+            )
+            when (ingest) {
+                is IngestResult.Inserted -> ingest.transactionId
+                is IngestResult.DiscardedExactDuplicate -> ingest.matchedTransactionId
+            }
+        }
+
+        openEntries.forEach { entry ->
+            dao.upsertEntry(
+                entry.copy(
+                    status = InstallmentEntryStatus.PAID.name,
+                    reconciledTransactionId = txId,
+                    paidAtEpochMs = nowEpochMs,
+                    updatedAt = nowEpochMs,
+                ),
+            )
+        }
+        openEntries.map { it.planId }.distinct().forEach { planId ->
+            refreshPlanCompletionStatus(planId, nowEpochMs)
+        }
+        txId
+    }
+
+    suspend fun updateFutureInstallments(
+        planId: String,
+        newPerOpenEntryCents: Long,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ) = db.withTransaction {
+        require(newPerOpenEntryCents > 0L) { "newPerOpenEntryCents must be positive" }
+        db.installmentDao().updateOpenEntriesAmount(planId, newPerOpenEntryCents, nowEpochMs)
+    }
+
+    suspend fun cancelFutureInstallments(
+        planId: String,
+        nowEpochMs: Long = System.currentTimeMillis(),
+    ) = db.withTransaction {
+        val dao = db.installmentDao()
+        dao.cancelOpenEntriesForPlan(planId, nowEpochMs)
+        val entries = dao.listEntriesForPlan(planId)
+        val nextStatus = if (entries.any { it.status == InstallmentEntryStatus.PAID.name }) {
+            InstallmentPlanStatus.COMPLETED.name
+        } else {
+            InstallmentPlanStatus.CANCELED.name
+        }
+        dao.updatePlanStatus(planId, nextStatus, nowEpochMs)
+    }
+
+    private suspend fun refreshPlanCompletionStatus(planId: String, nowEpochMs: Long) {
+        val dao = db.installmentDao()
+        val entries = dao.listEntriesForPlan(planId)
+        val hasOpen = entries.any { it.status == InstallmentEntryStatus.OPEN.name }
+        if (!hasOpen && entries.isNotEmpty()) {
+            dao.updatePlanStatus(planId, InstallmentPlanStatus.COMPLETED.name, nowEpochMs)
+        }
     }
 
     companion object {
