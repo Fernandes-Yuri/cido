@@ -28,6 +28,25 @@ class GoogleDriveAppDataProviderTest {
     }
 
     @Test
+    fun rotationPaginatesAndDeletesOnlyOldAutomaticFiles() = runBlocking {
+        val transport = FakeTransport { request ->
+            when {
+                request.method == "DELETE" -> DriveHttpResponse(204, ByteArray(0))
+                "pageToken=" in request.url -> DriveHttpResponse(
+                    200, """{"files":[{"id":"old","name":"jota-auto-1600000000000.vault"},{"id":"keep","name":"jota-v3.vault"}]}""".toByteArray(),
+                )
+                else -> {
+                    val files = (1..5).joinToString(",") { """{"id":"$it","name":"jota-auto-170000000000$it.vault"}""" }
+                    DriveHttpResponse(200, """{"nextPageToken":"more","files":[$files]}""".toByteArray())
+                }
+            }
+        }
+        GoogleDriveAppDataProvider(tokenProvider = { secretToken }, transport = transport).rotateAutomatic()
+        assertEquals(listOf("GET", "GET", "DELETE"), transport.recordedRequests.map { it.method })
+        assertTrue(transport.recordedRequests.last().url.endsWith("/old"))
+    }
+
+    @Test
     fun `destination is GDRIVE_APPDATA and scope is strictly appdata`() {
         val provider = GoogleDriveAppDataProvider(
             tokenProvider = { secretToken },

@@ -166,7 +166,7 @@ fun JotaAppRoot(
         onDispose { processLifecycle.removeObserver(observer) }
     }
 
-    var currentTab by remember { mutableStateOf(JotaTab.RESUMO) }
+    var currentTab by remember { mutableStateOf(if (activity.intent.action == "br.com.jotta.BACKUP") JotaTab.COFRE else JotaTab.RESUMO) }
     var extratoFilter by remember { mutableStateOf(ExtratoFilter.ALL) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }

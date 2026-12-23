@@ -79,6 +79,9 @@ import br.com.jotta.core.vault.provider.BackupRemoteRef
 import br.com.jotta.nls.NlsDiagnosticEvent
 import br.com.jotta.nls.NlsEventOutcome
 import br.com.jotta.ui.state.JotaAppState
+import br.com.jotta.vault.AutoSchedule
+import br.com.jotta.vault.Frequency
+import br.com.jotta.vault.Schedule
 import br.com.jotta.vault.DriveAuthOutcome
 import br.com.jotta.vault.GoogleDriveAuthHelper
 import kotlinx.coroutines.launch
@@ -376,6 +379,8 @@ fun CofreScreen(
                 }
             }
         }
+
+        item { AutoBackupSettings(appState, isDriveConnected) }
 
         item {
             Text("Privacidade e segurança", style = JotaTextStyles.title, color = neutrals.textPrimary)
@@ -1298,5 +1303,100 @@ private fun CofreHelp(label: String, details: String) {
             Text(if (expanded) "$label ▴" else "$label ▾")
         }
         if (expanded) Text(details, style = JotaTextStyles.body, color = JotaTheme.neutrals.textSecondary)
+    }
+}
+
+@Composable
+private fun AutoBackupSettings(appState: JotaAppState, connected: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var active by remember { mutableStateOf(AutoSchedule.read(context)) }
+    var plan by remember { mutableStateOf(active) }
+    var askPassword by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) appState.showMessage("Sem avisos. Confira o resultado no Cofre.")
+    }
+    val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            plan = plan.copy(folder = uri.toString())
+        }
+    }
+
+    fun applyPlan(next: Schedule, password: CharArray?) {
+        saving = true
+        scope.launch {
+            try {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    if (password == null) AutoSchedule.disable(context) else AutoSchedule.enable(context, next, password)
+                }
+                active = next
+                plan = next
+                if (next.drive && android.os.Build.VERSION.SDK_INT >= 33) {
+                    notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                }
+            } catch (_: Exception) {
+                active = AutoSchedule.read(context)
+                appState.showMessage("Não foi possível salvar. Confira o agendamento e tente novamente.")
+            } finally {
+                password?.fill('\u0000')
+                saving = false
+            }
+        }
+    }
+
+    Column(Modifier.padding(JotaSpacing.md), verticalArrangement = Arrangement.spacedBy(JotaSpacing.sm)) {
+        Text("Backup automático · ${active.frequency.label}", style = JotaTextStyles.title)
+        AutoSchedule.status(context)?.let { Text(it, style = JotaTextStyles.label) }
+        Frequency.entries.forEach { frequency ->
+            TextButton(
+                enabled = !saving,
+                onClick = {
+                    if (frequency == Frequency.OFF) applyPlan(Schedule(), null)
+                    else plan = plan.copy(frequency = frequency)
+                },
+            ) { Text(if (plan.frequency == frequency) "✓ ${frequency.label}" else frequency.label) }
+        }
+        if (plan.frequency != Frequency.OFF) {
+            Text("A primeira cópia pode começar após 15 minutos, quando as condições forem atendidas. Guardamos as 5 automáticas mais recentes por destino.")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Google Drive", Modifier.weight(1f))
+                Switch(plan.drive, { plan = plan.copy(drive = it) }, enabled = !saving)
+            }
+            if (plan.drive && !connected) Text("Conecte o Drive acima para salvar mudanças. Para interromper as cópias, escolha Desativado.")
+            OutlinedButton(onClick = { tree.launch(null) }, enabled = !saving) {
+                Text(if (plan.folder == null) "Escolher pasta local" else "Trocar pasta local")
+            }
+            plan.folder?.let {
+                TextButton(onClick = { plan = plan.copy(folder = null) }, enabled = !saving) {
+                    Text("Remover pasta · ${android.provider.DocumentsContract.getTreeDocumentId(android.net.Uri.parse(it)).substringAfterLast('/')}")
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Somente com Wi-Fi", Modifier.weight(1f))
+                Switch(plan.wifi, { plan = plan.copy(wifi = it) }, enabled = !saving)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Somente carregando", Modifier.weight(1f))
+                Switch(plan.charging, { plan = plan.copy(charging = it) }, enabled = !saving)
+            }
+            Text("Ao ativar, você autoriza o Jota a guardar a senha protegida neste aparelho. Desativar apaga a senha salva. Guarde-a para restaurar em outro celular.")
+            Button(
+                enabled = !saving && (plan.drive || plan.folder != null) && (!plan.drive || connected),
+                onClick = { askPassword = true },
+            ) { Text("Autorizar e agendar") }
+        }
+    }
+    if (askPassword) {
+        VaultPasswordDialog(
+            title = "Senha para as cópias automáticas",
+            confirmLabel = "Agendar",
+            enforceMinimum = true,
+            onDismiss = { askPassword = false },
+            onConfirm = {
+                askPassword = false
+                applyPlan(plan, it)
+            },
+        )
     }
 }
