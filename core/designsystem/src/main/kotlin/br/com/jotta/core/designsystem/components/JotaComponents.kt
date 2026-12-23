@@ -283,11 +283,11 @@ fun PriceCandidateChip(
     val semantics = JotaTheme.semantics
     val neutrals = JotaTheme.neutrals
     val label = when (candidate.priceKind) {
-        PriceKind.REGULAR -> "Regular"
+        PriceKind.REGULAR -> candidate.packUnits?.let { "Fardo/Caixa ($it un)" } ?: "Varejo"
         PriceKind.CLUB -> "Clube/App"
         PriceKind.WHOLESALE -> {
             val minUnits = (candidate.minQuantityMilli / ExactMoneyMath.MILLI_SCALE).coerceAtLeast(2L)
-            "Atacado ≥$minUnits"
+            "Atacado (≥$minUnits un)"
         }
         PriceKind.PER_KG -> "/kg"
         PriceKind.STRIKETHROUGH_OLD -> "De (antigo)"

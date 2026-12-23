@@ -4,6 +4,7 @@ import br.com.jotta.core.domain.model.NormalizedBounds
 import br.com.jotta.core.domain.model.OcrTextBlock
 import br.com.jotta.core.domain.model.PriceKind
 import br.com.jotta.core.domain.normalize.PtBrNormalizer
+import br.com.jotta.core.domain.ocr.shelfUrl
 import java.util.Locale
 import kotlin.math.abs
 
@@ -61,7 +62,7 @@ object OcrShelfLabelParser {
             val bounds = block.bounds
             block.text.lineSequence()
                 .map { it.trim() }
-                .filter { it.length >= 2 }
+                .filter { it.length >= 2 && !shelfUrl.containsMatchIn(it) }
                 .forEach { rawLine ->
                     val cleanedLine = cleanNoiseFromLine(rawLine)
                     if (isCandidateProductLine(cleanedLine)) {
@@ -114,7 +115,13 @@ object OcrShelfLabelParser {
             isPerKgHint = selectedPriceKind == PriceKind.PER_KG,
         )
 
-        val displayTitle = combined
+        val brand = finalIdentity.brandNorm
+        val withoutBrand = if (brand == null) combined else {
+            val match = Regex("""\b${Regex.escape(brand)}\b""", RegexOption.IGNORE_CASE)
+                .find(PtBrNormalizer.stripAccents(combined))
+            if (match == null) combined else combined.removeRange(match.range)
+        }
+        val displayTitle = withoutBrand
             .split(' ')
             .filter { it.isNotBlank() }
             .joinToString(" ") { word ->
@@ -135,7 +142,10 @@ object OcrShelfLabelParser {
     }
 
     private fun cleanNoiseFromLine(raw: String): String {
-        var line = PRICE_FRAGMENT_REGEX.replace(raw, " ")
+        val product = raw.replace(Regex("""(?i)\b(?:fd|cx)\s*(?:c/\s*)?\d+(?:[.,]00)?\s*(?:un(?:d|id)?\.?)?\b"""), " ")
+            .replace(Regex("""(?i)\btipo(?=\d)"""), "Tipo ")
+            .replace(Regex("""(?i)R\$\s*UN\b"""), "R$")
+        var line = PRICE_FRAGMENT_REGEX.replace(product, " ")
         line = LONG_DIGIT_SEQ_REGEX.replace(line, " ")
         return line.replace(Regex("\\s+"), " ").trim(' ', '-', ':', '|', '*', '/')
     }

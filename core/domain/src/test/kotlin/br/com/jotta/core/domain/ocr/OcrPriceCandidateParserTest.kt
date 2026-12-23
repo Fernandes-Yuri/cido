@@ -12,6 +12,27 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OcrPriceCandidateParserTest {
+    @Test
+    fun ignoresPackagingDecimalsAndLinks() {
+        listOf("6,00 UN.", "6,00 unid", "3,00 cx", "C/ 9,99", "2,00 FD", "5,00 pct", "www.loja.br/4,99").forEach {
+            assertTrue(it, OcrPriceCandidateParser.parse(listOf(block(it, 0.1, 0.2, 0.9, 0.4))).candidates.isEmpty())
+        }
+    }
+
+    @Test
+    fun packPriceDoesNotMultiplyTwice() {
+        val prices = OcrPriceCandidateParser.parse(listOf(
+            block("https://loja.com/1,99", 0.1, 0.1, 0.9, 0.2),
+            block("FD C/ 6,00 UN.", 0.1, 0.3, 0.9, 0.4),
+            block("R$ UN 9,99", 0.1, 0.5, 0.9, 0.6),
+            block("R$ 59,94", 0.1, 0.7, 0.9, 0.8),
+        )).candidates
+        assertEquals(listOf(999L, 5994L), prices.map { it.priceCents })
+        assertEquals(6000L, prices.first().minQuantityMilli)
+        assertEquals(6L, prices.last().packUnits)
+        assertEquals(1000L, prices.last().minQuantityMilli)
+    }
+
     private fun block(text: String, left: Double, top: Double, right: Double, bottom: Double) =
         OcrTextBlock(text = text, bounds = NormalizedBounds(left, top, right, bottom))
 
