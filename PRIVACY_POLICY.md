@@ -2,11 +2,11 @@
 
 - **Última atualização:** 22 de dezembro de 2026
 - **Aplicativo:** Cido (`br.com.cido`)
-- **Site oficial:** https://jota-br.web.app
-- **Versão web desta política:** https://jota-br.web.app/privacidade
-- **Termos de Uso:** https://jota-br.web.app/termos
+- **Site oficial:** https://cido-br.web.app
+- **Versão web desta política:** https://cido-br.web.app/privacidade
+- **Termos de Uso:** https://cido-br.web.app/termos
 - **Licença do código-fonte:** Apache License 2.0
-- **Contato oficial:** [GitHub Issues — Fernandes-Yuri/jota](https://github.com/Fernandes-Yuri/jota/issues)
+- **Contato oficial:** [GitHub Issues — Fernandes-Yuri/cido](https://github.com/Fernandes-Yuri/cido/issues)
 
 ---
 
@@ -51,7 +51,7 @@ Você tem controle total sobre todos os seus dados:
 
 ### 5. Segurança e Código Aberto
 
-O código-fonte do Cido é auditável sob a licença **Apache License 2.0**. Caso encontre uma vulnerabilidade ou dúvida de privacidade, abra uma issue em [github.com/Fernandes-Yuri/jota/issues](https://github.com/Fernandes-Yuri/jota/issues).
+O código-fonte do Cido é auditável sob a licença **Apache License 2.0**. Caso encontre uma vulnerabilidade ou dúvida de privacidade, abra uma issue em [github.com/Fernandes-Yuri/cido/issues](https://github.com/Fernandes-Yuri/cido/issues).
 
 ---
 
@@ -67,4 +67,4 @@ O código-fonte do Cido é auditável sob a licença **Apache License 2.0**. Cas
   - `INTERNET`: used **only** if you explicitly opt in to zero-knowledge Google Drive backup (`https://www.googleapis.com/auth/drive.appdata`). Only the client-side encrypted `.vault` file (Argon2id + AES-256-GCM) is transmitted. The OAuth token is kept in memory only.
   - Biometric unlock (`BiometricPrompt`): delegated entirely to the Android OS.
 - **Deletion & control:** Because no developer server exists, uninstalling the app or clearing app storage permanently deletes all local data.
-- **Contact:** [github.com/Fernandes-Yuri/jota/issues](https://github.com/Fernandes-Yuri/jota/issues).
+- **Contact:** [github.com/Fernandes-Yuri/cido/issues](https://github.com/Fernandes-Yuri/cido/issues).

@@ -2,7 +2,7 @@
 
 Aplicativo Android nativo de **Finanças Pessoais 100% on-device (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, login remoto ou servidores próprios.
 
-> **Status:** em desenvolvimento (`v1.0`).
+> **Status:** em desenvolvimento para a versão `1.4`.
 
 ## Princípios
 
@@ -33,7 +33,7 @@ O arquivo enviado é exatamente o mesmo snapshot `.vault` v1 cifrado no aparelho
 
 ## Site Oficial, Privacidade e Licença
 
-- **Site oficial:** https://jota-br.web.app
-- **Política de Privacidade:** https://jota-br.web.app/privacidade (também em [PRIVACY_POLICY.md](PRIVACY_POLICY.md), alinhada ao formulário Data Safety do Google Play Console).
-- **Termos de Uso:** https://jota-br.web.app/termos
+- **Site oficial:** https://cido-br.web.app
+- **Política de Privacidade:** https://cido-br.web.app/privacidade (também em [PRIVACY_POLICY.md](PRIVACY_POLICY.md), alinhada ao formulário Data Safety do Google Play Console).
+- **Termos de Uso:** https://cido-br.web.app/termos
 - **Licença:** distribuído sob a licença **Apache License 2.0** — veja [LICENSE](LICENSE).
