@@ -3,7 +3,6 @@ package br.com.cido.ui.onboarding
 import android.os.Build
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -24,6 +23,7 @@ import br.com.cido.core.designsystem.components.*
 import br.com.cido.core.designsystem.theme.*
 import br.com.cido.core.domain.model.*
 import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.resumo.OrganizeDashboard
 import java.time.YearMonth
 import kotlinx.coroutines.launch
 
@@ -46,12 +46,19 @@ fun AppearanceStudioScreen(appState: CidoAppState, profile: LocalProfileEntity, 
         val (start, end) = CidoAppState.monthBoundsUtc(YearMonth.parse(selected))
         transactions.filter { it.status == TransactionStatus.CONFIRMED.name && it.occurredAtEpochMs in start..end }
     }
+    var organize by remember { mutableStateOf(false) }
+    if (organize) OrganizeDashboard(DashboardLayoutConfig.parse(profile.dashboardLayoutJson), { organize = false }) { layout ->
+        scope.launch {
+            appState.updateProfile { it.copy(dashboardLayoutJson = layout.toJson()) }
+            organize = false
+        }
+    }
     Editor(profile, month, { choice, _ ->
         scope.launch {
             appState.updateProfile { choice.applyTo(it) }
             close()
         }
-    }, null, close)
+    }, null, close, { organize = true })
 }
 
 @Composable
@@ -61,6 +68,7 @@ private fun Editor(
     save: (Appearance, Boolean) -> Unit,
     restore: (() -> Unit)?,
     close: (() -> Unit)?,
+    organize: (() -> Unit)? = null,
 ) {
     val onboarding = close == null
     var draft by remember(profile.id) { mutableStateOf(profile.appearance()) }
@@ -108,6 +116,7 @@ private fun Editor(
                             }
                         }
                         AccentPicker(draft) { draft = it }
+                        if (organize != null) TextButton(onClick = organize) { Text("Organizar Resumo") }
                         if (!onboarding) {
                             Text("Cartões", style = CidoTextStyles.title)
                             Choices {
@@ -163,10 +172,10 @@ private fun Editor(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Choices(content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), content = content)
+private fun Choices(content: @Composable () -> Unit) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { content() }
 }
 
 @Composable

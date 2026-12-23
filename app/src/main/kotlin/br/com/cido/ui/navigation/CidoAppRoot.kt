@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.animation.Crossfade
 import br.com.cido.core.designsystem.components.CidoIcons
 import androidx.compose.material3.Icon
@@ -27,7 +26,6 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -46,6 +44,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -153,6 +152,7 @@ fun CidoAppRoot(
         onDispose { processLifecycle.removeObserver(observer) }
     }
 
+    var openBackup by remember { mutableStateOf(activity.intent.action == "br.com.cido.BACKUP") }
     var currentTab by remember { mutableStateOf(if (activity.intent.action == "br.com.cido.BACKUP") CidoTab.COFRE else CidoTab.RESUMO) }
     var extratoFilter by remember { mutableStateOf(ExtratoFilter.ALL) }
     var showFabMenu by remember { mutableStateOf(false) }
@@ -246,6 +246,7 @@ fun CidoAppRoot(
                     },
                     onRestoreBackup = {
                         scope.launch {
+                            openBackup = true
                             currentTab = CidoTab.COFRE
                             appState.completeOnboarding(appearance, false)
                         }
@@ -260,6 +261,8 @@ fun CidoAppRoot(
                     yearMonth = yearMonth,
                     snackbarHostState = snackbarHostState,
                     currentTab = currentTab,
+                    openBackup = openBackup,
+                    consumeBackup = { openBackup = false },
                     onSelectTab = { currentTab = it },
                     extratoFilter = extratoFilter,
                     onSelectExtratoFilter = { extratoFilter = it },
@@ -318,6 +321,8 @@ private fun CidoMainScaffold(
     yearMonth: String,
     snackbarHostState: SnackbarHostState,
     currentTab: CidoTab,
+    openBackup: Boolean,
+    consumeBackup: () -> Unit,
     onSelectTab: (CidoTab) -> Unit,
     extratoFilter: ExtratoFilter,
     onSelectExtratoFilter: (ExtratoFilter) -> Unit,
@@ -358,29 +363,6 @@ private fun CidoMainScaffold(
     Scaffold(
         containerColor = CidoTheme.neutrals.bgCanvas,
         snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            if (currentTab == CidoTab.EXTRATO) {
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
-                ) {
-                    SmallFloatingActionButton(
-                        onClick = { onShowFabMenuChange(true) },
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ) {
-                        Icon(CidoIcons.Add, contentDescription = "Mais opções de lançamento")
-                    }
-                    FloatingActionButton(
-                        onClick = { onShowOcrScannerChange(true) },
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
-                    ) {
-                        Icon(CidoIcons.Scan, contentDescription = "Escanear etiqueta (OCR)")
-                    }
-                }
-            }
-        },
         bottomBar = {
             NavigationBar(
                 containerColor = CidoTheme.neutrals.bgSurface,
@@ -394,6 +376,7 @@ private fun CidoMainScaffold(
                         CidoTab.COFRE -> CidoIcons.Vault
                     }
                     NavigationBarItem(
+                        modifier = Modifier.testTag("tab-${tab.label}"),
                         selected = currentTab == tab,
                         onClick = { onSelectTab(tab) },
                         icon = { Icon(icon, contentDescription = tab.label) },
@@ -507,6 +490,8 @@ private fun CidoMainScaffold(
                     )
 
                     CidoTab.EXTRATO -> ExtratoScreen(
+                        onAdd = { onShowFabMenuChange(true) },
+                        onScan = { onShowOcrScannerChange(true) },
                         appState = appState,
                         hideBalances = activeProfile.hideBalancesDefault,
                         accounts = allAccounts,
@@ -543,6 +528,7 @@ private fun CidoMainScaffold(
                     )
 
                     CidoTab.COFRE -> CofreScreen(
+                        openBackup = openBackup, consumeBackup = consumeBackup,
                         appState = appState,
                         profile = activeProfile,
                     )

@@ -18,6 +18,10 @@ on:
         description: 'FTL physical device model (optional, keeps daily quota <= 5)'
         required: false
         default: ''
+      retry_visible_physical:
+        description: 'Retry physical capture after protected physical passed on unchanged app code. Virtual runs both.'
+        type: boolean
+        default: false
       physical_api:
         description: 'FTL physical API level'
         required: false
@@ -80,14 +84,15 @@ jobs:
       - name: Run Paired Firebase Test Lab Matrix (Protected + Visible UX/UI)
         if: ${{ steps.gcp_auth.outcome == 'success' }}
         shell: bash
+        env:
+          VIRTUAL_MODEL: ${{ inputs.virtual_device || 'MediumPhone.arm' }}
+          VIRTUAL_API: ${{ inputs.virtual_api || '35' }}
+          PHYSICAL_MODEL: ${{ inputs.physical_device || '' }}
+          PHYSICAL_API: ${{ inputs.physical_api || '36' }}
+          RETRY_VISIBLE: ${{ inputs.retry_visible_physical || false }}
+          PROJECT_ID: ${{ steps.gcp_auth.outputs.project_id }}
         run: |
           set -euo pipefail
-          VIRTUAL_MODEL="${{ inputs.virtual_device || 'MediumPhone.arm' }}"
-          VIRTUAL_API="${{ inputs.virtual_api || '35' }}"
-          PHYSICAL_MODEL="${{ inputs.physical_device || '' }}"
-          PHYSICAL_API="${{ inputs.physical_api || '36' }}"
-          PROJECT_ID="${{ steps.gcp_auth.outputs.project_id }}"
-
           DEVICES=("model=${VIRTUAL_MODEL},version=${VIRTUAL_API},locale=pt_BR,orientation=portrait")
           if [ -n "$PHYSICAL_MODEL" ]; then
             DEVICES+=("model=${PHYSICAL_MODEL},version=${PHYSICAL_API},locale=pt_BR,orientation=portrait")
@@ -97,24 +102,34 @@ jobs:
             DEVICE_ARGS+=(--device "$d")
           done
 
+          PROTECTED_ARGS=("${DEVICE_ARGS[@]}")
+          if [[ "$RETRY_VISIBLE" == "true" ]]; then
+            echo "Physical retry covers capture only. Check prior protected physical matrix before merging."
+            PROTECTED_ARGS=(--device "${DEVICES[0]}")
+          fi
           echo "=== Run 1: Protected (FLAG_SECURE ON) — Instrumentation ==="
           gcloud firebase test android run \
             --project "$PROJECT_ID" \
             --type instrumentation \
             --app app/build/outputs/apk/debug/app-debug.apk \
             --test app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
-            "${DEVICE_ARGS[@]}" \
+            "${PROTECTED_ARGS[@]}" \
             --timeout 10m
 
-          echo "=== Run 2: Visible UX/UI (FLAG_SECURE OFF, ftlCapture) — Robo ==="
+          echo "=== Run 2: Visible UX/UI (FLAG_SECURE OFF, ftlCapture) — Instrumentation ==="
           gcloud firebase test android run \
             --project "$PROJECT_ID" \
-            --type robo \
+            --type instrumentation \
+            --test app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
+            --test-targets "class br.com.cido.AppPopulatedE2eSmokeTest" \
+            --environment-variables cidoAudit=true \
+            --directories-to-pull /sdcard/Android/data/br.com.cido/files/audit \
             --app app/build/outputs/apk/ftlCapture/app-ftlCapture.apk \
             "${DEVICE_ARGS[@]}" \
-            --timeout 3m
+            --timeout 10m
 
       - name: Report FTL secret status when skipped
         if: ${{ steps.gcp_auth.outcome != 'success' }}
         run: |
-          echo "::notice::FIREBASE_SERVICE_ACCOUNT_JSON secret is not configured yet. APKs built successfully; FTL execution skeleton skipped to preserve quota."
+          echo "::error::FTL authentication unavailable. No device results."
+          exit 1

@@ -17,7 +17,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import br.com.cido.core.designsystem.components.OfflineCharts
+import br.com.cido.core.designsystem.components.CategoryDonutChart
+import br.com.cido.core.designsystem.components.MonthlyEvolutionChart
 import br.com.cido.core.data.local.entity.TransactionEntity
 import br.com.cido.core.domain.model.AdaptiveMetrics
 import br.com.cido.core.domain.model.CategoryTotal
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import br.com.cido.core.data.local.entity.CategoryEntity
 import br.com.cido.core.designsystem.components.MoneyText
@@ -135,7 +137,7 @@ fun ConsultorScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
+        modifier = Modifier.testTag("consultor-list")
             .fillMaxSize()
             .background(neutrals.bgCanvas),
         contentPadding = PaddingValues(CidoSpacing.lg),
@@ -179,7 +181,8 @@ fun ConsultorScreen(
         }
 
         if (!showPriceHistory) {
-            item { OfflineCharts(top, months, hideBalances) }
+            item { CategoryDonutChart(top, hideBalances) }
+            item { MonthlyEvolutionChart(months, hideBalances) }
         }
         if (showPriceHistory) {
             item {

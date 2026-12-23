@@ -1,0 +1,307 @@
+package br.com.cido.ui.cofre
+
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import br.com.cido.BuildConfig
+import br.com.cido.core.data.local.entity.LocalProfileEntity
+import br.com.cido.core.designsystem.components.CidoBrandMark
+import br.com.cido.core.designsystem.theme.CidoShapes
+import br.com.cido.core.designsystem.theme.CidoSpacing
+import br.com.cido.core.designsystem.theme.CidoTextStyles
+import br.com.cido.core.designsystem.theme.CidoTheme
+import br.com.cido.core.domain.model.OcrPricePreference
+import br.com.cido.core.domain.price.PriceComparisonWindow
+import br.com.cido.ui.state.CidoAppState
+import kotlinx.coroutines.launch
+import br.com.cido.core.designsystem.components.CidoSurfaceCard
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity, back: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val neutrals = CidoTheme.neutrals
+    val semantics = CidoTheme.semantics
+    var showPrivacySheet by remember { mutableStateOf(false) }
+    val currentOcrPref = remember(profile.ocrPricePreference) {
+        runCatching { OcrPricePreference.valueOf(profile.ocrPricePreference) }.getOrDefault(OcrPricePreference.ASK)
+    }
+    val currentPriceWindow = remember(profile.priceComparisonWindow) {
+        PriceComparisonWindow.fromStored(profile.priceComparisonWindow)
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(neutrals.bgCanvas),
+        contentPadding = PaddingValues(CidoSpacing.lg),
+        verticalArrangement = Arrangement.spacedBy(CidoSpacing.md),
+    ) {
+        item { VaultHeading("Segurança, OCR e privacidade", back) }
+        item {
+            SettingsToggleCard(
+                title = "Proteção de tela",
+                subtitle = "Bloqueia capturas de tela e oculta no seletor de apps.",
+                checked = profile.flagSecureEnabled,
+                onCheckedChange = { enabled ->
+                    scope.launch { appState.updateProfile { it.copy(flagSecureEnabled = enabled) } }
+                },
+            )
+        }
+
+        item {
+            SettingsToggleCard(
+                title = "Bloqueio biométrico",
+                subtitle = "Requer biometria após ${profile.biometricGraceSeconds}s em segundo plano.",
+                checked = profile.biometricLockEnabled,
+                onCheckedChange = { enabled ->
+                    scope.launch { appState.updateProfile { it.copy(biometricLockEnabled = enabled) } }
+                },
+            )
+        }
+
+        if (profile.biometricLockEnabled) {
+            item {
+                Text("Bloquear ao voltar", style = CidoTextStyles.title)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 30, 60, 300).forEach { seconds ->
+                        FilterChip(
+                            selected = profile.biometricGraceSeconds == seconds,
+                            onClick = { scope.launch { appState.updateProfile { it.copy(biometricGraceSeconds = seconds) } } },
+                            label = { Text(if (seconds == 0) "Sempre" else "$seconds s") },
+                        )
+                    }
+                }
+            }
+        }
+        item {
+            CidoSurfaceCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                ) {
+                    Text("Preferência OCR multi-preço", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+                    ) {
+                        listOf(
+                            OcrPricePreference.ASK to "Perguntar",
+                            OcrPricePreference.REGULAR to "Regular",
+                            OcrPricePreference.LOWEST to "Menor",
+                        ).forEach { (pref, label) ->
+                            FilterChip(
+                                selected = currentOcrPref == pref,
+                                onClick = {
+                                    scope.launch { appState.updateProfile { it.copy(ocrPricePreference = pref.name) } }
+                                },
+                                label = { Text(label) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            CidoSurfaceCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                ) {
+                    Text("Comparação de preços (OCR)", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                    Text(
+                        "Janela padrão usada ao comparar o preço de uma etiqueta com compras anteriores (mesma medida e variante).",
+                        style = CidoTextStyles.label,
+                        color = neutrals.textSecondary,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+                    ) {
+                        PriceComparisonWindow.entries.forEach { window ->
+                            FilterChip(
+                                selected = currentPriceWindow == window,
+                                onClick = {
+                                    scope.launch {
+                                        appState.updateProfile { it.copy(priceComparisonWindow = window.name) }
+                                    }
+                                },
+                                label = { Text(window.labelPtBr) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            CidoSurfaceCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                ) {
+                    Text("Sobre & Privacidade", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(CidoSpacing.md),
+                    ) {
+                        CidoBrandMark(size = 28.dp)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                "Cido ${BuildConfig.VERSION_NAME}",
+                                style = CidoTextStyles.body,
+                                color = neutrals.textPrimary,
+                            )
+                            Text(
+                                "Licença Apache-2.0 · 100% offline e zero telemetria",
+                                style = CidoTextStyles.label,
+                                color = neutrals.textSecondary,
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { showPrivacySheet = true },
+                        shape = CidoShapes.control,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = CidoSpacing.minTouchTarget),
+                    ) { Text("Privacidade e permissões") }
+                }
+            }
+        }
+    }
+
+    if (showPrivacySheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showPrivacySheet = false },
+            sheetState = sheetState,
+            containerColor = neutrals.bgSurface,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = CidoSpacing.lg)
+                    .padding(bottom = CidoSpacing.xl),
+                verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                ) {
+                    CidoBrandMark(size = 28.dp)
+                    Text("Privacidade no Cido", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                }
+                Text(
+                    "Seus dados financeiros ficam exclusivamente neste aparelho em um banco de dados protegido. Não existem servidores próprios, login, anúncios ou telemetria.",
+                    style = CidoTextStyles.body,
+                    color = neutrals.textPrimary,
+                )
+                Text("Permissões utilizadas", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                Text(
+                    "• Câmera (opcional): lê etiquetas, cupons e QR Code NFC-e offline. Nenhuma imagem sai do aparelho.",
+                    style = CidoTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "• Notificações (opcional): monitora apenas os apps bancários que você autorizar.",
+                    style = CidoTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "• Internet (opcional): usada somente quando você conecta o Google Drive para enviar ou restaurar seu .vault já cifrado.",
+                    style = CidoTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "• Biometria (opcional): autenticação nativa do Android para desbloquear o app.",
+                    style = CidoTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "Backup automático do Android desativado (allowBackup=\"false\"). Para apagar tudo, basta limpar o armazenamento do app ou desinstalá-lo.",
+                    style = CidoTextStyles.label,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "Privacidade: https://cido-br.web.app/privacidade\nTermos: https://cido-br.web.app/termos",
+                    style = CidoTextStyles.monoMeta,
+                    color = semantics.neutralInfo,
+                )
+                TextButton(
+                    onClick = { showPrivacySheet = false },
+                    modifier = Modifier
+                        .align(Alignment.End)
+                        .heightIn(min = CidoSpacing.minTouchTarget),
+                ) { Text("Fechar") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleCard(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val neutrals = CidoTheme.neutrals
+    Surface(
+        shape = CidoShapes.card,
+        color = neutrals.bgSurface,
+        border = BorderStroke(1.dp, neutrals.borderHairline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(CidoSpacing.lg),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = CidoTextStyles.body, color = neutrals.textPrimary)
+                Text(subtitle, style = CidoTextStyles.label, color = neutrals.textSecondary)
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+    }
+}

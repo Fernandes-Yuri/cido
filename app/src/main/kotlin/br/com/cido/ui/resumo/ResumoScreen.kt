@@ -50,6 +50,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import br.com.cido.core.data.local.entity.AccountEntity
@@ -231,14 +232,14 @@ fun ResumoScreen(
     }
 
     LazyColumn(
-        modifier = Modifier
+        modifier = Modifier.testTag("resumo-list")
             .fillMaxSize()
             .background(neutrals.bgCanvas),
         contentPadding = PaddingValues(
             start = CidoSpacing.lg,
             end = CidoSpacing.lg,
             top = CidoSpacing.md,
-            bottom = 96.dp,
+            bottom = 20.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(CidoSpacing.md),
     ) {
@@ -469,39 +470,37 @@ fun ResumoScreen(
                 )
             }
         } else {
-            items(monthTxs.take(8), key = { it.id }) { tx ->
-                val isIncome = tx.direction == TransactionDirection.INCOME.name
-                val isTransfer = tx.direction == TransactionDirection.TRANSFER.name
-                val color = when {
-                    isIncome -> semantics.income
-                    isTransfer -> semantics.neutralInfo
-                    else -> semantics.expense
-                }
-                val sign = when {
-                    isIncome -> "+"
-                    isTransfer -> ""
-                    else -> "−"
-                }
-                Surface(
-                    shape = CidoShapes.card,
-                    color = neutrals.bgSurface,
-                    border = BorderStroke(1.dp, neutrals.borderHairline),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(CidoSpacing.md),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(tx.counterpartyRaw, style = CidoTextStyles.body, color = neutrals.textPrimary)
-                            Text(
-                                "${categoryMap[tx.categoryId]?.name ?: "Outros"} • ${CidoAppState.formatShortDatePtBr(tx.occurredAtEpochMs)}",
-                                style = CidoTextStyles.label,
-                                color = neutrals.textSecondary,
-                            )
+            item {
+                CidoSurfaceCard {
+                    monthTxs.take(8).forEachIndexed { index, tx ->
+                        if (index > 0) androidx.compose.material3.HorizontalDivider(color = neutrals.borderHairline)
+                        val isIncome = tx.direction == TransactionDirection.INCOME.name
+                        val isTransfer = tx.direction == TransactionDirection.TRANSFER.name
+                        val color = when {
+                            isIncome -> semantics.income
+                            isTransfer -> semantics.neutralInfo
+                            else -> semantics.expense
                         }
-                        MoneyText(tx.amountCents, hideBalances, signPrefix = sign, color = color)
+                        val sign = when {
+                            isIncome -> "+"
+                            isTransfer -> ""
+                            else -> "−"
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(tx.counterpartyRaw, style = CidoTextStyles.body, color = neutrals.textPrimary)
+                                Text(
+                                    "${categoryMap[tx.categoryId]?.name ?: "Outros"} • ${CidoAppState.formatShortDatePtBr(tx.occurredAtEpochMs)}",
+                                    style = CidoTextStyles.label,
+                                    color = neutrals.textSecondary,
+                                )
+                            }
+                            MoneyText(tx.amountCents, hideBalances, signPrefix = sign, color = color)
+                        }
                     }
                 }
             }
