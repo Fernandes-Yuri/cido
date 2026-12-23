@@ -142,14 +142,16 @@ fun CofreScreen(
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { activityResult ->
-        if (activityResult.resultCode == Activity.RESULT_OK) {
+        if (activityResult.resultCode == Activity.RESULT_OK ||
+            (activityResult.resultCode == Activity.RESULT_CANCELED && activityResult.data != null)
+        ) {
             when (val outcome = GoogleDriveAuthHelper.parseAuthorizationIntent(context, activityResult.data)) {
                 is DriveAuthOutcome.Authorized -> appState.setDriveAccessToken(outcome.accessToken)
-                is DriveAuthOutcome.Unavailable -> appState.showMessage(outcome.message)
+                is DriveAuthOutcome.Unavailable -> appState.disconnectGoogleDrive(outcome.message)
                 is DriveAuthOutcome.NeedsResolution -> appState.showMessage("Autorização adicional necessária.")
             }
         } else {
-            appState.showMessage("Conexão com Google Drive cancelada.")
+            appState.disconnectGoogleDrive("Conexão com Google Drive cancelada.")
         }
     }
 
@@ -312,9 +314,13 @@ fun CofreScreen(
                                         is DriveAuthOutcome.Authorized -> appState.setDriveAccessToken(outcome.accessToken)
                                         is DriveAuthOutcome.NeedsResolution -> {
                                             val req = IntentSenderRequest.Builder(outcome.intentSender).build()
-                                            driveAuthLauncher.launch(req)
+                                            try {
+                                                driveAuthLauncher.launch(req)
+                                            } catch (_: android.content.ActivityNotFoundException) {
+                                                appState.disconnectGoogleDrive("Atualize o Google Play Services e tente novamente.")
+                                            }
                                         }
-                                        is DriveAuthOutcome.Unavailable -> appState.showMessage(outcome.message)
+                                        is DriveAuthOutcome.Unavailable -> appState.disconnectGoogleDrive(outcome.message)
                                     }
                                 }
                             },

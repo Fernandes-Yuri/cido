@@ -26,6 +26,14 @@ object GoogleDriveAuthHelper {
         .setRequestedScopes(listOf(Scope(GoogleDriveAppDataProvider.DRIVE_APPDATA_SCOPE)))
         .build()
 
+    fun clearCachedToken(context: Context, token: String) {
+        runCatching {
+            val request = com.google.android.gms.auth.api.identity.ClearTokenRequest.builder()
+                .setToken(token).build()
+            Identity.getAuthorizationClient(context).clearToken(request)
+        }
+    }
+
     fun requestAuthorization(
         context: Context,
         onResult: (DriveAuthOutcome) -> Unit,
@@ -46,28 +54,17 @@ object GoogleDriveAuthHelper {
                         if (!token.isNullOrBlank()) {
                             onResult(DriveAuthOutcome.Authorized(token))
                         } else {
-                            onResult(DriveAuthOutcome.Unavailable("Google Drive não retornou um token de acesso."))
+                            onResult(DriveAuthOutcome.Unavailable("Conecte o Drive novamente."))
                         }
                     }
                 }
                 .addOnFailureListener { error ->
-                    val message = when {
-                        error is ApiException && error.statusCode == 10 ->
-                            "Configuração OAuth pendente para br.com.jotta (código 10). Cadastre o Client ID Android com o SHA-1 do Google Play App Signing no GCP."
-                        error is ApiException && error.statusCode == 12501 ->
-                            "Autorização do Google Drive cancelada pelo usuário."
-                        error is ApiException && error.statusCode == 7 ->
-                            "Sem conexão de rede para autorizar o Google Drive (código 7)."
-                        error is ApiException ->
-                            "Google Drive indisponível (código ${error.statusCode}). Verifique se o OAuth Android está configurado para br.com.jotta."
-                        else -> "Não foi possível autorizar o Google Drive neste aparelho."
-                    }
-                    onResult(DriveAuthOutcome.Unavailable(message))
+                    onResult(DriveAuthOutcome.Unavailable(authorizationMessage((error as? ApiException)?.statusCode)))
                 }
         } catch (_: Throwable) {
             onResult(
                 DriveAuthOutcome.Unavailable(
-                    "Google Play Services indisponível neste aparelho. Use backup local .vault via SAF.",
+                    "Google Play Services indisponível neste aparelho. Use backup local .vault.",
                 ),
             )
         }
@@ -86,17 +83,23 @@ object GoogleDriveAuthHelper {
             if (!token.isNullOrBlank()) {
                 DriveAuthOutcome.Authorized(token)
             } else {
-                DriveAuthOutcome.Unavailable("Nenhum token retornado após a autorização.")
+                DriveAuthOutcome.Unavailable("Conecte o Drive novamente.")
             }
         } catch (e: ApiException) {
-            val msg = when (e.statusCode) {
-                10 -> "Configuração OAuth pendente para br.com.jotta (código 10). Verifique o SHA-1 do Play App Signing no GCP."
-                12501 -> "Autorização do Google Drive cancelada pelo usuário."
-                else -> "Falha na autorização do Google Drive (código ${e.statusCode})."
-            }
-            DriveAuthOutcome.Unavailable(msg)
+            DriveAuthOutcome.Unavailable(authorizationMessage(e.statusCode))
         } catch (_: Throwable) {
             DriveAuthOutcome.Unavailable("Não foi possível concluir a autorização do Google Drive.")
         }
     }
+}
+
+internal fun authorizationMessage(code: Int?): String {
+    val reason = when (code) {
+        10 -> "Confira se instalou o Jota pela Play Store. Se persistir, peça a revisão da assinatura do app."
+        16, 12501 -> "Autorização interrompida. Tente conectar novamente com uma conta de teste autorizada."
+        12500 -> "Falha ao entrar. Confira a conta escolhida e atualize o Google Play Services."
+        7 -> "Confira a conexão com a internet e tente novamente."
+        else -> "Não foi possível conectar. Tente novamente ou use o backup manual."
+    }
+    return if (code == null) reason else "Google Drive (código $code). $reason"
 }
