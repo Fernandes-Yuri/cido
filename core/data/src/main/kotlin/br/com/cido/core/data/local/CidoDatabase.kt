@@ -90,6 +90,6 @@ abstract class CidoDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "cido.db"
-        const val CURRENT_SCHEMA_VERSION = 6
+        const val CURRENT_SCHEMA_VERSION = 7
     }
 }

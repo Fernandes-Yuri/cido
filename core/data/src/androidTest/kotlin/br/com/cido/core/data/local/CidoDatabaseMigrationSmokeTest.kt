@@ -814,6 +814,39 @@ class CidoDatabaseMigrationSmokeTest {
     }
 
     @Test
+    fun migrateV6ToV7WithSqlCipher() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "cido-migration-v6-v7.db"
+        context.deleteDatabase(name)
+        try {
+            helper.createDatabase(name, 6).use { db ->
+                db.execSQL(CidoMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+                db.execSQL(
+                    "INSERT INTO local_profile(id,device_uuid,display_name,created_at,updated_at) " +
+                        "VALUES ('local','fixture','Meu espaço',1,1)",
+                )
+            }
+            helper.runMigrationsAndValidate(name, 7, true, CidoMigrations.MIGRATION_6_7).close()
+            val db = CidoDatabaseFactory.open(context, testPassphrase.copyOf(), name)
+            try {
+                val profile = requireNotNull(db.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID))
+                assertEquals("Meu espaço", profile.displayName)
+                assertEquals("EDITORIAL_LIGHT", profile.surfaceAtmosphere)
+                assertEquals("SOFT_ELEVATED", profile.cardStyle)
+                assertEquals("COMFORTABLE", profile.uiDensity)
+                assertEquals("SLATE_INDIGO", profile.appIconVariant)
+                assertEquals("ESSENTIAL", profile.experienceMode)
+                assertNull(profile.customAccentArgb)
+                assertNull(profile.dashboardLayoutJson)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun migrateV5ToV6WithSqlCipher_recurringOccurrencesUnique_andEndingPreservesPaid() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val v5DbName = "cido-migration-v5-v6.db"

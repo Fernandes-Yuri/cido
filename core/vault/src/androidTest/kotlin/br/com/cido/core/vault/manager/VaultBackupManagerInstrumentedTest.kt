@@ -483,7 +483,12 @@ class VaultBackupManagerInstrumentedTest {
         val exportResult = try {
             CidoInitialSeeder.seedIfNeeded(sourceDb, nowEpochMs = now)
             val profile = sourceDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)!!
-            sourceDb.localProfileDao().upsert(profile.copy(displayName = "Cofre Drive ZK", themePreset = "PETROL_SAND"))
+            sourceDb.localProfileDao().upsert(profile.copy(
+                displayName = "Cofre Drive ZK", themePreset = "PETROL_SAND",
+                surfaceAtmosphere = "WARM_PAPER", cardStyle = "MINIMAL_FLAT",
+                uiDensity = "COMPACT", appIconVariant = "PLUM", customAccentArgb = 0xff007788L,
+                experienceMode = "COMPLETE", dashboardLayoutJson = """["GOALS","-KPIS"]""",
+            ))
             CidoRepository(sourceDb).ingestTransaction(
                 IngestTransactionRequest(
                     accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
@@ -545,6 +550,13 @@ class VaultBackupManagerInstrumentedTest {
         try {
             val profile = restoredDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
             assertEquals("Cofre Drive ZK", profile?.displayName)
+            assertEquals("WARM_PAPER", profile?.surfaceAtmosphere)
+            assertEquals("MINIMAL_FLAT", profile?.cardStyle)
+            assertEquals("COMPACT", profile?.uiDensity)
+            assertEquals("PLUM", profile?.appIconVariant)
+            assertEquals(0xff007788L, profile?.customAccentArgb)
+            assertEquals("COMPLETE", profile?.experienceMode)
+            assertEquals("""["GOALS","-KPIS"]""", profile?.dashboardLayoutJson)
             assertEquals("PETROL_SAND", profile?.themePreset)
             assertEquals(12_345L, restoredDb.transactionDao().listAll().first().amountCents)
             val latestAudit = restoredDb.backupHistoryDao().getLatest()
