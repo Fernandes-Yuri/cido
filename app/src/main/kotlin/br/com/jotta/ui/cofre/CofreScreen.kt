@@ -1,6 +1,5 @@
 package br.com.jotta.ui.cofre
 
-import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -145,16 +144,16 @@ fun CofreScreen(
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { activityResult ->
-        if (activityResult.resultCode == Activity.RESULT_OK ||
-            (activityResult.resultCode == Activity.RESULT_CANCELED && activityResult.data != null)
+        when (
+            val outcome = GoogleDriveAuthHelper.resolveActivityResult(
+                resultCode = activityResult.resultCode,
+                hasData = activityResult.data != null,
+                parse = { GoogleDriveAuthHelper.parseAuthorizationIntent(context, activityResult.data) },
+            )
         ) {
-            when (val outcome = GoogleDriveAuthHelper.parseAuthorizationIntent(context, activityResult.data)) {
-                is DriveAuthOutcome.Authorized -> appState.setDriveAccessToken(outcome.accessToken)
-                is DriveAuthOutcome.Unavailable -> appState.disconnectGoogleDrive(outcome.message)
-                is DriveAuthOutcome.NeedsResolution -> appState.showMessage("Autorização adicional necessária.")
-            }
-        } else {
-            appState.disconnectGoogleDrive("Conexão com Google Drive cancelada.")
+            is DriveAuthOutcome.Authorized -> appState.setDriveAccessToken(outcome.accessToken)
+            is DriveAuthOutcome.Unavailable -> appState.disconnectGoogleDrive(outcome.message)
+            is DriveAuthOutcome.NeedsResolution -> appState.showMessage("Autorização adicional necessária.")
         }
     }
 
