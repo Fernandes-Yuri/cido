@@ -54,7 +54,7 @@ object PtBrAssistantNlu {
         "quanto", "gastei", "paguei", "comprei", "no", "na", "em", "de", "do", "da", "dos", "das",
     )
     private val MERCHANT_PREPOSITION_REGEX = Regex(
-        "(?:gastei|paguei|comprei|foi|despesa|despesas)\\s+(?:no|na|em|com)\\s+([a-z0-9 ]{3,32})",
+        "(?:gastei|paguei|comprei|foi|despesa|despesas)\\s+(?:no|na|em|com)\\s+([a-z0-9 ._-]{3,32})",
     )
 
     fun relevantQueryYearsAndMonths(
@@ -268,7 +268,7 @@ object PtBrAssistantNlu {
         val cleaned = raw.split(' ')
             .takeWhile { it !in STOP_MERCHANT_TERMS }
             .joinToString(" ")
-            .trim()
+            .trim(' ', '.', '-', '_')
         return cleaned.takeIf { it.length >= 3 }
     }
 
