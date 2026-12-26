@@ -79,6 +79,7 @@ import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.ui.contas.formatAccountLabel
+import br.com.cido.ui.consultor.ExportReportSheet
 import br.com.cido.ui.resumo.OpenShoppingListCard
 import br.com.cido.ui.state.CidoAppState
 
@@ -119,6 +120,7 @@ fun ExtratoScreen(
     val txMap = remember(transactions) { transactions.associateBy { it.id } }
     var searchQuery by remember { mutableStateOf("") }
     var detailTarget by remember { mutableStateOf<TransactionEntity?>(null) }
+    var showExportSheet by remember { mutableStateOf(false) }
 
     var selectedAccountId by remember { mutableStateOf<String?>(null) }
     val searched = remember(transactions, searchQuery, accountMap, categoryMap, selectedAccountId) {
@@ -168,6 +170,9 @@ fun ExtratoScreen(
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Extrato", Modifier.weight(1f), style = CidoTextStyles.headline, color = neutrals.textPrimary)
+                IconButton(onClick = { showExportSheet = true }) {
+                    Icon(CidoIcons.Import, "Exportar relatório PDF/CSV", tint = MaterialTheme.colorScheme.primary)
+                }
                 IconButton(onClick = onAdd) {
                     Icon(CidoIcons.Add, "Mais opções de lançamento", tint = MaterialTheme.colorScheme.primary)
                 }
@@ -321,6 +326,17 @@ fun ExtratoScreen(
                 onDeleteTransaction(tx.id)
                 detailTarget = null
             },
+        )
+    }
+
+    if (showExportSheet) {
+        ExportReportSheet(
+            yearMonthIso = CidoAppState.currentYearMonthIso(),
+            transactions = transactions,
+            categories = categories,
+            accounts = accounts,
+            onMessage = appState::showMessage,
+            onDismiss = { showExportSheet = false },
         )
     }
 }
