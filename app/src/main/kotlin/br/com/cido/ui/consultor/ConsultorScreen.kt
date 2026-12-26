@@ -52,9 +52,13 @@ import br.com.cido.core.domain.model.InsightSeverity
 import br.com.cido.core.domain.model.LocalQueryIntent
 import br.com.cido.core.domain.model.QueryAnswer
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.price.MarketIntelligenceEngine
+import br.com.cido.core.domain.price.PersonalInflationReport
 import br.com.cido.core.domain.price.PriceComparisonWindow
 import br.com.cido.core.domain.price.ProductPriceHistoryMatcher
 import br.com.cido.core.domain.price.ProductPriceSummary
+import br.com.cido.core.domain.price.ProductStoreRanking
+import br.com.cido.core.domain.price.StoreLeaderboardEntry
 import br.com.cido.ui.state.CidoAppState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -75,8 +79,16 @@ fun ConsultorScreen(
     var insights by remember { mutableStateOf<List<InsightCard>>(emptyList()) }
     var selectedIntent by remember { mutableStateOf<LocalQueryIntent>(LocalQueryIntent.MonthBalance) }
     var showPriceHistory by remember { mutableStateOf(false) }
+    var marketSubTab by remember { mutableStateOf(MarketSubTab.HISTORY) }
+    var marketQuery by remember { mutableStateOf("") }
+    var inflationWindowDays by remember { mutableStateOf<Long?>(90L) }
     var selectedPriceWindow by remember(defaultPriceWindow) { mutableStateOf(defaultPriceWindow) }
     var priceSummaries by remember { mutableStateOf<List<ProductPriceSummary>>(emptyList()) }
+    var storeRankings by remember { mutableStateOf<List<ProductStoreRanking>>(emptyList()) }
+    var leaderboard by remember { mutableStateOf<List<StoreLeaderboardEntry>>(emptyList()) }
+    var inflationReport by remember {
+        mutableStateOf(PersonalInflationReport(90L, 0, 0L, 0L, 0L, 0L, emptyList(), emptyList(), 0))
+    }
     var answer by remember { mutableStateOf<QueryAnswer?>(null) }
 
     LaunchedEffect(yearMonth, categories, openDuplicatesCount, refreshKey, transactions) {
@@ -86,13 +98,26 @@ fun ConsultorScreen(
         answer = appState.ruleEngine.answerQuery(selectedIntent, snap)
     }
 
-    LaunchedEffect(showPriceHistory, selectedPriceWindow, refreshKey) {
+    LaunchedEffect(showPriceHistory, selectedPriceWindow, inflationWindowDays, refreshKey) {
         if (showPriceHistory) {
             val ctx = appState.loadPriceHistoryContext()
             priceSummaries = ProductPriceHistoryMatcher.buildRecentSummaries(
                 history = ctx.history,
                 window = selectedPriceWindow,
                 aliases = ctx.aliases,
+                knownUserBrands = ctx.knownUserBrands,
+            )
+            val rankings = MarketIntelligenceEngine.compareStoresByProduct(
+                history = ctx.history,
+                aliases = ctx.aliases,
+                knownUserBrands = ctx.knownUserBrands,
+            )
+            storeRankings = rankings
+            leaderboard = MarketIntelligenceEngine.buildStoreLeaderboard(rankings)
+            inflationReport = MarketIntelligenceEngine.computePersonalInflationRadar(
+                history = ctx.history,
+                aliases = ctx.aliases,
+                windowDays = inflationWindowDays,
                 knownUserBrands = ctx.knownUserBrands,
             )
         }
@@ -185,84 +210,21 @@ fun ConsultorScreen(
             item { MonthlyEvolutionChart(months, hideBalances) }
         }
         if (showPriceHistory) {
-            item {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-                ) {
-                    PriceComparisonWindow.entries.forEach { window ->
-                        FilterChip(
-                        shape = CircleShape,
-                            selected = selectedPriceWindow == window,
-                            onClick = { selectedPriceWindow = window },
-                            label = { Text(window.labelPtBr) },
-                        )
-                    }
-                }
-            }
-            if (priceSummaries.isEmpty()) {
-                item {
-                    CidoSurfaceCard {
-                        Text(
-                            text = "Nenhum item de compra finalizado ainda. Use o scanner de etiquetas para montar seu histórico local.",
-                            style = CidoTextStyles.body,
-                            color = neutrals.textSecondary,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            } else {
-                items(priceSummaries, key = { it.canonicalProductKey + it.latestRecordedAtEpochMs }) { summary ->
-                    CidoSurfaceCard {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(summary.displayLabel, style = CidoTextStyles.title, color = neutrals.textPrimary)
-                                    val subParts = buildList {
-                                        summary.brandRaw?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                        if (summary.measureSummary.isNotBlank()) add(summary.measureSummary)
-                                        summary.storeName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                    }
-                                    if (subParts.isNotEmpty()) {
-                                        Text(
-                                            text = subParts.joinToString(" · "),
-                                            style = CidoTextStyles.label,
-                                            color = neutrals.textSecondary,
-                                        )
-                                    }
-                                }
-                                MoneyText(
-                                    amountCents = summary.latestPriceCents,
-                                    masked = hideBalances,
-                                    style = CidoTextStyles.moneyRow,
-                                    color = neutrals.textPrimary,
-                                )
-                            }
-                            val comparison = summary.comparison
-                            comparison.referencePriceCents?.let { reference ->
-                                val store = comparison.referenceStoreName ?: "Referência"
-                                val date = comparison.referenceDateEpochMs?.let { CidoAppState.formatShortDatePtBr(it) }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(listOfNotNull(store, date).joinToString(" · "), Modifier.weight(1f),
-                                        style = CidoTextStyles.label, color = neutrals.textSecondary)
-                                    MoneyText(reference, hideBalances, style = CidoTextStyles.moneyRow)
-                                }
-                            }
-                            PriceVariationBanner(
-                                comparison = summary.comparison,
-                                masked = hideBalances,
-                            )
-                        }
-                    }
-                }
-            }
+            marketIntelligenceItems(
+                subTab = marketSubTab,
+                onSelectSubTab = { marketSubTab = it },
+                searchQuery = marketQuery,
+                onSearchQueryChange = { marketQuery = it },
+                selectedPriceWindow = selectedPriceWindow,
+                onSelectPriceWindow = { selectedPriceWindow = it },
+                inflationWindowDays = inflationWindowDays,
+                onSelectInflationWindow = { inflationWindowDays = it },
+                priceSummaries = priceSummaries,
+                storeRankings = storeRankings,
+                leaderboard = leaderboard,
+                inflationReport = inflationReport,
+                hideBalances = hideBalances,
+            )
         } else {
             answer?.let { current ->
                 item {
