@@ -8,6 +8,7 @@ import br.com.cido.core.domain.assistant.LocalFinancialAssistant
 import br.com.cido.core.domain.assistant.OutboundConsentState
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -57,9 +58,13 @@ sealed interface ByokOutcome {
 }
 
 /**
- * Optional BYOK Gemini client sending only minimal whitelisted summaries authorized by
- * [OutboundConsentState], keeping the API key exclusively in the `x-goog-api-key` header
- * (never in the URL), and falling back transparently to [LocalFinancialAssistant] on any issue.
+ * Optional BYOK Gemini client sending EXCLUSIVELY structured, allowlisted numeric/code summaries
+ * built by [AssistantToolGateway.buildStructuredOutboundPayload].
+ *
+ * Raw user questions, personal names, CPF/CNPJ, Pix keys, medical details, bank account labels,
+ * and free-text notes are NEVER included in outbound payloads or error messages.
+ *
+ * The API key is sent strictly via the `x-goog-api-key` header (never in the URL).
  */
 class GeminiByokClient(
     private val transport: ByokHttpTransport = UrlConnectionByokTransport(),
@@ -80,19 +85,25 @@ class GeminiByokClient(
             val local = LocalFinancialAssistant.respond(userQuery, universe, context)
             return ByokOutcome.FallbackToLocal(local, "Nenhuma chave configurada. Respondido localmente.")
         }
-        val authorizedSummary = AssistantToolGateway.buildMinimalAuthorizedContext(universe, consent)
-        if (authorizedSummary == null) {
+        val structuredPayload = AssistantToolGateway.buildStructuredOutboundPayload(
+            userQuery = userQuery,
+            universe = universe,
+            context = context,
+            consent = consent,
+        )
+        if (structuredPayload == null) {
             val local = LocalFinancialAssistant.respond(userQuery, universe, context)
-            return ByokOutcome.FallbackToLocal(local, "Envio externo bloqueado pelo consentimento. Respondido localmente.")
+            return ByokOutcome.FallbackToLocal(
+                local,
+                "Consulta respondida localmente (sem envio de texto livre ou intenção não autorizada).",
+            )
         }
 
         val prompt = buildString {
             appendLine("Você é o assistente financeiro opcional do app Cido. Responda em português do Brasil, de forma curta e objetiva.")
-            appendLine("Use APENAS os resumos numéricos já calculados em centavos abaixo; não invente valores.")
-            appendLine("RESUMO_AUTORIZADO:")
-            appendLine(authorizedSummary)
-            appendLine("PERGUNTA:")
-            appendLine(userQuery.trim())
+            appendLine("Com base EXCLUSIVAMENTE nos códigos de consulta e resumos numéricos agregados em centavos abaixo, explique o resultado sem inventar valores ou nomes.")
+            appendLine("RESUMO_ESTRUTURADO_AUTORIZADO:")
+            appendLine(structuredPayload.toWireSummary())
         }
         val jsonBody = """{"contents":[{"parts":[{"text":"${escapeJson(prompt)}"}]}]}"""
         val request = ByokHttpRequest(
@@ -103,6 +114,9 @@ class GeminiByokClient(
 
         val response = try {
             transport.postJson(request)
+        } catch (_: SocketTimeoutException) {
+            val local = LocalFinancialAssistant.respond(userQuery, universe, context)
+            return ByokOutcome.FallbackToLocal(local, "Tempo esgotado no provedor. Respondido localmente.")
         } catch (_: IOException) {
             val local = LocalFinancialAssistant.respond(userQuery, universe, context)
             return ByokOutcome.FallbackToLocal(local, "Sem conexão com o provedor. Respondido localmente.")
@@ -118,7 +132,7 @@ class GeminiByokClient(
                     ByokOutcome.RemoteAnswer(extracted)
                 } else {
                     val local = LocalFinancialAssistant.respond(userQuery, universe, context)
-                    ByokOutcome.FallbackToLocal(local, "Resposta externa vazia. Respondido localmente.")
+                    ByokOutcome.FallbackToLocal(local, "Resposta externa vazia ou inválida. Respondido localmente.")
                 }
             }
             401, 403 -> {
