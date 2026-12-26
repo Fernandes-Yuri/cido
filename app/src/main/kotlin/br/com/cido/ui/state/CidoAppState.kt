@@ -713,6 +713,12 @@ class CidoAppState(
     ): IngestResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val effectiveTime = occurredAtEpochMs ?: now
+        val effectiveTaxKind = if (direction == TransactionDirection.EXPENSE) taxDeductibleKind else null
+        val effectiveBeneficiary = if (effectiveTaxKind != null) {
+            taxBeneficiaryName?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
         val cleanTaxId = BrazilianTaxIdValidator.sanitizeIfValid(providerTaxId)
         val result = container.repository.ingestTransaction(
             IngestTransactionRequest(
@@ -726,9 +732,9 @@ class CidoAppState(
                 payloadHash = CidoRepository.sha256Hex("MANUAL|$effectiveTime|$now|$amountCents|$direction|$counterpartyRaw"),
                 manualCategoryId = categoryId,
                 manualSubcategoryId = subcategoryId,
-                taxDeductibleKind = taxDeductibleKind?.name,
+                taxDeductibleKind = effectiveTaxKind?.name,
                 providerTaxId = cleanTaxId,
-                taxBeneficiaryName = taxBeneficiaryName?.trim()?.takeIf { it.isNotEmpty() },
+                taxBeneficiaryName = effectiveBeneficiary,
             ),
             nowEpochMs = now,
         )
@@ -769,6 +775,14 @@ class CidoAppState(
         } else {
             transaction.explanationJson
         }
+        val effectiveTaxKind = if (direction == TransactionDirection.EXPENSE) taxDeductibleKind else null
+        val effectiveBeneficiary = if (effectiveTaxKind != null) {
+            taxBeneficiaryName?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        val removedDeductionByDirection =
+            transaction.taxDeductibleKind != null && direction != TransactionDirection.EXPENSE
         val cleanTaxId = BrazilianTaxIdValidator.sanitizeIfValid(providerTaxId)
         container.database.transactionDao().updateDetails(
             id = transaction.id,
@@ -783,9 +797,9 @@ class CidoAppState(
             notes = notes?.trim()?.takeIf { it.isNotEmpty() },
             explanationJson = explanationJson,
             updatedAt = now,
-            taxDeductibleKind = taxDeductibleKind?.name,
+            taxDeductibleKind = effectiveTaxKind?.name,
             providerTaxId = cleanTaxId,
-            taxBeneficiaryName = taxBeneficiaryName?.trim()?.takeIf { it.isNotEmpty() },
+            taxBeneficiaryName = effectiveBeneficiary,
         )
         if (createLearnedRule && counterpartyNorm.isNotBlank()) {
             container.repository.recordLearnedRule(
@@ -797,10 +811,15 @@ class CidoAppState(
                 nowEpochMs = now,
             )
         }
-        _statusMessage.value = if (createLearnedRule) {
-            "Lançamento atualizado e regra salva."
-        } else {
-            "Lançamento atualizado."
+        _statusMessage.value = when {
+            removedDeductionByDirection && createLearnedRule ->
+                "Lançamento atualizado, dedução removida (não é despesa) e regra salva."
+            removedDeductionByDirection ->
+                "Lançamento atualizado. Classificação dedutível removida por não ser despesa."
+            createLearnedRule ->
+                "Lançamento atualizado e regra salva."
+            else ->
+                "Lançamento atualizado."
         }
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }

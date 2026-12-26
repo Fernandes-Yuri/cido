@@ -43,6 +43,8 @@ import br.com.cido.core.domain.model.SourceType
 import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.tax.BrazilianTaxIdValidator
+import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.core.domain.rules.DeclarativeKotlinRuleEngine
 import br.com.cido.core.domain.rules.RuleContext
 import br.com.cido.core.domain.rules.RuleEngine
@@ -171,6 +173,17 @@ class CidoRepository(
             }
 
             val txId = EntityId.newUuidV4()
+            val effectiveTaxKind = if (request.direction == TransactionDirection.EXPENSE) {
+                TaxDeductibleKind.fromStored(request.taxDeductibleKind)?.name
+            } else {
+                null
+            }
+            val effectiveTaxId = BrazilianTaxIdValidator.sanitizeIfValid(request.providerTaxId)
+            val effectiveBeneficiary = if (effectiveTaxKind != null) {
+                request.taxBeneficiaryName?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
             db.transactionDao().upsert(
                 TransactionEntity(
                     id = txId,
@@ -190,9 +203,9 @@ class CidoRepository(
                     mergedIntoId = null,
                     createdAt = nowEpochMs,
                     updatedAt = nowEpochMs,
-                    taxDeductibleKind = request.taxDeductibleKind,
-                    providerTaxId = request.providerTaxId,
-                    taxBeneficiaryName = request.taxBeneficiaryName,
+                    taxDeductibleKind = effectiveTaxKind,
+                    providerTaxId = effectiveTaxId,
+                    taxBeneficiaryName = effectiveBeneficiary,
                 ),
             )
 

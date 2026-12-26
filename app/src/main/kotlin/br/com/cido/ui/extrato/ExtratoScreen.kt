@@ -484,7 +484,18 @@ private fun TransactionDetailDialog(
                         TransactionDirection.INCOME to "Entrada",
                         TransactionDirection.TRANSFER to "Transf.",
                     ).forEach { (dir, label) ->
-                        FilterChip(selected = direction == dir, onClick = { direction = dir }, label = { Text(label) })
+                        FilterChip(
+                            selected = direction == dir,
+                            onClick = {
+                                direction = dir
+                                if (dir != TransactionDirection.EXPENSE) {
+                                    showTaxSection = false
+                                    taxKind = null
+                                    beneficiaryText = ""
+                                }
+                            },
+                            label = { Text(label) },
+                        )
                     }
                 }
                 OutlinedTextField(
@@ -572,17 +583,25 @@ private fun TransactionDetailDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                TextButton(onClick = { showTaxSection = !showTaxSection }) {
-                    Text(if (showTaxSection) "Ocultar Imposto de Renda" else "Imposto de Renda (dedutível)")
-                }
-                if (showTaxSection) {
-                    TaxDeductibleFields(
-                        selectedKind = taxKind,
-                        onSelectKind = { taxKind = it },
-                        providerTaxId = taxIdText,
-                        onProviderTaxIdChange = { taxIdText = it },
-                        beneficiary = beneficiaryText,
-                        onBeneficiaryChange = { beneficiaryText = it },
+                if (direction == TransactionDirection.EXPENSE) {
+                    TextButton(onClick = { showTaxSection = !showTaxSection }) {
+                        Text(if (showTaxSection) "Ocultar Imposto de Renda" else "Imposto de Renda (dedutível)")
+                    }
+                    if (showTaxSection) {
+                        TaxDeductibleFields(
+                            selectedKind = taxKind,
+                            onSelectKind = { taxKind = it },
+                            providerTaxId = taxIdText,
+                            onProviderTaxIdChange = { taxIdText = it },
+                            beneficiary = beneficiaryText,
+                            onBeneficiaryChange = { beneficiaryText = it },
+                        )
+                    }
+                } else if (transaction.taxDeductibleKind != null) {
+                    Text(
+                        "A classificação dedutível de IRPF será removida ao salvar, pois apenas despesas podem ser dedutíveis.",
+                        style = CidoTextStyles.label,
+                        color = CidoTheme.semantics.warning,
                     )
                 }
                 if (explanation != null) {
@@ -617,6 +636,8 @@ private fun TransactionDetailDialog(
                 onClick = {
                     val cents = parsedAmountCents ?: return@TextButton
                     val cat = selectedCategory ?: return@TextButton
+                    val effectiveTaxKind = if (direction == TransactionDirection.EXPENSE) taxKind else null
+                    val effectiveBeneficiary = if (effectiveTaxKind != null) beneficiaryText.takeIf { it.isNotBlank() } else null
                     onSave(
                         cents,
                         direction,
@@ -627,9 +648,9 @@ private fun TransactionDetailDialog(
                         notesText.takeIf { it.isNotBlank() },
                         createRule,
                         selectedAccount?.id ?: transaction.accountId,
-                        taxKind,
+                        effectiveTaxKind,
                         taxIdText.takeIf { it.isNotBlank() },
-                        beneficiaryText.takeIf { it.isNotBlank() },
+                        effectiveBeneficiary,
                     )
                 },
             ) { Text("Salvar") }
@@ -712,7 +733,18 @@ fun ManualTransactionDialog(
                         TransactionDirection.INCOME to "Entrada",
                         TransactionDirection.TRANSFER to "Transf.",
                     ).forEach { (dir, label) ->
-                        FilterChip(selected = direction == dir, onClick = { direction = dir }, label = { Text(label) })
+                        FilterChip(
+                            selected = direction == dir,
+                            onClick = {
+                                direction = dir
+                                if (dir != TransactionDirection.EXPENSE) {
+                                    showTaxSection = false
+                                    taxKind = null
+                                    beneficiaryText = ""
+                                }
+                            },
+                            label = { Text(label) },
+                        )
                     }
                 }
                 OutlinedTextField(
@@ -827,6 +859,8 @@ fun ManualTransactionDialog(
                 onClick = {
                     val cents = PtBrNormalizer.parsePositiveMoneyCents(amountText) ?: return@TextButton
                     if (counterparty.isBlank()) return@TextButton
+                    val effectiveTaxKind = if (direction == TransactionDirection.EXPENSE) taxKind else null
+                    val effectiveBeneficiary = if (effectiveTaxKind != null) beneficiaryText.takeIf { it.isNotBlank() } else null
                     onSave(
                         cents,
                         direction,
@@ -835,9 +869,9 @@ fun ManualTransactionDialog(
                         notes.takeIf { it.isNotBlank() },
                         occurredAtMs,
                         selectedAccount?.id ?: CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
-                        if (direction == TransactionDirection.EXPENSE) taxKind else null,
+                        effectiveTaxKind,
                         taxIdText.takeIf { it.isNotBlank() },
-                        beneficiaryText.takeIf { it.isNotBlank() },
+                        effectiveBeneficiary,
                     )
                 },
             ) { Text("Salvar") }

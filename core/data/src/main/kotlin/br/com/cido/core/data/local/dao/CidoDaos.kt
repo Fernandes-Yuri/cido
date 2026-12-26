@@ -271,9 +271,9 @@ interface TransactionDao {
             "subcategory_id = :subcategoryId, " +
             "notes = :notes, " +
             "explanation_json = :explanationJson, " +
-            "tax_deductible_kind = :taxDeductibleKind, " +
+            "tax_deductible_kind = CASE WHEN :direction = 'EXPENSE' THEN :taxDeductibleKind ELSE NULL END, " +
             "provider_tax_id = :providerTaxId, " +
-            "tax_beneficiary_name = :taxBeneficiaryName, " +
+            "tax_beneficiary_name = CASE WHEN :direction = 'EXPENSE' AND :taxDeductibleKind IS NOT NULL THEN :taxBeneficiaryName ELSE NULL END, " +
             "updated_at = :updatedAt " +
             "WHERE id = :id",
     )
