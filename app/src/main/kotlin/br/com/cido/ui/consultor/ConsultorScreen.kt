@@ -1,10 +1,22 @@
 package br.com.cido.ui.consultor
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
+import androidx.core.content.ContextCompat
+import br.com.cido.assistant.ByokKeyStore
+import br.com.cido.assistant.ByokOutcome
+import br.com.cido.assistant.GeminiByokClient
+import br.com.cido.assistant.LocalVoiceController
 import br.com.cido.core.designsystem.components.CidoSurfaceCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,9 +36,13 @@ import br.com.cido.core.domain.assistant.AssistantCategoryRef
 import br.com.cido.core.domain.assistant.AssistantConversationContext
 import br.com.cido.core.domain.assistant.AssistantDataUniverse
 import br.com.cido.core.domain.assistant.AssistantGoalRef
+import br.com.cido.core.domain.assistant.AssistantMutationCommandParser
+import br.com.cido.core.domain.assistant.AssistantMutationCoordinator
 import br.com.cido.core.domain.assistant.AssistantReply
 import br.com.cido.core.domain.assistant.AssistantTxRef
 import br.com.cido.core.domain.assistant.LocalFinancialAssistant
+import br.com.cido.core.domain.assistant.OutboundConsentState
+import br.com.cido.core.domain.assistant.PendingAssistantMutation
 import br.com.cido.core.domain.model.AdaptiveMetrics
 import br.com.cido.core.domain.model.CategoryTotal
 import br.com.cido.core.domain.model.MonthTotals
@@ -37,15 +53,19 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.data.local.entity.CategoryEntity
 import br.com.cido.core.data.local.entity.GoalEntity
@@ -89,6 +109,17 @@ fun ConsultorScreen(
 ) {
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val voiceController = remember(context) { LocalVoiceController(context) }
+    val geminiClient = remember { GeminiByokClient() }
+    val mutationCoordinator = remember { AssistantMutationCoordinator() }
+    DisposableEffect(voiceController) {
+        onDispose { voiceController.release() }
+    }
+    var isListeningVoice by remember { mutableStateOf(false) }
+    var isAssistantBusy by remember { mutableStateOf(false) }
+    var pendingMutation by remember { mutableStateOf<PendingAssistantMutation?>(null) }
     var snapshot by remember { mutableStateOf<FinancialSnapshot?>(null) }
     var insights by remember { mutableStateOf<List<InsightCard>>(emptyList()) }
     var selectedIntent by remember { mutableStateOf<LocalQueryIntent>(LocalQueryIntent.MonthBalance) }
@@ -101,8 +132,31 @@ fun ConsultorScreen(
     var selectedTaxYear by remember(yearMonth) { mutableStateOf(java.time.YearMonth.parse(yearMonth).year) }
     var showExportSheet by remember { mutableStateOf(false) }
 
+    val startDictationNow: () -> Unit = {
+        voiceController.startDictation(
+            onResult = { spoken ->
+                assistantInput = if (assistantInput.isBlank()) spoken else "${assistantInput.trim()} $spoken"
+            },
+            onError = { err -> appState.showMessage(err) },
+            onListeningChanged = { listening -> isListeningVoice = listening },
+        )
+    }
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            startDictationNow()
+        } else {
+            appState.showMessage("Permissão de microfone negada. Você pode continuar digitando normalmente.")
+        }
+    }
+
     LaunchedEffect(assistantResetSignal) {
         if (assistantResetSignal > 0) {
+            voiceController.stopDictation()
+            isListeningVoice = false
+            mutationCoordinator.clear()
+            pendingMutation = null
             assistantContext = assistantContext.cleared()
             assistantMessages = emptyList()
             assistantInput = ""
@@ -299,53 +353,188 @@ fun ConsultorScreen(
                 inputText = assistantInput,
                 onInputTextChange = { assistantInput = it },
                 onSend = { query ->
-                    if (query.isBlank()) return@assistantChatItems
-                    val reply = LocalFinancialAssistant.respond(query, universe, assistantContext)
-                    assistantContext = reply.updatedContext
+                    if (query.isBlank() || isAssistantBusy) return@assistantChatItems
                     assistantInput = ""
                     val userMsg = AssistantChatMessage(
                         id = "u-${System.nanoTime()}",
                         fromUser = true,
                         text = query,
                     )
-                    val botMsg = when (reply) {
-                        is AssistantReply.Answer -> AssistantChatMessage(
+                    val proposedMutation = AssistantMutationCommandParser.tryParse(query, universe)
+                    if (proposedMutation != null) {
+                        mutationCoordinator.stage(proposedMutation)
+                        pendingMutation = proposedMutation
+                        val botMsg = AssistantChatMessage(
                             id = "a-${System.nanoTime()}",
                             fromUser = false,
-                            title = reply.title,
-                            headlineCents = reply.headlineCents,
-                            text = reply.message,
-                            suggestions = reply.suggestions,
-                            footer = reply.footer,
+                            title = proposedMutation.previewTitle,
+                            text = "Nada foi salvo ainda. Confira a prévia abaixo e toque em Confirmar para gravar uma única vez.",
+                            footer = "Origem: ${proposedMutation.sourceLabel} · Confirmação obrigatória",
                         )
-                        is AssistantReply.ClarificationNeeded -> AssistantChatMessage(
-                            id = "a-${System.nanoTime()}",
-                            fromUser = false,
-                            title = "Preciso confirmar",
-                            text = reply.message,
-                            suggestions = reply.options,
-                        )
-                        is AssistantReply.MissingData -> AssistantChatMessage(
-                            id = "a-${System.nanoTime()}",
-                            fromUser = false,
-                            text = reply.message,
-                            suggestions = reply.suggestions,
-                        )
-                        is AssistantReply.OutOfScope -> AssistantChatMessage(
-                            id = "a-${System.nanoTime()}",
-                            fromUser = false,
-                            text = reply.message,
-                            suggestions = reply.suggestions,
-                        )
+                        assistantMessages = assistantMessages + userMsg + botMsg
+                        return@assistantChatItems
                     }
-                    assistantMessages = assistantMessages + userMsg + botMsg
+
+                    val byokEnabled = ByokKeyStore.isEnabled(context)
+                    val byokConsented = ByokKeyStore.hasConsent(context)
+                    val byokHasKey = ByokKeyStore.hasKey(context)
+                    if (byokEnabled && byokConsented && byokHasKey) {
+                        assistantMessages = assistantMessages + userMsg
+                        isAssistantBusy = true
+                        scope.launch {
+                            val apiKey = ByokKeyStore.readKey(context)
+                            val outcome = geminiClient.askOrFallback(
+                                userQuery = query,
+                                universe = universe,
+                                context = assistantContext,
+                                consent = OutboundConsentState(
+                                    integrationEnabled = true,
+                                    userConsentedToSendSummaries = true,
+                                ),
+                                apiKey = apiKey,
+                            )
+                            val botMsg = when (outcome) {
+                                is ByokOutcome.RemoteAnswer -> AssistantChatMessage(
+                                    id = "a-${System.nanoTime()}",
+                                    fromUser = false,
+                                    title = "IA opcional (BYOK)",
+                                    text = outcome.text,
+                                    footer = "Enviado apenas resumo agregado autorizado · Sua chave Gemini",
+                                )
+                                is ByokOutcome.FallbackToLocal -> {
+                                    assistantContext = outcome.reply.updatedContext
+                                    outcome.reply.toChatMessage(footerOverride = outcome.noticePtBr)
+                                }
+                            }
+                            assistantMessages = assistantMessages + botMsg
+                            isAssistantBusy = false
+                        }
+                        return@assistantChatItems
+                    }
+
+                    val reply = LocalFinancialAssistant.respond(query, universe, assistantContext)
+                    assistantContext = reply.updatedContext
+                    assistantMessages = assistantMessages + userMsg + reply.toChatMessage()
                 },
                 onClearChat = {
+                    voiceController.stopDictation()
+                    isListeningVoice = false
+                    mutationCoordinator.clear()
+                    pendingMutation = null
                     assistantContext = assistantContext.cleared()
                     assistantMessages = emptyList()
                     assistantInput = ""
                 },
                 hideBalances = hideBalances,
+                voiceControls = {
+                    OutlinedButton(
+                        onClick = {
+                            if (isListeningVoice) {
+                                voiceController.stopDictation()
+                                isListeningVoice = false
+                            } else {
+                                val hasPerm = ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.RECORD_AUDIO,
+                                ) == PackageManager.PERMISSION_GRANTED
+                                if (hasPerm) {
+                                    startDictationNow()
+                                } else {
+                                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            }
+                        },
+                        shape = CidoShapes.control,
+                        modifier = Modifier.heightIn(min = CidoSpacing.minTouchTarget),
+                    ) { Text(if (isListeningVoice) "Parar voz" else "Falar") }
+                },
+                extraFooterCard = pendingMutation?.let { staged ->
+                    {
+                        CidoSurfaceCard {
+                            Text(staged.previewTitle, style = CidoTextStyles.title, color = neutrals.textPrimary)
+                            Text(
+                                if (hideBalances) PtBrNormalizer.maskMonetaryAmountsInText(staged.previewSummary) else staged.previewSummary,
+                                style = CidoTextStyles.body,
+                                color = neutrals.textPrimary,
+                            )
+                            Text(
+                                "Origem: ${staged.sourceLabel} · Confirmação única e idempotente",
+                                style = CidoTextStyles.label,
+                                color = neutrals.textSecondary,
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val confirmed = mutationCoordinator.confirmOnce(staged.confirmationToken)
+                                            ?: return@Button
+                                        pendingMutation = null
+                                        scope.launch {
+                                            when (confirmed) {
+                                                is PendingAssistantMutation.CreateTransaction -> {
+                                                    appState.recordManualTransaction(
+                                                        amountCents = confirmed.amountCents,
+                                                        direction = confirmed.direction,
+                                                        counterpartyRaw = confirmed.counterpartyRaw,
+                                                        categoryId = confirmed.categoryId,
+                                                        subcategoryId = null,
+                                                        notes = "Confirmado via Assistente",
+                                                        occurredAtEpochMs = confirmed.occurredAtEpochMs,
+                                                    )
+                                                }
+                                                is PendingAssistantMutation.SetBudget -> {
+                                                    appState.saveBudget(
+                                                        categoryId = confirmed.categoryId,
+                                                        yearMonth = confirmed.yearMonth,
+                                                        limitCents = confirmed.limitCents,
+                                                    )
+                                                }
+                                                is PendingAssistantMutation.CreateGoal -> {
+                                                    appState.createGoal(
+                                                        name = confirmed.name,
+                                                        targetCents = confirmed.targetCents,
+                                                    )
+                                                }
+                                            }
+                                            assistantMessages = assistantMessages + AssistantChatMessage(
+                                                id = "a-${System.nanoTime()}",
+                                                fromUser = false,
+                                                title = "Registrado",
+                                                text = "Alteração salva após sua confirmação: ${confirmed.previewSummary}",
+                                            )
+                                        }
+                                    },
+                                    shape = CidoShapes.control,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = CidoSpacing.minTouchTarget),
+                                ) { Text("Confirmar") }
+                                OutlinedButton(
+                                    onClick = {
+                                        mutationCoordinator.cancel(staged.confirmationToken)
+                                        pendingMutation = null
+                                        assistantMessages = assistantMessages + AssistantChatMessage(
+                                            id = "a-${System.nanoTime()}",
+                                            fromUser = false,
+                                            text = "Ação cancelada. Nada foi salvo.",
+                                        )
+                                    },
+                                    shape = CidoShapes.control,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = CidoSpacing.minTouchTarget),
+                                ) { Text("Cancelar") }
+                            }
+                        }
+                    }
+                },
+                onSpeakMessage = { raw ->
+                    voiceController.speak(raw, hideBalances = hideBalances) { err ->
+                        appState.showMessage(err)
+                    }
+                },
             )
         } else if (showIrpf) {
             irpfItems(
@@ -457,4 +646,38 @@ fun ConsultorScreen(
             onDismiss = { showExportSheet = false },
         )
     }
+}
+
+private fun AssistantReply.toChatMessage(footerOverride: String? = null): AssistantChatMessage = when (this) {
+    is AssistantReply.Answer -> AssistantChatMessage(
+        id = "a-${System.nanoTime()}",
+        fromUser = false,
+        title = title,
+        headlineCents = headlineCents,
+        text = message,
+        suggestions = suggestions,
+        footer = footerOverride ?: footer,
+    )
+    is AssistantReply.ClarificationNeeded -> AssistantChatMessage(
+        id = "a-${System.nanoTime()}",
+        fromUser = false,
+        title = "Preciso confirmar",
+        text = message,
+        suggestions = options,
+        footer = footerOverride,
+    )
+    is AssistantReply.MissingData -> AssistantChatMessage(
+        id = "a-${System.nanoTime()}",
+        fromUser = false,
+        text = message,
+        suggestions = suggestions,
+        footer = footerOverride,
+    )
+    is AssistantReply.OutOfScope -> AssistantChatMessage(
+        id = "a-${System.nanoTime()}",
+        fromUser = false,
+        text = message,
+        suggestions = suggestions,
+        footer = footerOverride,
+    )
 }
