@@ -22,6 +22,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -36,8 +37,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import br.com.cido.BuildConfig
+import br.com.cido.assistant.ByokKeyStore
 import br.com.cido.core.data.local.entity.LocalProfileEntity
 import br.com.cido.core.designsystem.components.CidoBrandMark
 import br.com.cido.core.designsystem.theme.CidoShapes
@@ -58,6 +61,10 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
     var showPrivacySheet by remember { mutableStateOf(false) }
+    var byokEnabled by remember { mutableStateOf(ByokKeyStore.isEnabled(context)) }
+    var byokConsented by remember { mutableStateOf(ByokKeyStore.hasConsent(context)) }
+    var byokHasKey by remember { mutableStateOf(ByokKeyStore.hasKey(context)) }
+    var byokKeyInput by remember { mutableStateOf("") }
     val currentOcrPref = remember(profile.ocrPricePreference) {
         runCatching { OcrPricePreference.valueOf(profile.ocrPricePreference) }.getOrDefault(OcrPricePreference.ASK)
     }
@@ -164,6 +171,113 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
                                 },
                                 label = { Text(window.labelPtBr) },
                             )
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            CidoSurfaceCard {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                ) {
+                    Text("Assistente & IA opcional (BYOK)", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                    Text(
+                        "O Cido funciona 100% offline. Se quiser usar sua própria chave Gemini, ela fica protegida no Android Keystore fora do backup .vault e só envia resumos agregados após seu consentimento.",
+                        style = CidoTextStyles.label,
+                        color = neutrals.textSecondary,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Ativar IA opcional", style = CidoTextStyles.body, color = neutrals.textPrimary)
+                            Text(
+                                if (byokHasKey) "Chave salva localmente no Keystore." else "Nenhuma chave configurada.",
+                                style = CidoTextStyles.label,
+                                color = neutrals.textSecondary,
+                            )
+                        }
+                        Switch(
+                            checked = byokEnabled,
+                            onCheckedChange = { enabled ->
+                                byokEnabled = enabled
+                                if (!enabled) byokConsented = false
+                                ByokKeyStore.setFlags(context, enabled = byokEnabled, consented = byokConsented)
+                            },
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Consentimento de envio", style = CidoTextStyles.body, color = neutrals.textPrimary)
+                            Text(
+                                "Autorizo enviar apenas totais e categorias agregadas quando eu perguntar.",
+                                style = CidoTextStyles.label,
+                                color = neutrals.textSecondary,
+                            )
+                        }
+                        Switch(
+                            checked = byokConsented,
+                            enabled = byokEnabled,
+                            onCheckedChange = { consented ->
+                                byokConsented = consented
+                                ByokKeyStore.setFlags(context, enabled = byokEnabled, consented = byokConsented)
+                            },
+                        )
+                    }
+                    OutlinedTextField(
+                        value = byokKeyInput,
+                        onValueChange = { byokKeyInput = it },
+                        label = { Text("Chave de API Gemini (opcional)") },
+                        placeholder = { Text(if (byokHasKey) "•••••••••• (já salva)" else "Cole sua chave") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                    ) {
+                        Button(
+                            enabled = byokKeyInput.trim().length >= 10,
+                            onClick = {
+                                runCatching {
+                                    ByokKeyStore.saveKey(context, byokKeyInput)
+                                    byokKeyInput = ""
+                                    byokHasKey = true
+                                    appState.showMessage("Chave salva com segurança no Android Keystore (fora do .vault).")
+                                }.onFailure { err ->
+                                    appState.showMessage(err.message ?: "Não foi possível salvar a chave.")
+                                }
+                            },
+                            shape = CidoShapes.control,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = CidoSpacing.minTouchTarget),
+                        ) { Text("Salvar chave") }
+                        if (byokHasKey) {
+                            OutlinedButton(
+                                onClick = {
+                                    ByokKeyStore.deleteKey(context)
+                                    byokHasKey = false
+                                    byokEnabled = false
+                                    byokConsented = false
+                                    byokKeyInput = ""
+                                    appState.showMessage("Chave e consentimento BYOK removidos.")
+                                },
+                                shape = CidoShapes.control,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = CidoSpacing.minTouchTarget),
+                            ) { Text("Remover") }
                         }
                     }
                 }
