@@ -131,8 +131,15 @@ fun CidoAppRoot(
     // Biometric lock gate respecting biometric_grace_seconds (default 60s).
     var lastBackgroundMs by remember { mutableLongStateOf(0L) }
     var isLocked by remember { mutableStateOf(false) }
+    var assistantResetSignal by remember { mutableStateOf(0) }
     val biometricEnabled = profile?.biometricLockEnabled == true
     val graceSeconds = profile?.biometricGraceSeconds ?: container.defaultBiometricGraceSeconds
+
+    LaunchedEffect(isLocked) {
+        if (isLocked) {
+            assistantResetSignal += 1
+        }
+    }
 
     DisposableEffect(biometricEnabled, graceSeconds) {
         val observer = object : DefaultLifecycleObserver {
@@ -286,6 +293,7 @@ fun CidoAppRoot(
                     currentTab = currentTab,
                     openBackup = openBackup,
                     consumeBackup = { openBackup = false },
+                    assistantResetSignal = assistantResetSignal,
                     onSelectTab = { currentTab = it },
                     extratoFilter = extratoFilter,
                     onSelectExtratoFilter = { extratoFilter = it },
@@ -346,6 +354,7 @@ private fun CidoMainScaffold(
     currentTab: CidoTab,
     openBackup: Boolean,
     consumeBackup: () -> Unit,
+    assistantResetSignal: Int = 0,
     onSelectTab: (CidoTab) -> Unit,
     extratoFilter: ExtratoFilter,
     onSelectExtratoFilter: (ExtratoFilter) -> Unit,
@@ -550,8 +559,16 @@ private fun CidoMainScaffold(
                         defaultPriceWindow = PriceComparisonWindow.fromStored(activeProfile.priceComparisonWindow),
                         accounts = allAccounts,
                         categories = categories,
+                        goals = goals,
+                        pendingRecurringCents = recurringOccurrences
+                            .filter { it.yearMonth == yearMonth && it.status == "PENDING" && it.reconciledTransactionId == null }
+                            .sumOf { it.expectedAmountCents },
+                        pendingInstallmentsCents = installmentEntries
+                            .filter { it.invoiceYearMonth == yearMonth && it.status == "OPEN" && it.reconciledTransactionId == null }
+                            .sumOf { it.amountCents },
                         openDuplicatesCount = openDuplicates.size,
                         refreshKey = transactions.size + budgets.size,
+                        assistantResetSignal = assistantResetSignal,
                     )
 
                     CidoTab.COFRE -> CofreScreen(
