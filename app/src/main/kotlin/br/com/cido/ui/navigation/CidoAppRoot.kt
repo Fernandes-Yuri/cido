@@ -93,9 +93,9 @@ enum class CidoTab(val label: String) {
 fun CidoAppRoot(
     container: AppContainer,
     activity: FragmentActivity,
-    onFlagSecureChanged: (Boolean) -> Unit,
     pendingShortcutAction: StateFlow<String?> = remember { MutableStateFlow(null) },
     onConsumeShortcutAction: () -> Unit = {},
+    onFlagSecureChanged: (Boolean) -> Unit,
 ) {
     val appState = remember(container) { CidoAppState(container) }
     val scope = rememberCoroutineScope()
