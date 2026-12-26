@@ -79,6 +79,8 @@ import br.com.cido.core.domain.report.FinancialReportBuilder
 import br.com.cido.core.domain.report.FinancialReportData
 import br.com.cido.core.domain.report.ReportPeriod
 import br.com.cido.core.domain.report.ReportTransactionInput
+import br.com.cido.core.domain.report.TaxDossierBuilder
+import br.com.cido.core.domain.report.TaxDossierData
 import br.com.cido.core.domain.tax.BrazilianTaxIdValidator
 import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.core.vault.manager.PreparedVaultRestore
@@ -324,7 +326,22 @@ class CidoAppState(
                 taxBeneficiaryName = tx.taxBeneficiaryName,
             )
         }
-        FinancialReportBuilder.build(period, inputs)
+        return@withContext FinancialReportBuilder.build(period, inputs)
+    }
+
+    suspend fun buildTaxDossier(
+        calendarYear: Int,
+        taxableIncomeReferenceCents: Long? = null,
+    ): TaxDossierData = withContext(Dispatchers.IO) {
+        val report = buildFinancialReport(ReportPeriod.Annual(calendarYear))
+        val effectiveIncome = taxableIncomeReferenceCents
+            ?: container.database.taxYearProfileDao().get(calendarYear)?.taxableIncomeCents
+            ?: 0L
+        TaxDossierBuilder.build(
+            calendarYear = calendarYear,
+            allTransactions = report.transactions,
+            taxableIncomeReferenceCents = effectiveIncome,
+        )
     }
 
     suspend fun buildAssistantUniverseForQuery(

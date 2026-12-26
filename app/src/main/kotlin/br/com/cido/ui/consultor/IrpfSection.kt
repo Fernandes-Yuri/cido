@@ -48,6 +48,7 @@ import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.report.FinancialReportBuilder
 import br.com.cido.core.domain.report.OfflineCsvReportFormatter
 import br.com.cido.core.domain.report.ReportPeriod
+import br.com.cido.core.domain.report.TaxDossierBuilder
 import br.com.cido.core.domain.tax.DeductibleExpenseRecord
 import br.com.cido.core.domain.tax.IncomeTaxabilityClassifier
 import br.com.cido.core.domain.tax.IncomeTaxabilityKind
@@ -202,13 +203,6 @@ private fun IrpfContentCard(
         )
     }
 
-    val deductibleOnlyTxs = remember(yearTxs) {
-        yearTxs.filter { TaxDeductibleEligibility.isEligibleRaw(it.direction, it.status, it.taxDeductibleKind) }
-    }
-    val dossierData = remember(taxYear, deductibleOnlyTxs, categories, accounts) {
-        buildReportData(ReportPeriod.Annual(taxYear), deductibleOnlyTxs, categories, accounts)
-    }
-
     val savePdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf"),
     ) { uri ->
@@ -216,8 +210,9 @@ private fun IrpfContentCard(
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
+                        val dossier = appState.buildTaxDossier(taxYear, effectiveGrossIncome)
                         context.contentResolver.openOutputStream(uri)?.use { out ->
-                            OfflinePdfReportRenderer.render(dossierData, out)
+                            OfflinePdfReportRenderer.renderTaxDossier(dossier, out)
                         } ?: error("Não foi possível salvar o arquivo.")
                     }
                 }
@@ -235,8 +230,9 @@ private fun IrpfContentCard(
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
+                        val dossier = appState.buildTaxDossier(taxYear, effectiveGrossIncome)
                         context.contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(OfflineCsvReportFormatter.format(dossierData).toByteArray(Charsets.UTF_8))
+                            out.write(OfflineCsvReportFormatter.formatTaxDossier(dossier).toByteArray(Charsets.UTF_8))
                         } ?: error("Não foi possível salvar o arquivo.")
                     }
                 }
@@ -286,8 +282,9 @@ private fun IrpfContentCard(
                 onClick = {
                     scope.launch {
                         val intent = withContext(Dispatchers.IO) {
+                            val dossier = appState.buildTaxDossier(taxYear, effectiveGrossIncome)
                             val file = SharedReportFiles.prepareFile(context, "cido-dossie-irpf-$taxYear.pdf")
-                            file.outputStream().use { out -> OfflinePdfReportRenderer.render(dossierData, out) }
+                            file.outputStream().use { out -> OfflinePdfReportRenderer.renderTaxDossier(dossier, out) }
                             SharedReportFiles.buildShareIntent(context, file, "application/pdf", "Dossiê IRPF $taxYear")
                         }
                         runCatching {
