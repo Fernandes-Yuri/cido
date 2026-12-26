@@ -39,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.data.local.entity.CategoryEntity
 import br.com.cido.core.designsystem.components.MoneyText
 import br.com.cido.core.designsystem.components.PriceVariationBanner
@@ -69,6 +70,7 @@ fun ConsultorScreen(
     yearMonth: String,
     hideBalances: Boolean,
     defaultPriceWindow: PriceComparisonWindow = PriceComparisonWindow.LAST_PURCHASE,
+    accounts: List<AccountEntity> = emptyList(),
     categories: List<CategoryEntity>,
     openDuplicatesCount: Int,
     refreshKey: Int,
@@ -79,6 +81,7 @@ fun ConsultorScreen(
     var insights by remember { mutableStateOf<List<InsightCard>>(emptyList()) }
     var selectedIntent by remember { mutableStateOf<LocalQueryIntent>(LocalQueryIntent.MonthBalance) }
     var showPriceHistory by remember { mutableStateOf(false) }
+    var showExportSheet by remember { mutableStateOf(false) }
     var marketSubTab by remember { mutableStateOf(MarketSubTab.HISTORY) }
     var marketQuery by remember { mutableStateOf("") }
     var inflationWindowDays by remember { mutableStateOf<Long?>(90L) }
@@ -202,6 +205,12 @@ fun ConsultorScreen(
                     onClick = { showPriceHistory = true },
                     label = { Text("Histórico de preços") },
                 )
+                FilterChip(
+                    shape = CircleShape,
+                    selected = false,
+                    onClick = { showExportSheet = true },
+                    label = { Text("Relatórios PDF/CSV") },
+                )
             }
         }
 
@@ -297,5 +306,16 @@ fun ConsultorScreen(
                 }
             }
         }
+    }
+
+    if (showExportSheet) {
+        ExportReportSheet(
+            yearMonthIso = yearMonth,
+            transactions = transactions,
+            categories = categories,
+            accounts = accounts,
+            onMessage = appState::showMessage,
+            onDismiss = { showExportSheet = false },
+        )
     }
 }

@@ -522,6 +522,7 @@ private fun CidoMainScaffold(
                         yearMonth = yearMonth,
                         hideBalances = activeProfile.hideBalancesDefault,
                         defaultPriceWindow = PriceComparisonWindow.fromStored(activeProfile.priceComparisonWindow),
+                        accounts = allAccounts,
                         categories = categories,
                         openDuplicatesCount = openDuplicates.size,
                         refreshKey = transactions.size + budgets.size,
