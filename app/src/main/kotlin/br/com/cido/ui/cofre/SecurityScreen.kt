@@ -385,7 +385,7 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "Privacidade: https://cido-br.web.app/privacidade\nTermos: https://cido-br.web.app/termos",
+                    "Privacidade: https://cido.web.app/privacidade\nTermos: https://cido.web.app/termos",
                     style = CidoTextStyles.monoMeta,
                     color = semantics.neutralInfo,
                 )

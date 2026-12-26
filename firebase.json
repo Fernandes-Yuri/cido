@@ -1,6 +1,6 @@
 {
   "hosting": {
-    "site": "cido-br",
+    "site": "cido",
     "public": "web",
     "ignore": [
       "firebase.json",

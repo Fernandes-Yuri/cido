@@ -2,9 +2,9 @@
 
 - **Última atualização:** 25 de dezembro de 2026
 - **Aplicativo:** Cido (`br.com.cido`)
-- **Site oficial:** https://cido-br.web.app
-- **Versão web desta política:** https://cido-br.web.app/privacidade
-- **Termos de Uso:** https://cido-br.web.app/termos
+- **Site oficial:** https://cido.web.app
+- **Versão web desta política:** https://cido.web.app/privacidade
+- **Termos de Uso:** https://cido.web.app/termos
 - **Licença do código-fonte:** Apache License 2.0
 - **Contato oficial:** [GitHub Issues — Fernandes-Yuri/cido](https://github.com/Fernandes-Yuri/cido/issues)
 
