@@ -45,12 +45,12 @@ class MarketIntelligenceEngineTest {
             entry("3", "Carrefour", "Arroz Tipo 1 1kg", "arroz tipo_1|m=1000000", 790L, 12 * dayMs, massMg = 1_000_000L),
             // Missing store name must be ignored
             entry("4", "   ", "Arroz Tipo 1 5kg", "arroz tipo_1|m=5000000", 1_990L, 13 * dayMs, massMg = 5_000_000L),
-            // Aliased keys same measure MUST merge
+            // Aliased keys same measure and critical qualifier MUST merge
             entry("5", "Assaí", "Cafe Extra Forte 500g", "cafe extra_forte|m=500000", 1_800L, 10 * dayMs, massMg = 500_000L),
-            entry("6", "Extra", "Cafe Torrado Extra 500g", "cafe torrado_extra|m=500000", 2_000L, 11 * dayMs, massMg = 500_000L),
+            entry("6", "Extra", "Cafe Torrado Extra Forte 500g", "cafe torrado_extra_forte|m=500000", 2_000L, 11 * dayMs, massMg = 500_000L),
         )
         val aliases = listOf(
-            ProductAliasRule("cafe extra_forte|m=500000", "cafe torrado_extra|m=500000", ProductAliasRelation.SAME_PRODUCT),
+            ProductAliasRule("cafe extra_forte|m=500000", "cafe torrado_extra_forte|m=500000", ProductAliasRelation.SAME_PRODUCT),
         )
 
         val rankings = MarketIntelligenceEngine.compareStoresByProduct(history, aliases)
