@@ -1,5 +1,7 @@
 package br.com.cido.core.domain.tax
 
+import br.com.cido.core.domain.model.TransactionDirection
+import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -18,6 +20,8 @@ data class IrpfModelResult(
     /** Positive = imposto a pagar; negative = imposto a restituir. */
     val taxBalanceCents: Long,
     val effectiveRateBps: Long,
+    val progressiveTaxCents: Long = taxDueCents,
+    val annualReductionCents: Long = 0L,
 )
 
 data class IrpfSimulationResult(
@@ -41,7 +45,8 @@ data class IrpfSimulationResult(
 
 /**
  * Deterministic Brazilian IRPF PF Level-2 simulator (Complete vs Simplified).
- * Strictly integer cents (`Long`) and basis points (`10_000L = 100,00%`).
+ * Strictly integer cents (`Long`), basis points (`10_000L = 100,00%`), and exact [BigDecimal]
+ * for intermediate calculations. Never uses `Float` or `Double` for money.
  *
  * Informative estimation only — does not replace the official Receita Federal PGD / Meu IRPF.
  */
@@ -59,18 +64,25 @@ object IrpfSimulatorEngine {
         val dependents = profile.dependentsCount.coerceAtLeast(0)
         val inss = profile.inssOfficialContributionCents.coerceAtLeast(0L)
 
-        val healthTotal = deductibles.filter { it.kind == TaxDeductibleKind.HEALTH }.sumOf { it.amountCents.coerceAtLeast(0L) }
-        val alimonyTotal = deductibles.filter { it.kind == TaxDeductibleKind.ALIMONY_JUDICIAL }.sumOf { it.amountCents.coerceAtLeast(0L) }
-
-        val educationByBeneficiary = deductibles
-            .filter { it.kind == TaxDeductibleKind.EDUCATION }
-            .groupBy { it.normalizedBeneficiary.lowercase() }
-        val educationRawTotal = educationByBeneficiary.values.sumOf { rows -> rows.sumOf { it.amountCents.coerceAtLeast(0L) } }
-        val educationDeductible = educationByBeneficiary.values.sumOf { rows ->
-            rows.sumOf { it.amountCents.coerceAtLeast(0L) }.coerceAtMost(table.educationCapPerBeneficiaryCents)
+        // Defense in depth: only confirmed EXPENSE records may enter IRPF deductions.
+        val eligibleDeductibles = deductibles.filter {
+            it.direction == TransactionDirection.EXPENSE &&
+                it.status == TransactionStatus.CONFIRMED &&
+                it.amountCents > 0L
         }
 
-        val pgblRawTotal = deductibles.filter { it.kind == TaxDeductibleKind.PGBL }.sumOf { it.amountCents.coerceAtLeast(0L) }
+        val healthTotal = eligibleDeductibles.filter { it.kind == TaxDeductibleKind.HEALTH }.sumOf { it.amountCents }
+        val alimonyTotal = eligibleDeductibles.filter { it.kind == TaxDeductibleKind.ALIMONY_JUDICIAL }.sumOf { it.amountCents }
+
+        val educationByBeneficiary = eligibleDeductibles
+            .filter { it.kind == TaxDeductibleKind.EDUCATION }
+            .groupBy { it.normalizedBeneficiary.lowercase() }
+        val educationRawTotal = educationByBeneficiary.values.sumOf { rows -> rows.sumOf { it.amountCents } }
+        val educationDeductible = educationByBeneficiary.values.sumOf { rows ->
+            rows.sumOf { it.amountCents }.coerceAtMost(table.educationCapPerBeneficiaryCents)
+        }
+
+        val pgblRawTotal = eligibleDeductibles.filter { it.kind == TaxDeductibleKind.PGBL }.sumOf { it.amountCents }
         val pgblCap = applyBps(gross, table.pgblGrossIncomeCapBps)
         val pgblDeductible = pgblRawTotal.coerceAtMost(pgblCap)
 
@@ -85,7 +97,9 @@ object IrpfSimulatorEngine {
             ).coerceAtMost(gross)
 
         val completeBase = (gross - completeDeductions).coerceAtLeast(0L)
-        val completeTaxDue = computeProgressiveTax(completeBase, table.brackets)
+        val completeProgressiveTax = computeProgressiveTax(completeBase, table.brackets)
+        val completeReduction = computeAnnualReduction(gross, completeProgressiveTax, table.annualReduction)
+        val completeTaxDue = (completeProgressiveTax - completeReduction).coerceAtLeast(0L)
         val completeResult = IrpfModelResult(
             model = IrpfModel.COMPLETE,
             totalDeductionCents = completeDeductions,
@@ -94,12 +108,16 @@ object IrpfSimulatorEngine {
             withheldTaxCents = withheld,
             taxBalanceCents = completeTaxDue - withheld,
             effectiveRateBps = if (gross > 0L) percentBps(completeTaxDue, gross) else 0L,
+            progressiveTaxCents = completeProgressiveTax,
+            annualReductionCents = completeReduction,
         )
 
         val simplifiedRawDiscount = applyBps(gross, table.simplifiedDiscountBps)
         val simplifiedDiscount = simplifiedRawDiscount.coerceAtMost(table.simplifiedDiscountCapCents).coerceAtMost(gross)
         val simplifiedBase = (gross - simplifiedDiscount).coerceAtLeast(0L)
-        val simplifiedTaxDue = computeProgressiveTax(simplifiedBase, table.brackets)
+        val simplifiedProgressiveTax = computeProgressiveTax(simplifiedBase, table.brackets)
+        val simplifiedReduction = computeAnnualReduction(gross, simplifiedProgressiveTax, table.annualReduction)
+        val simplifiedTaxDue = (simplifiedProgressiveTax - simplifiedReduction).coerceAtLeast(0L)
         val simplifiedResult = IrpfModelResult(
             model = IrpfModel.SIMPLIFIED,
             totalDeductionCents = simplifiedDiscount,
@@ -108,11 +126,13 @@ object IrpfSimulatorEngine {
             withheldTaxCents = withheld,
             taxBalanceCents = simplifiedTaxDue - withheld,
             effectiveRateBps = if (gross > 0L) percentBps(simplifiedTaxDue, gross) else 0L,
+            progressiveTaxCents = simplifiedProgressiveTax,
+            annualReductionCents = simplifiedReduction,
         )
 
         val recommended = if (completeTaxDue < simplifiedTaxDue) IrpfModel.COMPLETE else IrpfModel.SIMPLIFIED
         val savings = kotlin.math.abs(simplifiedTaxDue - completeTaxDue)
-        val missingTaxIdCount = deductibles.count { it.isMissingProviderTaxId }
+        val missingTaxIdCount = eligibleDeductibles.count { it.isMissingProviderTaxId }
 
         val explanations = buildList {
             if (completeTaxDue < simplifiedTaxDue) {
@@ -121,12 +141,18 @@ object IrpfSimulatorEngine {
                 )
             } else if (simplifiedTaxDue < completeTaxDue) {
                 add(
-                    "O desconto simplificado (${PtBrNormalizer.formatMoneyCents(simplifiedDiscount)}) é maior que as deduções legais (${PtBrNormalizer.formatMoneyCents(completeDeductions)}), gerando economia estimada de ${PtBrNormalizer.formatMoneyCents(savings)}.",
+                    "O desconto simplificado (${PtBrNormalizer.formatMoneyCents(simplifiedDiscount)}) é mais vantajoso que as deduções legais (${PtBrNormalizer.formatMoneyCents(completeDeductions)}), gerando economia estimada de ${PtBrNormalizer.formatMoneyCents(savings)}.",
                 )
             } else {
                 add("As duas modalidades resultam no mesmo imposto estimado com os dados informados.")
             }
 
+            if (table.annualReduction != null && (completeReduction > 0L || simplifiedReduction > 0L)) {
+                val appliedRef = maxOf(completeReduction, simplifiedReduction)
+                add(
+                    "Redução anual aplicada sobre rendimentos tributáveis brutos de ${PtBrNormalizer.formatMoneyCents(gross)} conforme ${table.annualReduction.legalReferencePtBr} (até ${PtBrNormalizer.formatMoneyCents(appliedRef)}).",
+                )
+            }
             if (educationRawTotal > educationDeductible) {
                 add(
                     "Educação formal limitada ao teto de ${PtBrNormalizer.formatMoneyCents(table.educationCapPerBeneficiaryCents)} por beneficiário (aproveitado ${PtBrNormalizer.formatMoneyCents(educationDeductible)} de ${PtBrNormalizer.formatMoneyCents(educationRawTotal)}).",
@@ -173,6 +199,27 @@ object IrpfSimulatorEngine {
             ?: brackets.last()
         val raw = applyBps(baseCents, bracket.rateBps) - bracket.deductionCents
         return raw.coerceAtLeast(0L)
+    }
+
+    internal fun computeAnnualReduction(
+        grossTaxableIncomeCents: Long,
+        progressiveTaxCents: Long,
+        rule: IrpfAnnualReductionRule?,
+    ): Long {
+        if (rule == null || grossTaxableIncomeCents <= 0L || progressiveTaxCents <= 0L) return 0L
+        return when {
+            grossTaxableIncomeCents <= rule.exemptUpToGrossCents ->
+                minOf(progressiveTaxCents, rule.maxExemptionReductionCents)
+            grossTaxableIncomeCents <= rule.phaseOutUpToGrossCents -> {
+                val raw = BigDecimal.valueOf(rule.linearInterceptCents)
+                    .subtract(BigDecimal.valueOf(grossTaxableIncomeCents).multiply(rule.linearFactor))
+                    .setScale(0, RoundingMode.HALF_UP)
+                    .longValueExact()
+                    .coerceAtLeast(0L)
+                minOf(progressiveTaxCents, raw)
+            }
+            else -> 0L
+        }
     }
 
     internal fun applyBps(amountCents: Long, bps: Long): Long {

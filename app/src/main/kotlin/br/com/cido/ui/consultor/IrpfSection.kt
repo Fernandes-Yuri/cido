@@ -49,9 +49,13 @@ import br.com.cido.core.domain.report.FinancialReportBuilder
 import br.com.cido.core.domain.report.OfflineCsvReportFormatter
 import br.com.cido.core.domain.report.ReportPeriod
 import br.com.cido.core.domain.tax.DeductibleExpenseRecord
+import br.com.cido.core.domain.tax.IncomeTaxabilityClassifier
+import br.com.cido.core.domain.tax.IncomeTaxabilityKind
 import br.com.cido.core.domain.tax.IrpfModel
 import br.com.cido.core.domain.tax.IrpfModelResult
 import br.com.cido.core.domain.tax.IrpfSimulatorEngine
+import br.com.cido.core.domain.tax.IrpfTaxTable
+import br.com.cido.core.domain.tax.TaxDeductibleEligibility
 import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.core.domain.tax.TaxYearProfileInput
 import br.com.cido.reporting.OfflinePdfReportRenderer
@@ -72,11 +76,11 @@ internal fun LazyListScope.irpfItems(
 ) {
     item {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.xs)) {
-            listOf(2024, 2025, 2026).forEach { year ->
+            IrpfTaxTable.SUPPORTED_YEARS.forEach { year ->
                 FilterChip(
                     selected = taxYear == year,
                     onClick = { onSelectTaxYear(year) },
-                    label = { Text("IRPF $year") },
+                    label = { Text("IRPF $year (ex. ${year + 1})") },
                 )
             }
         }
@@ -116,11 +120,26 @@ private fun IrpfContentCard(
                 FinancialReportBuilder.competenceYearMonth(tx.occurredAtEpochMs, tx.zoneOffsetMinutes).year == taxYear
         }
     }
-    val recordedIncomeCents = remember(yearTxs) {
-        yearTxs.filter { it.direction == TransactionDirection.INCOME.name }.sumOf { it.amountCents }
+    val incomeEntries = remember(yearTxs) {
+        yearTxs.filter { it.direction == TransactionDirection.INCOME.name }
     }
+    val classifiedIncome = remember(incomeEntries) {
+        incomeEntries.groupBy {
+            IncomeTaxabilityClassifier.classify(it.categoryId, it.subcategoryId, it.counterpartyRaw, it.notes)
+        }
+    }
+    val potentiallyTaxableIncomeCents = remember(classifiedIncome) {
+        classifiedIncome[IncomeTaxabilityKind.POTENTIALLY_TAXABLE_ANNUAL].orEmpty().sumOf { it.amountCents }
+    }
+    val nonTaxableOrExclusiveIncomeCents = remember(classifiedIncome) {
+        classifiedIncome[IncomeTaxabilityKind.NON_TAXABLE_OR_EXCLUSIVE].orEmpty().sumOf { it.amountCents }
+    }
+    val recordedIncomeCents = potentiallyTaxableIncomeCents
     val deductibles = remember(yearTxs) {
         yearTxs.mapNotNull { tx ->
+            if (!TaxDeductibleEligibility.isEligibleRaw(tx.direction, tx.status, tx.taxDeductibleKind)) {
+                return@mapNotNull null
+            }
             val kind = TaxDeductibleKind.fromStored(tx.taxDeductibleKind) ?: return@mapNotNull null
             DeductibleExpenseRecord(
                 transactionId = tx.id,
@@ -130,6 +149,8 @@ private fun IrpfContentCard(
                 counterpartyRaw = tx.counterpartyRaw,
                 providerTaxId = tx.providerTaxId,
                 beneficiaryName = tx.taxBeneficiaryName,
+                direction = TransactionDirection.EXPENSE,
+                status = TransactionStatus.CONFIRMED,
             )
         }
     }
@@ -181,7 +202,9 @@ private fun IrpfContentCard(
         )
     }
 
-    val deductibleOnlyTxs = remember(yearTxs) { yearTxs.filter { !it.taxDeductibleKind.isNullOrBlank() } }
+    val deductibleOnlyTxs = remember(yearTxs) {
+        yearTxs.filter { TaxDeductibleEligibility.isEligibleRaw(it.direction, it.status, it.taxDeductibleKind) }
+    }
     val dossierData = remember(taxYear, deductibleOnlyTxs, categories, accounts) {
         buildReportData(ReportPeriod.Annual(taxYear), deductibleOnlyTxs, categories, accounts)
     }
@@ -286,7 +309,7 @@ private fun IrpfContentCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("Usar receitas registradas no ano", style = CidoTextStyles.body, modifier = Modifier.weight(1f))
+                Text("Usar entradas potencialmente tributáveis", style = CidoTextStyles.body, modifier = Modifier.weight(1f))
                 Switch(checked = useRecordedIncome, onCheckedChange = { useRecordedIncome = it })
             }
             if (!useRecordedIncome) {
@@ -300,9 +323,20 @@ private fun IrpfContentCard(
                 )
             } else {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("Renda tributável usada", style = CidoTextStyles.label, color = neutrals.textSecondary)
+                    Text("Entradas tributáveis estimadas", style = CidoTextStyles.label, color = neutrals.textSecondary)
                     MoneyText(recordedIncomeCents, hideBalances, style = CidoTextStyles.moneyRow)
                 }
+                if (nonTaxableOrExclusiveIncomeCents > 0L) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Excluídas (isentas/reembolsos/rend.)", style = CidoTextStyles.label, color = neutrals.textSecondary)
+                        MoneyText(nonTaxableOrExclusiveIncomeCents, hideBalances, style = CidoTextStyles.label)
+                    }
+                }
+                Text(
+                    "Classificação automática orientativa: confirme no informe de rendimentos antes de declarar.",
+                    style = CidoTextStyles.label,
+                    color = neutrals.textSecondary,
+                )
             }
             OutlinedTextField(
                 value = withheldText,
@@ -399,6 +433,16 @@ private fun ModelSummaryBlock(result: IrpfModelResult, highlighted: Boolean, hid
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Base de cálculo", style = CidoTextStyles.label, color = neutrals.textSecondary)
             MoneyText(result.taxableBaseCents, hideBalances, style = CidoTextStyles.label)
+        }
+        if (result.annualReductionCents > 0L) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Imposto pela tabela progressiva", style = CidoTextStyles.label, color = neutrals.textSecondary)
+                MoneyText(result.progressiveTaxCents, hideBalances, style = CidoTextStyles.label)
+            }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Redução anual (Lei 15.270/2025)", style = CidoTextStyles.label, color = semantics.income)
+                MoneyText(result.annualReductionCents, hideBalances, signPrefix = "−", style = CidoTextStyles.label, color = semantics.income)
+            }
         }
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Imposto devido", style = CidoTextStyles.label, color = neutrals.textSecondary)

@@ -131,7 +131,14 @@ fun ConsultorScreen(
     var assistantContext by remember { mutableStateOf(AssistantConversationContext()) }
     var assistantMessages by remember { mutableStateOf<List<AssistantChatMessage>>(emptyList()) }
     var assistantInput by remember { mutableStateOf("") }
-    var selectedTaxYear by remember(yearMonth) { mutableStateOf(java.time.YearMonth.parse(yearMonth).year) }
+    var selectedTaxYear by remember(yearMonth) {
+        mutableStateOf(
+            java.time.YearMonth.parse(yearMonth).year.coerceIn(
+                IrpfTaxTable.SUPPORTED_YEARS.first(),
+                IrpfTaxTable.SUPPORTED_YEARS.last(),
+            ),
+        )
+    }
     var showExportSheet by remember { mutableStateOf(false) }
 
     val startDictationNow: () -> Unit = {
