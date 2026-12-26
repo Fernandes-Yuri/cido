@@ -1,6 +1,6 @@
 # Política de Privacidade — Cido
 
-- **Última atualização:** 22 de dezembro de 2026
+- **Última atualização:** 25 de dezembro de 2026
 - **Aplicativo:** Cido (`br.com.cido`)
 - **Site oficial:** https://cido-br.web.app
 - **Versão web desta política:** https://cido-br.web.app/privacidade
@@ -28,7 +28,9 @@ O **Cido** é um aplicativo Android de finanças pessoais **100% local-first (on
 | --- | --- | --- | --- |
 | `CAMERA` | Em tempo de execução (opt-in) | Leitura offline de etiquetas de preço, cupons fiscais e QR Code NFC-e via ML Kit local | **Não.** Imagens são processadas apenas em memória e descartadas após a leitura. |
 | `BIND_NOTIFICATION_LISTENER_SERVICE` | Especial (estritamente opt-in) | Leitura local de notificações apenas dos apps bancários explicitamente autorizados por você no Cofre | **Não.** O processamento ocorre exclusivamente em memória local; nenhum texto bruto é transmitido. |
-| `INTERNET` | Normal | Utilizada **exclusivamente** caso você opte por conectar sua própria conta do Google Drive para backup zero-knowledge (`drive.appdata`) | Apenas o arquivo `.vault` cifrado (Argon2id + AES-256-GCM) quando você toca em enviar/restaurar. |
+| `RECORD_AUDIO` | Em tempo de execução (opt-in) | Ditado opcional sob demanda ao tocar em **Falar** no Consultor Local usando o reconhecimento de voz do Android | **Não para o Cido.** Nenhum áudio é gravado ou enviado a servidores do Cido; a leitura em voz alta respeita o modo de ocultação de valores. |
+| `INTERNET` | Normal | Utilizada **exclusivamente** após ativação voluntária para: (a) backup zero-knowledge no Google Drive (`drive.appdata`) ou (b) IA opcional **BYOK** (sua própria chave Gemini) | No Drive, apenas o `.vault` cifrado (Argon2id + AES-256-GCM). No BYOK, somente resumos agregados em centavos autorizados mediante consentimento explícito; a chave fica no Android Keystore fora do `.vault`. |
+| Widget na tela inicial (opcional) | Sistema (`AppWidget`) | Exibe o saldo local do mês e atalhos rápidos de 1 toque (OCR / lançamento manual) | **Não.** Sem uso de rede; mascara automaticamente o saldo quando a ocultação de valores ou o bloqueio biométrico estiver ativo. |
 | Biometria (`BiometricPrompt`) | Sistema | Desbloqueio opcional do aplicativo após o período de carência configurado | **Não.** Autenticação gerenciada integralmente pelo Android. |
 
 ### 3. Backup Criptografado (`.vault`) e Google Drive Opcional
@@ -64,7 +66,9 @@ O código-fonte do Cido é auditável sob a licença **Apache License 2.0**. Cas
 - **Permissions:**
   - `CAMERA` (runtime opt-in): offline on-device ML Kit scanning for shelf labels, receipts, and NFC-e QR codes. Images stay in memory and are never uploaded.
   - `BIND_NOTIFICATION_LISTENER_SERVICE` (strict opt-in): parses notifications solely from banking apps you explicitly add to the allowlist, entirely on-device.
-  - `INTERNET`: used **only** if you explicitly opt in to zero-knowledge Google Drive backup (`https://www.googleapis.com/auth/drive.appdata`). Only the client-side encrypted `.vault` file (Argon2id + AES-256-GCM) is transmitted. The OAuth token is kept in memory only.
+  - `RECORD_AUDIO` (runtime opt-in): used only when tapping **Falar** in the Local Assistant for on-demand Android speech dictation. Audio is never stored or uploaded to any developer server, and spoken replies mask monetary values when hidden.
+  - `INTERNET`: used **only** after explicit user opt-in for (a) zero-knowledge Google Drive backup (`https://www.googleapis.com/auth/drive.appdata`, client-side Argon2id + AES-256-GCM `.vault`, OAuth token in memory only) or (b) optional **BYOK (Bring Your Own Key)** AI integration (e.g., user's own Gemini API key stored encrypted in Android Keystore inside `noBackupFilesDir`, strictly outside `.vault` backups, sending only minimal aggregated summaries after explicit consent with zero developer backend).
+  - Optional Home Screen Widget: displays local monthly balance masked whenever hide-balance or biometric lock is enabled, with zero network usage.
   - Biometric unlock (`BiometricPrompt`): delegated entirely to the Android OS.
 - **Deletion & control:** Because no developer server exists, uninstalling the app or clearing app storage permanently deletes all local data.
 - **Contact:** [github.com/Fernandes-Yuri/cido/issues](https://github.com/Fernandes-Yuri/cido/issues).
