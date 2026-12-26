@@ -65,3 +65,22 @@ jobs:
           script: |
             ./gradlew :core:data:connectedDebugAndroidTest :core:vault:connectedDebugAndroidTest --no-daemon --stacktrace
             ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace
+            ./gradlew :app:assembleFtlCapture :app:assembleDebugAndroidTest --no-daemon --stacktrace
+            adb uninstall br.com.cido || true
+            adb uninstall br.com.cido.test || true
+            adb install -r app/build/outputs/apk/ftlCapture/app-ftlCapture.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            INST_OUT=$(adb shell am instrument -w -e cidoAudit true -e class br.com.cido.AppPopulatedE2eSmokeTest br.com.cido.test/androidx.test.runner.AndroidJUnitRunner)
+            echo "$INST_OUT"
+            echo "$INST_OUT" | grep -q "OK (1 test)"
+            mkdir -p build/kvm-visual-audit
+            adb pull /sdcard/Android/data/br.com.cido/files/audit build/kvm-visual-audit/
+
+      - name: Upload KVM visual audit screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: kvm-visual-audit
+          path: build/kvm-visual-audit/
+          retention-days: 7
+          if-no-files-found: ignore

@@ -65,7 +65,9 @@ class AppPopulatedE2eSmokeTest {
         if (!capture) return
         compose.waitForIdle()
         val directory = requireNotNull(context.getExternalFilesDir("audit"))
-        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val roots = compose.onAllNodes(isRoot())
+        val rootCount = roots.fetchSemanticsNodes().size
+        val image = roots[rootCount - 1].captureToImage().asAndroidBitmap()
         File(directory, "$name.png").outputStream().use {
             check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
