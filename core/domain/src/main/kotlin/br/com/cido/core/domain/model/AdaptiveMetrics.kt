@@ -50,6 +50,7 @@ object AdaptiveMetrics {
         target: Long,
         basket: Long?,
         freeBalance: FreeBalanceBreakdown? = null,
+        deductibleYearCents: Long = 0L,
     ): List<Metric> {
         val income = current.income
         val expense = current.expense
@@ -62,6 +63,7 @@ object AdaptiveMetrics {
                 add(Metric("Gastos vs. mês anterior", ratio(expense - previousExpense, previousExpense), trend = true))
             }
             if (limit > 0 && budgetSpent > 0) add(Metric("Uso dos limites", ratio(budgetSpent, limit)))
+            if (deductibleYearCents > 0L) add(Metric("Deduções no ano", cents = deductibleYearCents))
             if (basket != null) add(Metric("Cesta vs. mês anterior", basket, trend = true))
             if (target > 0 && saved > 0) add(Metric("Metas atuais", ratio(saved, target)))
             if (largest > 0 && expense > 0) add(Metric("Maior categoria", ratio(largest, expense)))

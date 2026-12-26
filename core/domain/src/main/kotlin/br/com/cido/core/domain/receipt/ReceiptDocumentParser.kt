@@ -5,6 +5,7 @@ import br.com.cido.core.domain.model.ParsedReceiptResult
 import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.tax.BrazilianTaxIdValidator
 
 /**
  * Pure Kotlin PT-BR parser for offline bank receipts extracted from PDFs or photos.
@@ -112,6 +113,11 @@ object ReceiptDocumentParser {
             TransactionStatus.PENDING_REVIEW
         }
 
+        val extractedTaxId = BrazilianTaxIdValidator.extractFirstValidCnpjOrCpf(rawText)
+        if (extractedTaxId != null) {
+            hints.add("provider_tax_id")
+        }
+
         return ParsedReceiptResult(
             amountCents = amountCents,
             direction = direction,
@@ -123,6 +129,7 @@ object ReceiptDocumentParser {
             status = status,
             matchedHints = hints,
             rawTextSnippet = lines.joinToString(" | ").take(240),
+            providerTaxId = extractedTaxId,
         )
     }
 

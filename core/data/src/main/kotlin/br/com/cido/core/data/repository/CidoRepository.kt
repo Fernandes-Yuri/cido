@@ -64,6 +64,9 @@ data class IngestTransactionRequest(
     val manualCategoryId: String? = null,
     val manualSubcategoryId: String? = null,
     val initialStatus: TransactionStatus = TransactionStatus.CONFIRMED,
+    val taxDeductibleKind: String? = null,
+    val providerTaxId: String? = null,
+    val taxBeneficiaryName: String? = null,
 )
 
 sealed interface IngestResult {
@@ -187,6 +190,9 @@ class CidoRepository(
                     mergedIntoId = null,
                     createdAt = nowEpochMs,
                     updatedAt = nowEpochMs,
+                    taxDeductibleKind = request.taxDeductibleKind,
+                    providerTaxId = request.providerTaxId,
+                    taxBeneficiaryName = request.taxBeneficiaryName,
                 ),
             )
 

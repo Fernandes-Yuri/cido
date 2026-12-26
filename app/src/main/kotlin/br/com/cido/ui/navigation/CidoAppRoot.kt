@@ -506,9 +506,12 @@ private fun CidoMainScaffold(
                         onSelectFilter = onSelectExtratoFilter,
                         onMergeDuplicate = { id -> scope.launch { appState.mergeDuplicate(id) } },
                         onResolveDuplicate = { id, res -> scope.launch { appState.resolveDuplicate(id, res) } },
-                        onUpdateTransaction = { tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule, accId ->
+                        onUpdateTransaction = { tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule, accId, taxKind, taxId, beneficiary ->
                             scope.launch {
-                                appState.updateTransaction(tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule, accId)
+                                appState.updateTransaction(
+                                    tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule, accId,
+                                    taxKind, taxId, beneficiary,
+                                )
                             }
                         },
                         onDeleteTransaction = { txId ->
@@ -671,10 +674,13 @@ private fun CidoMainScaffold(
             accounts = allAccounts,
             categories = categories,
             onDismiss = { onShowManualDialogChange(false) },
-            onSave = { cents, dir, cp, catId, notes, occurredAtMs, accountId ->
+            onSave = { cents, dir, cp, catId, notes, occurredAtMs, accountId, taxKind, taxId, beneficiary ->
                 onShowManualDialogChange(false)
                 scope.launch {
-                    appState.recordManualTransaction(cents, dir, cp, catId, null, notes, occurredAtMs, accountId)
+                    appState.recordManualTransaction(
+                        cents, dir, cp, catId, null, notes, occurredAtMs, accountId,
+                        taxKind, taxId, beneficiary,
+                    )
                 }
             },
         )

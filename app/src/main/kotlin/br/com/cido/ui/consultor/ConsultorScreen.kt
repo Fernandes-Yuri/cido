@@ -81,6 +81,8 @@ fun ConsultorScreen(
     var insights by remember { mutableStateOf<List<InsightCard>>(emptyList()) }
     var selectedIntent by remember { mutableStateOf<LocalQueryIntent>(LocalQueryIntent.MonthBalance) }
     var showPriceHistory by remember { mutableStateOf(false) }
+    var showIrpf by remember { mutableStateOf(false) }
+    var selectedTaxYear by remember(yearMonth) { mutableStateOf(java.time.YearMonth.parse(yearMonth).year) }
     var showExportSheet by remember { mutableStateOf(false) }
     var marketSubTab by remember { mutableStateOf(MarketSubTab.HISTORY) }
     var marketQuery by remember { mutableStateOf("") }
@@ -191,9 +193,10 @@ fun ConsultorScreen(
                 quickQueries.forEach { (label, intent) ->
                     FilterChip(
                         shape = CircleShape,
-                        selected = !showPriceHistory && selectedIntent == intent,
+                        selected = !showPriceHistory && !showIrpf && selectedIntent == intent,
                         onClick = {
                             showPriceHistory = false
+                            showIrpf = false
                             selectedIntent = intent
                         },
                         label = { Text(label) },
@@ -202,8 +205,20 @@ fun ConsultorScreen(
                 FilterChip(
                         shape = CircleShape,
                     selected = showPriceHistory,
-                    onClick = { showPriceHistory = true },
+                    onClick = {
+                        showPriceHistory = true
+                        showIrpf = false
+                    },
                     label = { Text("Histórico de preços") },
+                )
+                FilterChip(
+                    shape = CircleShape,
+                    selected = showIrpf,
+                    onClick = {
+                        showIrpf = true
+                        showPriceHistory = false
+                    },
+                    label = { Text("IRPF & Deduções") },
                 )
                 FilterChip(
                     shape = CircleShape,
@@ -214,11 +229,21 @@ fun ConsultorScreen(
             }
         }
 
-        if (!showPriceHistory) {
+        if (!showPriceHistory && !showIrpf) {
             item { CategoryDonutChart(top, hideBalances) }
             item { MonthlyEvolutionChart(months, hideBalances) }
         }
-        if (showPriceHistory) {
+        if (showIrpf) {
+            irpfItems(
+                taxYear = selectedTaxYear,
+                onSelectTaxYear = { selectedTaxYear = it },
+                appState = appState,
+                transactions = transactions,
+                categories = categories,
+                accounts = accounts,
+                hideBalances = hideBalances,
+            )
+        } else if (showPriceHistory) {
             marketIntelligenceItems(
                 subTab = marketSubTab,
                 onSelectSubTab = { marketSubTab = it },

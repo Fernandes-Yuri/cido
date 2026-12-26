@@ -188,6 +188,9 @@ interface TransactionDao {
             "subcategory_id = :subcategoryId, " +
             "notes = :notes, " +
             "explanation_json = :explanationJson, " +
+            "tax_deductible_kind = :taxDeductibleKind, " +
+            "provider_tax_id = :providerTaxId, " +
+            "tax_beneficiary_name = :taxBeneficiaryName, " +
             "updated_at = :updatedAt " +
             "WHERE id = :id",
     )
@@ -204,6 +207,9 @@ interface TransactionDao {
         notes: String?,
         explanationJson: String?,
         updatedAt: Long,
+        taxDeductibleKind: String? = null,
+        providerTaxId: String? = null,
+        taxBeneficiaryName: String? = null,
     )
 
     @Query("DELETE FROM transactions WHERE id = :id")
