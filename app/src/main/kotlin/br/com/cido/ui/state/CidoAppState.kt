@@ -13,6 +13,7 @@ import br.com.cido.core.domain.account.AccountMatchResult
 import br.com.cido.core.domain.account.AccountMatcher
 import br.com.cido.core.domain.model.AccountType
 import br.com.cido.core.data.local.CidoInitialSeeder
+import br.com.cido.core.data.local.dao.ExtratoCountsRow
 import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.data.local.entity.BackupHistoryEntity
 import br.com.cido.core.data.local.entity.BudgetEntity
@@ -38,6 +39,12 @@ import br.com.cido.core.data.local.entity.TransactionSourceEntity
 import br.com.cido.core.data.repository.IngestResult
 import br.com.cido.core.data.repository.IngestTransactionRequest
 import br.com.cido.core.data.repository.CidoRepository
+import br.com.cido.core.domain.assistant.AssistantCategoryRef
+import br.com.cido.core.domain.assistant.AssistantConversationContext
+import br.com.cido.core.domain.assistant.AssistantDataUniverse
+import br.com.cido.core.domain.assistant.AssistantGoalRef
+import br.com.cido.core.domain.assistant.AssistantTxRef
+import br.com.cido.core.domain.assistant.PtBrAssistantNlu
 import br.com.cido.core.domain.model.BackupDestination
 import br.com.cido.core.domain.model.CategoryBudgetSnapshot
 import br.com.cido.core.domain.model.CategoryKind
@@ -68,6 +75,10 @@ import br.com.cido.core.domain.price.ProductIdentityParser
 import br.com.cido.core.domain.price.ProductMeasureSignature
 import br.com.cido.core.domain.receipt.ParsedReceiptLineItem
 import br.com.cido.core.domain.receipt.ReceiptDocumentParser
+import br.com.cido.core.domain.report.FinancialReportBuilder
+import br.com.cido.core.domain.report.FinancialReportData
+import br.com.cido.core.domain.report.ReportPeriod
+import br.com.cido.core.domain.report.ReportTransactionInput
 import br.com.cido.core.domain.tax.BrazilianTaxIdValidator
 import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.core.vault.manager.PreparedVaultRestore
@@ -98,6 +109,7 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 data class ImportSummary(
@@ -180,8 +192,196 @@ class CidoAppState(
     val merchantRules: Flow<List<MerchantRuleEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.merchantRuleDao().observeAll()
     }
-    val transactions: Flow<List<TransactionEntity>> = readyDatabaseGeneration.flatMapLatest {
-        container.database.transactionDao().observeRecent(limit = 500)
+    private val _recentFeedLimit = MutableStateFlow(DEFAULT_EXTRATO_PAGE_SIZE)
+    val recentFeedLimit: StateFlow<Int> = _recentFeedLimit.asStateFlow()
+
+    val transactions: Flow<List<TransactionEntity>> = readyDatabaseGeneration
+        .flatMapLatest { _recentFeedLimit }
+        .flatMapLatest { limit -> container.database.transactionDao().observeRecent(limit = limit) }
+
+    val totalNonMergedTransactionsCount: Flow<Int> = readyDatabaseGeneration.flatMapLatest {
+        container.database.transactionDao().observeNonMergedCount(accountId = null)
+    }
+
+    fun loadMoreExtratoTransactions(step: Int = DEFAULT_EXTRATO_PAGE_SIZE) {
+        _recentFeedLimit.value = _recentFeedLimit.value + step.coerceAtLeast(50)
+    }
+
+    fun resetExtratoPagination() {
+        _recentFeedLimit.value = DEFAULT_EXTRATO_PAGE_SIZE
+    }
+
+    fun observeMonthWindowTransactions(yearMonthIso: String): Flow<List<TransactionEntity>> =
+        readyDatabaseGeneration.flatMapLatest {
+            val ym = YearMonth.parse(yearMonthIso)
+            val prev = ym.minusMonths(1)
+            val (prevStart, _) = monthBoundsUtc(prev)
+            val (_, currEnd) = monthBoundsUtc(ym)
+            val padStart = prevStart - FinancialReportBuilder.MAX_TZ_PADDING_MS
+            val padEnd = currEnd + FinancialReportBuilder.MAX_TZ_PADDING_MS
+            container.database.transactionDao().observeNonMergedInPeriod(padStart, padEnd)
+        }
+
+    fun observeSixMonthChartTransactions(yearMonthIso: String): Flow<List<TransactionEntity>> =
+        readyDatabaseGeneration.flatMapLatest {
+            val endYm = YearMonth.parse(yearMonthIso)
+            val startYm = endYm.minusMonths(5)
+            val (startMs, _) = monthBoundsUtc(startYm)
+            val (_, endMs) = monthBoundsUtc(endYm)
+            val padStart = startMs - FinancialReportBuilder.MAX_TZ_PADDING_MS
+            val padEnd = endMs + FinancialReportBuilder.MAX_TZ_PADDING_MS
+            container.database.transactionDao().observeNonMergedInPeriod(padStart, padEnd)
+        }
+
+    fun observeYearTransactions(year: Int): Flow<List<TransactionEntity>> =
+        readyDatabaseGeneration.flatMapLatest {
+            val (padStart, padEnd) = FinancialReportBuilder.queryBoundsWithTzPadding(ReportPeriod.Annual(year))
+            container.database.transactionDao().observeNonMergedInPeriod(padStart, padEnd)
+                .map { rows ->
+                    rows.filter { tx ->
+                        FinancialReportBuilder.competenceYearMonth(tx.occurredAtEpochMs, tx.zoneOffsetMinutes).year == year
+                    }
+                }
+        }
+
+    fun observeYearDeductibleTotalCents(year: Int): Flow<Long> =
+        observeYearTransactions(year).map { rows ->
+            rows.filter { tx ->
+                tx.status == TransactionStatus.CONFIRMED.name &&
+                    tx.direction == TransactionDirection.EXPENSE.name &&
+                    TaxDeductibleKind.fromStored(tx.taxDeductibleKind) != null
+            }.sumOf { it.amountCents }
+        }
+
+    fun observeExtratoFeed(
+        accountId: String?,
+        statusFilter: String?,
+        directionFilter: String?,
+        rawQuery: String,
+        matchingCategoryIds: List<String>,
+        limit: Int,
+    ): Flow<List<TransactionEntity>> = readyDatabaseGeneration.flatMapLatest {
+        val likeQuery = buildSqlLikePattern(rawQuery)
+        val hasCategoryMatch = if (matchingCategoryIds.isNotEmpty()) 1 else 0
+        val safeCategoryIds = matchingCategoryIds.ifEmpty { listOf("__none__") }
+        container.database.transactionDao().observeExtratoFeed(
+            accountId = accountId,
+            statusFilter = statusFilter,
+            directionFilter = directionFilter,
+            likeQuery = likeQuery,
+            hasCategoryMatch = hasCategoryMatch,
+            matchingCategoryIds = safeCategoryIds,
+            limit = limit.coerceAtLeast(DEFAULT_EXTRATO_PAGE_SIZE),
+        )
+    }
+
+    fun observeExtratoCounts(
+        accountId: String?,
+        rawQuery: String,
+        matchingCategoryIds: List<String>,
+    ): Flow<ExtratoCountsRow> = readyDatabaseGeneration.flatMapLatest {
+        val likeQuery = buildSqlLikePattern(rawQuery)
+        val hasCategoryMatch = if (matchingCategoryIds.isNotEmpty()) 1 else 0
+        val safeCategoryIds = matchingCategoryIds.ifEmpty { listOf("__none__") }
+        container.database.transactionDao().observeExtratoCounts(
+            accountId = accountId,
+            likeQuery = likeQuery,
+            hasCategoryMatch = hasCategoryMatch,
+            matchingCategoryIds = safeCategoryIds,
+        )
+    }
+
+    suspend fun listTransactionsByIds(ids: List<String>): List<TransactionEntity> = withContext(Dispatchers.IO) {
+        if (ids.isEmpty()) return@withContext emptyList()
+        ids.distinct().chunked(500).flatMap { chunk ->
+            container.database.transactionDao().listByIds(chunk)
+        }
+    }
+
+    suspend fun buildFinancialReport(period: ReportPeriod): FinancialReportData = withContext(Dispatchers.IO) {
+        val db = container.database
+        val (padStart, padEnd) = FinancialReportBuilder.queryBoundsWithTzPadding(period)
+        val rows = db.transactionDao().listInPeriod(padStart, padEnd)
+        val categories = db.categoryDao().listAll()
+        val accounts = db.accountDao().listAll()
+        val categoryMap = categories.associateBy { it.id }
+        val accountMap = accounts.associateBy { it.id }
+        val inputs = rows.map { tx ->
+            ReportTransactionInput(
+                id = tx.id,
+                occurredAtEpochMs = tx.occurredAtEpochMs,
+                zoneOffsetMinutes = tx.zoneOffsetMinutes,
+                amountCents = tx.amountCents,
+                direction = runCatching { TransactionDirection.valueOf(tx.direction) }.getOrDefault(TransactionDirection.EXPENSE),
+                status = runCatching { TransactionStatus.valueOf(tx.status) }.getOrDefault(TransactionStatus.CONFIRMED),
+                counterpartyRaw = tx.counterpartyRaw,
+                categoryName = categoryMap[tx.categoryId]?.name ?: "Outros",
+                subcategoryName = tx.subcategoryId?.let { categoryMap[it]?.name },
+                accountName = accountMap[tx.accountId]?.name ?: "Conta Principal",
+                notes = tx.notes,
+                taxDeductibleKind = tx.taxDeductibleKind,
+                providerTaxId = tx.providerTaxId,
+                taxBeneficiaryName = tx.taxBeneficiaryName,
+            )
+        }
+        FinancialReportBuilder.build(period, inputs)
+    }
+
+    suspend fun buildAssistantUniverseForQuery(
+        rawQuery: String,
+        referenceMonthIso: String,
+        context: AssistantConversationContext,
+        categories: List<CategoryEntity>,
+        budgets: List<CategoryBudgetSnapshot>,
+        goals: List<GoalEntity>,
+        pendingRecurringCents: Long,
+        pendingInstallmentsCents: Long,
+    ): AssistantDataUniverse = withContext(Dispatchers.IO) {
+        val refMonth = YearMonth.parse(referenceMonthIso)
+        val (months, years) = PtBrAssistantNlu.relevantQueryYearsAndMonths(rawQuery, refMonth, context)
+        val txById = linkedMapOf<String, TransactionEntity>()
+        val dao = container.database.transactionDao()
+
+        months.forEach { ym ->
+            val (padStart, padEnd) = FinancialReportBuilder.queryBoundsWithTzPadding(ReportPeriod.Monthly(ym))
+            dao.listInPeriod(padStart, padEnd).forEach { tx ->
+                if (FinancialReportBuilder.competenceYearMonth(tx.occurredAtEpochMs, tx.zoneOffsetMinutes) == ym) {
+                    txById[tx.id] = tx
+                }
+            }
+        }
+        years.forEach { year ->
+            val (padStart, padEnd) = FinancialReportBuilder.queryBoundsWithTzPadding(ReportPeriod.Annual(year))
+            dao.listInPeriod(padStart, padEnd).forEach { tx ->
+                if (FinancialReportBuilder.competenceYearMonth(tx.occurredAtEpochMs, tx.zoneOffsetMinutes).year == year) {
+                    txById[tx.id] = tx
+                }
+            }
+        }
+
+        AssistantDataUniverse(
+            referenceMonth = refMonth,
+            transactions = txById.values.map { tx ->
+                AssistantTxRef(
+                    id = tx.id,
+                    amountCents = tx.amountCents,
+                    direction = runCatching { TransactionDirection.valueOf(tx.direction) }.getOrDefault(TransactionDirection.EXPENSE),
+                    status = runCatching { TransactionStatus.valueOf(tx.status) }.getOrDefault(TransactionStatus.CONFIRMED),
+                    occurredAtEpochMs = tx.occurredAtEpochMs,
+                    zoneOffsetMinutes = tx.zoneOffsetMinutes,
+                    categoryId = tx.categoryId,
+                    subcategoryId = tx.subcategoryId,
+                    counterpartyRaw = tx.counterpartyRaw,
+                    counterpartyNorm = tx.counterpartyNorm,
+                    taxDeductibleKind = if (tx.direction == TransactionDirection.EXPENSE.name) tx.taxDeductibleKind else null,
+                )
+            },
+            categories = categories.map { AssistantCategoryRef(it.id, it.name, it.parentId) },
+            budgets = budgets,
+            goals = goals.map { AssistantGoalRef(it.id, it.name, it.currentCents, it.targetCents) },
+            pendingRecurringCents = pendingRecurringCents,
+            pendingInstallmentsCents = pendingInstallmentsCents,
+        )
     }
     val openDuplicates: Flow<List<DuplicateCandidateEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.duplicateCandidateDao().observeOpen()
@@ -920,9 +1120,9 @@ class CidoAppState(
         _statusMessage.value = "Item adicionado à lista (rascunho)."
     }
 
-    suspend fun loadPriceHistoryContext(limit: Int = 1000): PriceHistoryContext = withContext(Dispatchers.IO) {
+    suspend fun loadPriceHistoryContext(sinceEpochMs: Long = 0L): PriceHistoryContext = withContext(Dispatchers.IO) {
         val db = container.database
-        val rows = db.shoppingSessionDao().getCompletedHistoryItems(limit = limit)
+        val rows = db.shoppingSessionDao().listCompletedHistoryItemsSince(sinceEpochMs = sinceEpochMs)
         val brands = db.shoppingSessionDao().getDistinctBrands().toSet()
         val aliases = db.productAliasDao().getAll().mapNotNull { entity ->
             runCatching {
@@ -1507,17 +1707,34 @@ class CidoAppState(
     ): FinancialSnapshot = withContext(Dispatchers.IO) {
         val db = container.database
         val ym = YearMonth.parse(yearMonthIso)
-        val (startMs, endMs) = monthBoundsUtc(ym)
-        val (prevStartMs, prevEndMs) = monthBoundsUtc(ym.minusMonths(1))
+        val prevYm = ym.minusMonths(1)
+        val (currPadStart, currPadEnd) = FinancialReportBuilder.queryBoundsWithTzPadding(ReportPeriod.Monthly(ym))
+        val (prevPadStart, prevPadEnd) = FinancialReportBuilder.queryBoundsWithTzPadding(ReportPeriod.Monthly(prevYm))
 
-        val totalIncome = db.transactionDao().sumByDirectionInPeriod(TransactionDirection.INCOME.name, startMs, endMs)
-        val totalExpense = db.transactionDao().sumByDirectionInPeriod(TransactionDirection.EXPENSE.name, startMs, endMs)
-        val totalTransfer = db.transactionDao().sumByDirectionInPeriod(TransactionDirection.TRANSFER.name, startMs, endMs)
+        val currWindow = db.transactionDao().listInPeriod(currPadStart, currPadEnd)
+        val prevWindow = db.transactionDao().listInPeriod(prevPadStart, prevPadEnd)
 
-        val currentByCat = db.transactionDao().sumExpenseByCategoryInPeriod(startMs, endMs)
-            .associate { it.category_id to it.total_cents }
-        val prevByCat = db.transactionDao().sumExpenseByCategoryInPeriod(prevStartMs, prevEndMs)
-            .associate { it.category_id to it.total_cents }
+        val periodTxs = currWindow.filter { tx ->
+            FinancialReportBuilder.competenceYearMonth(tx.occurredAtEpochMs, tx.zoneOffsetMinutes) == ym
+        }
+        val prevConfirmedExpenses = prevWindow.filter { tx ->
+            tx.status == TransactionStatus.CONFIRMED.name &&
+                tx.direction == TransactionDirection.EXPENSE.name &&
+                FinancialReportBuilder.competenceYearMonth(tx.occurredAtEpochMs, tx.zoneOffsetMinutes) == prevYm
+        }
+        val confirmedPeriodTxs = periodTxs.filter { it.status == TransactionStatus.CONFIRMED.name }
+
+        val totalIncome = confirmedPeriodTxs.filter { it.direction == TransactionDirection.INCOME.name }.sumOf { it.amountCents }
+        val totalExpense = confirmedPeriodTxs.filter { it.direction == TransactionDirection.EXPENSE.name }.sumOf { it.amountCents }
+        val totalTransfer = confirmedPeriodTxs.filter { it.direction == TransactionDirection.TRANSFER.name }.sumOf { it.amountCents }
+
+        val currentByCat = confirmedPeriodTxs
+            .filter { it.direction == TransactionDirection.EXPENSE.name }
+            .groupBy { it.categoryId }
+            .mapValues { (_, list) -> list.sumOf { it.amountCents } }
+        val prevByCat = prevConfirmedExpenses
+            .groupBy { it.categoryId }
+            .mapValues { (_, list) -> list.sumOf { it.amountCents } }
 
         val catMap = allCategories.associateBy { it.id }
         val budgets = db.budgetDao().listByMonth(yearMonthIso).map { b ->
@@ -1532,7 +1749,6 @@ class CidoAppState(
             )
         }
 
-        val periodTxs = db.transactionDao().listInPeriod(startMs, endMs)
         val pendingCount = periodTxs.count { it.status == TransactionStatus.PENDING_REVIEW.name }
         val summaryItems = periodTxs.map { tx ->
             TransactionSummaryItem(
@@ -1576,6 +1792,14 @@ class CidoAppState(
     val appContainer get() = container
 
     companion object {
+        const val DEFAULT_EXTRATO_PAGE_SIZE = 200
+
+        fun buildSqlLikePattern(rawQuery: String): String {
+            val cleaned = PtBrNormalizer.stripAccents(rawQuery).lowercase().trim()
+            if (cleaned.isEmpty()) return ""
+            return "%$cleaned%"
+        }
+
         fun currentYearMonthIso(): String = YearMonth.now(ZoneOffset.ofHours(-3)).toString()
 
         fun monthBoundsUtc(ym: YearMonth): Pair<Long, Long> {

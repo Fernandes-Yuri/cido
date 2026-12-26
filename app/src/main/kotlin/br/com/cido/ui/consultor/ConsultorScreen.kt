@@ -88,6 +88,8 @@ import br.com.cido.core.domain.price.ProductPriceHistoryMatcher
 import br.com.cido.core.domain.price.ProductPriceSummary
 import br.com.cido.core.domain.price.ProductStoreRanking
 import br.com.cido.core.domain.price.StoreLeaderboardEntry
+import br.com.cido.core.domain.report.FinancialReportBuilder
+import br.com.cido.core.domain.tax.IrpfTaxTable
 import br.com.cido.ui.state.CidoAppState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -225,7 +227,7 @@ fun ConsultorScreen(
     val (top, months) = remember(yearMonth, transactions, categories) {
         val end = java.time.YearMonth.parse(yearMonth)
         val grouped = transactions.filter { it.status == TransactionStatus.CONFIRMED.name }
-            .groupBy { AdaptiveMetrics.monthOf(it.occurredAtEpochMs) }
+            .groupBy { FinancialReportBuilder.competenceYearMonth(it.occurredAtEpochMs, it.zoneOffsetMinutes) }
         val topCategories = grouped[end].orEmpty()
             .filter { it.direction == TransactionDirection.EXPENSE.name && it.amountCents > 0 }
             .groupBy { it.categoryId }
@@ -325,29 +327,17 @@ fun ConsultorScreen(
             item { MonthlyEvolutionChart(months, hideBalances) }
         }
         if (showAssistantChat) {
-            val universe = AssistantDataUniverse(
-                referenceMonth = java.time.YearMonth.parse(yearMonth),
-                transactions = transactions.map { tx ->
-                    AssistantTxRef(
-                        id = tx.id,
-                        amountCents = tx.amountCents,
-                        direction = runCatching { TransactionDirection.valueOf(tx.direction) }.getOrDefault(TransactionDirection.EXPENSE),
-                        status = runCatching { TransactionStatus.valueOf(tx.status) }.getOrDefault(TransactionStatus.CONFIRMED),
-                        occurredAtEpochMs = tx.occurredAtEpochMs,
-                        zoneOffsetMinutes = tx.zoneOffsetMinutes,
-                        categoryId = tx.categoryId,
-                        subcategoryId = tx.subcategoryId,
-                        counterpartyRaw = tx.counterpartyRaw,
-                        counterpartyNorm = tx.counterpartyNorm,
-                        taxDeductibleKind = tx.taxDeductibleKind,
-                    )
-                },
-                categories = categories.map { AssistantCategoryRef(it.id, it.name, it.parentId) },
-                budgets = snapshot?.budgets.orEmpty(),
-                goals = goals.map { AssistantGoalRef(it.id, it.name, it.currentCents, it.targetCents) },
-                pendingRecurringCents = pendingRecurringCents,
-                pendingInstallmentsCents = pendingInstallmentsCents,
-            )
+            val baseUniverse = remember(yearMonth, categories, snapshot?.budgets, goals, pendingRecurringCents, pendingInstallmentsCents) {
+                AssistantDataUniverse(
+                    referenceMonth = java.time.YearMonth.parse(yearMonth),
+                    transactions = emptyList(),
+                    categories = categories.map { AssistantCategoryRef(it.id, it.name, it.parentId) },
+                    budgets = snapshot?.budgets.orEmpty(),
+                    goals = goals.map { AssistantGoalRef(it.id, it.name, it.currentCents, it.targetCents) },
+                    pendingRecurringCents = pendingRecurringCents,
+                    pendingInstallmentsCents = pendingInstallmentsCents,
+                )
+            }
             assistantChatItems(
                 messages = assistantMessages,
                 inputText = assistantInput,
@@ -360,7 +350,7 @@ fun ConsultorScreen(
                         fromUser = true,
                         text = query,
                     )
-                    val proposedMutation = AssistantMutationCommandParser.tryParse(query, universe)
+                    val proposedMutation = AssistantMutationCommandParser.tryParse(query, baseUniverse)
                     if (proposedMutation != null) {
                         mutationCoordinator.stage(proposedMutation)
                         pendingMutation = proposedMutation
@@ -375,17 +365,27 @@ fun ConsultorScreen(
                         return@assistantChatItems
                     }
 
-                    val byokEnabled = ByokKeyStore.isEnabled(context)
-                    val byokConsented = ByokKeyStore.hasConsent(context)
-                    val byokHasKey = ByokKeyStore.hasKey(context)
-                    if (byokEnabled && byokConsented && byokHasKey) {
-                        assistantMessages = assistantMessages + userMsg
-                        isAssistantBusy = true
-                        scope.launch {
+                    assistantMessages = assistantMessages + userMsg
+                    isAssistantBusy = true
+                    scope.launch {
+                        val queryUniverse = appState.buildAssistantUniverseForQuery(
+                            rawQuery = query,
+                            referenceMonthIso = yearMonth,
+                            context = assistantContext,
+                            categories = categories,
+                            budgets = snapshot?.budgets.orEmpty(),
+                            goals = goals,
+                            pendingRecurringCents = pendingRecurringCents,
+                            pendingInstallmentsCents = pendingInstallmentsCents,
+                        )
+                        val byokEnabled = ByokKeyStore.isEnabled(context)
+                        val byokConsented = ByokKeyStore.hasConsent(context)
+                        val byokHasKey = ByokKeyStore.hasKey(context)
+                        val botMsg = if (byokEnabled && byokConsented && byokHasKey) {
                             val apiKey = ByokKeyStore.readKey(context)
                             val outcome = geminiClient.askOrFallback(
                                 userQuery = query,
-                                universe = universe,
+                                universe = queryUniverse,
                                 context = assistantContext,
                                 consent = OutboundConsentState(
                                     integrationEnabled = true,
@@ -393,28 +393,27 @@ fun ConsultorScreen(
                                 ),
                                 apiKey = apiKey,
                             )
-                            val botMsg = when (outcome) {
+                            when (outcome) {
                                 is ByokOutcome.RemoteAnswer -> AssistantChatMessage(
                                     id = "a-${System.nanoTime()}",
                                     fromUser = false,
                                     title = "IA opcional (BYOK)",
                                     text = outcome.text,
-                                    footer = "Enviado apenas resumo agregado autorizado · Sua chave Gemini",
+                                    footer = "Enviado apenas resumo estruturado autorizado · Sua chave Gemini",
                                 )
                                 is ByokOutcome.FallbackToLocal -> {
                                     assistantContext = outcome.reply.updatedContext
                                     outcome.reply.toChatMessage(footerOverride = outcome.noticePtBr)
                                 }
                             }
-                            assistantMessages = assistantMessages + botMsg
-                            isAssistantBusy = false
+                        } else {
+                            val reply = LocalFinancialAssistant.respond(query, queryUniverse, assistantContext)
+                            assistantContext = reply.updatedContext
+                            reply.toChatMessage()
                         }
-                        return@assistantChatItems
+                        assistantMessages = assistantMessages + botMsg
+                        isAssistantBusy = false
                     }
-
-                    val reply = LocalFinancialAssistant.respond(query, universe, assistantContext)
-                    assistantContext = reply.updatedContext
-                    assistantMessages = assistantMessages + userMsg + reply.toChatMessage()
                 },
                 onClearChat = {
                     voiceController.stopDictation()
@@ -541,7 +540,6 @@ fun ConsultorScreen(
                 taxYear = selectedTaxYear,
                 onSelectTaxYear = { selectedTaxYear = it },
                 appState = appState,
-                transactions = transactions,
                 categories = categories,
                 accounts = accounts,
                 hideBalances = hideBalances,
@@ -638,10 +636,8 @@ fun ConsultorScreen(
 
     if (showExportSheet) {
         ExportReportSheet(
+            appState = appState,
             yearMonthIso = yearMonth,
-            transactions = transactions,
-            categories = categories,
-            accounts = accounts,
             onMessage = appState::showMessage,
             onDismiss = { showExportSheet = false },
         )

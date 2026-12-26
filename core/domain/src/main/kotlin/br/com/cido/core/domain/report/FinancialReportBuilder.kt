@@ -84,16 +84,45 @@ data class FinancialReportData(
  * Uses exact integer cents (`Long`) and basis points (`10_000L = 100,00%`).
  */
 object FinancialReportBuilder {
+    const val MAX_TZ_PADDING_MS: Long = 14L * 3_600_000L
+
+    fun competenceYearMonth(occurredAtEpochMs: Long, zoneOffsetMinutes: Int = -180): YearMonth {
+        val safeOffsetMinutes = zoneOffsetMinutes.coerceIn(-1080, 1080)
+        return YearMonth.from(
+            Instant.ofEpochMilli(occurredAtEpochMs)
+                .atOffset(ZoneOffset.ofTotalSeconds(safeOffsetMinutes * 60)),
+        )
+    }
+
+    fun matchesPeriod(period: ReportPeriod, occurredAtEpochMs: Long, zoneOffsetMinutes: Int = -180): Boolean {
+        val ym = competenceYearMonth(occurredAtEpochMs, zoneOffsetMinutes)
+        return when (period) {
+            is ReportPeriod.Monthly -> ym == period.yearMonth
+            is ReportPeriod.Annual -> ym.year == period.year
+        }
+    }
+
+    fun queryBoundsWithTzPadding(period: ReportPeriod): Pair<Long, Long> {
+        val (start, end) = periodBoundsUtc(period)
+        return (start - MAX_TZ_PADDING_MS) to (end + MAX_TZ_PADDING_MS)
+    }
+
     fun build(
         period: ReportPeriod,
         allTransactions: List<ReportTransactionInput>,
         generatedAtEpochMs: Long = System.currentTimeMillis(),
     ): FinancialReportData {
-        val (startMs, endMs) = periodBoundsUtc(period)
         val filtered = allTransactions
             .filter {
                 it.status == TransactionStatus.CONFIRMED &&
-                    it.occurredAtEpochMs in startMs..endMs
+                    matchesPeriod(period, it.occurredAtEpochMs, it.zoneOffsetMinutes)
+            }
+            .map { tx ->
+                if (tx.direction == TransactionDirection.EXPENSE) {
+                    tx
+                } else {
+                    tx.copy(taxDeductibleKind = null, taxBeneficiaryName = null)
+                }
             }
             .sortedBy { it.occurredAtEpochMs }
 

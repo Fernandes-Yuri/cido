@@ -45,6 +45,7 @@ import br.com.cido.core.domain.model.AdaptiveMetrics
 import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.report.FinancialReportBuilder
 import br.com.cido.core.domain.report.OfflineCsvReportFormatter
 import br.com.cido.core.domain.report.ReportPeriod
 import br.com.cido.core.domain.tax.DeductibleExpenseRecord
@@ -65,7 +66,6 @@ internal fun LazyListScope.irpfItems(
     taxYear: Int,
     onSelectTaxYear: (Int) -> Unit,
     appState: CidoAppState,
-    transactions: List<TransactionEntity>,
     categories: List<CategoryEntity>,
     accounts: List<AccountEntity>,
     hideBalances: Boolean,
@@ -86,7 +86,6 @@ internal fun LazyListScope.irpfItems(
         IrpfContentCard(
             taxYear = taxYear,
             appState = appState,
-            transactions = transactions,
             categories = categories,
             accounts = accounts,
             hideBalances = hideBalances,
@@ -98,7 +97,6 @@ internal fun LazyListScope.irpfItems(
 private fun IrpfContentCard(
     taxYear: Int,
     appState: CidoAppState,
-    transactions: List<TransactionEntity>,
     categories: List<CategoryEntity>,
     accounts: List<AccountEntity>,
     hideBalances: Boolean,
@@ -108,11 +106,14 @@ private fun IrpfContentCard(
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
     val storedProfile by appState.observeTaxYearProfile(taxYear).collectAsState(initial = null)
+    val transactions by remember(appState, taxYear) {
+        appState.observeYearTransactions(taxYear)
+    }.collectAsState(initial = emptyList())
 
     val yearTxs = remember(transactions, taxYear) {
         transactions.filter { tx ->
             tx.status == TransactionStatus.CONFIRMED.name &&
-                AdaptiveMetrics.monthOf(tx.occurredAtEpochMs).year == taxYear
+                FinancialReportBuilder.competenceYearMonth(tx.occurredAtEpochMs, tx.zoneOffsetMinutes).year == taxYear
         }
     }
     val recordedIncomeCents = remember(yearTxs) {

@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
+import br.com.cido.core.data.local.dao.ExtratoCountsRow
 import br.com.cido.core.data.local.CidoInitialSeeder
 import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.data.local.entity.CategoryEntity
@@ -99,10 +101,10 @@ fun ExtratoScreen(
     onAdd: () -> Unit,
     onScan: () -> Unit,
     appState: CidoAppState,
+    yearMonth: String,
     hideBalances: Boolean,
     accounts: List<AccountEntity> = emptyList(),
     categories: List<CategoryEntity>,
-    transactions: List<TransactionEntity>,
     openDuplicates: List<DuplicateCandidateEntity>,
     openShoppingSession: ShoppingSessionEntity? = null,
     openShoppingItems: List<ShoppingSessionItemEntity> = emptyList(),
@@ -119,36 +121,84 @@ fun ExtratoScreen(
     val semantics = CidoTheme.semantics
     val accountMap = remember(accounts) { accounts.associateBy { it.id } }
     val categoryMap = remember(categories) { categories.associateBy { it.id } }
-    val txMap = remember(transactions) { transactions.associateBy { it.id } }
     var searchQuery by remember { mutableStateOf("") }
     var detailTarget by remember { mutableStateOf<TransactionEntity?>(null) }
     var showExportSheet by remember { mutableStateOf(false) }
-
     var selectedAccountId by remember { mutableStateOf<String?>(null) }
-    val searched = remember(transactions, searchQuery, accountMap, categoryMap, selectedAccountId) {
-        val query = PtBrNormalizer.stripAccents(searchQuery).lowercase().trim()
-        transactions.filter { tx ->
-            tx.status != TransactionStatus.MERGED.name &&
-                (selectedAccountId == null || tx.accountId == selectedAccountId) &&
-                (query.isEmpty() || listOfNotNull(tx.counterpartyNorm, tx.counterpartyRaw, tx.notes,
-                    accountMap[tx.accountId]?.name, categoryMap[tx.categoryId]?.name).any {
-                    PtBrNormalizer.stripAccents(it).lowercase().contains(query)
-                })
+
+    val feedLimit by appState.recentFeedLimit.collectAsState()
+    val matchingCategoryIds = remember(searchQuery, categories) {
+        val normQuery = PtBrNormalizer.stripAccents(searchQuery).lowercase().trim()
+        if (normQuery.isEmpty()) {
+            emptyList()
+        } else {
+            categories.filter { cat ->
+                PtBrNormalizer.stripAccents(cat.name).lowercase().contains(normQuery)
+            }.map { it.id }
         }
     }
-    val matchingDuplicates = remember(searched, openDuplicates) {
-        val ids = searched.mapTo(hashSetOf()) { it.id }
-        openDuplicates.filter { it.primaryTxId in ids || it.candidateTxId in ids }
+    val statusFilter = if (selectedFilter == ExtratoFilter.REVIEW) TransactionStatus.PENDING_REVIEW.name else null
+    val directionFilter = when (selectedFilter) {
+        ExtratoFilter.INCOME -> TransactionDirection.INCOME.name
+        ExtratoFilter.EXPENSE -> TransactionDirection.EXPENSE.name
+        else -> null
     }
-    val groups = remember(searched) {
-        mapOf(
-            ExtratoFilter.ALL to searched,
-            ExtratoFilter.REVIEW to searched.filter { it.status == TransactionStatus.PENDING_REVIEW.name },
-            ExtratoFilter.INCOME to searched.filter { it.direction == TransactionDirection.INCOME.name },
-            ExtratoFilter.EXPENSE to searched.filter { it.direction == TransactionDirection.EXPENSE.name },
+    val filteredTxs by remember(appState, selectedAccountId, statusFilter, directionFilter, searchQuery, matchingCategoryIds, feedLimit) {
+        if (selectedFilter == ExtratoFilter.DUPLICATES) {
+            kotlinx.coroutines.flow.flowOf(emptyList())
+        } else {
+            appState.observeExtratoFeed(
+                accountId = selectedAccountId,
+                statusFilter = statusFilter,
+                directionFilter = directionFilter,
+                rawQuery = searchQuery,
+                matchingCategoryIds = matchingCategoryIds,
+                limit = feedLimit,
+            )
+        }
+    }.collectAsState(initial = emptyList())
+    val counts by remember(appState, selectedAccountId, searchQuery, matchingCategoryIds) {
+        appState.observeExtratoCounts(
+            accountId = selectedAccountId,
+            rawQuery = searchQuery,
+            matchingCategoryIds = matchingCategoryIds,
         )
+    }.collectAsState(initial = ExtratoCountsRow(0, 0, 0, 0))
+
+    var duplicateTxMap by remember { mutableStateOf<Map<String, TransactionEntity>>(emptyMap()) }
+    LaunchedEffect(openDuplicates) {
+        val ids = openDuplicates.flatMap { listOf(it.primaryTxId, it.candidateTxId) }.distinct()
+        duplicateTxMap = if (ids.isEmpty()) {
+            emptyMap()
+        } else {
+            appState.listTransactionsByIds(ids).associateBy { it.id }
+        }
     }
-    val filteredTxs = groups[selectedFilter].orEmpty()
+    val matchingDuplicates = remember(duplicateTxMap, openDuplicates, searchQuery, selectedAccountId, accountMap, categoryMap) {
+        val query = PtBrNormalizer.stripAccents(searchQuery).lowercase().trim()
+        openDuplicates.filter { dup ->
+            val p = duplicateTxMap[dup.primaryTxId]
+            val c = duplicateTxMap[dup.candidateTxId]
+            val list = listOfNotNull(p, c)
+            list.any { tx ->
+                (selectedAccountId == null || tx.accountId == selectedAccountId) &&
+                    (query.isEmpty() || listOfNotNull(
+                        tx.counterpartyNorm,
+                        tx.counterpartyRaw,
+                        tx.notes,
+                        accountMap[tx.accountId]?.name,
+                        categoryMap[tx.categoryId]?.name,
+                    ).any { PtBrNormalizer.stripAccents(it).lowercase().contains(query) })
+            }
+        }
+    }
+    val activeFilterTotal = when (selectedFilter) {
+        ExtratoFilter.ALL -> counts.total_all
+        ExtratoFilter.REVIEW -> counts.total_review
+        ExtratoFilter.INCOME -> counts.total_income
+        ExtratoFilter.EXPENSE -> counts.total_expense
+        ExtratoFilter.DUPLICATES -> matchingDuplicates.size
+    }
     val offset = ZoneOffset.ofHours(-3)
     val today = LocalDate.now(offset)
     val days = remember(filteredTxs) {
@@ -209,7 +259,13 @@ fun ExtratoScreen(
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ExtratoFilter.entries.forEach { filter ->
-                    val count = groups[filter]?.size ?: matchingDuplicates.size
+                    val count = when (filter) {
+                        ExtratoFilter.ALL -> counts.total_all
+                        ExtratoFilter.REVIEW -> counts.total_review
+                        ExtratoFilter.INCOME -> counts.total_income
+                        ExtratoFilter.EXPENSE -> counts.total_expense
+                        ExtratoFilter.DUPLICATES -> matchingDuplicates.size
+                    }
                     FilterChip(selected = selectedFilter == filter, onClick = { onSelectFilter(filter) },
                         label = { Text("${filter.label} · $count") }, shape = CircleShape)
                 }
@@ -238,8 +294,8 @@ fun ExtratoScreen(
                 }
             } else {
                 items(matchingDuplicates, key = { it.id }) { dup ->
-                    val primary = txMap[dup.primaryTxId]
-                    val candidate = txMap[dup.candidateTxId]
+                    val primary = duplicateTxMap[dup.primaryTxId]
+                    val candidate = duplicateTxMap[dup.candidateTxId]
                     if (primary != null && candidate != null) {
                         DuplicateComparisonCard(
                             primaryTitle = primary.counterpartyRaw,
@@ -309,6 +365,26 @@ fun ExtratoScreen(
                     }
                 }
             }
+            if (filteredTxs.size < activeFilterTotal) {
+                item(key = "extrato-load-more") {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+                    ) {
+                        Text(
+                            "Mostrando ${filteredTxs.size} de $activeFilterTotal lançamentos",
+                            style = CidoTextStyles.label,
+                            color = neutrals.textSecondary,
+                        )
+                        OutlinedButton(
+                            onClick = { appState.loadMoreExtratoTransactions() },
+                            shape = CidoShapes.control,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = CidoSpacing.minTouchTarget),
+                        ) { Text("Carregar mais lançamentos") }
+                    }
+                }
+            }
         }
     }
 
@@ -333,10 +409,8 @@ fun ExtratoScreen(
 
     if (showExportSheet) {
         ExportReportSheet(
-            yearMonthIso = CidoAppState.currentYearMonthIso(),
-            transactions = transactions,
-            categories = categories,
-            accounts = accounts,
+            appState = appState,
+            yearMonthIso = yearMonth,
             onMessage = appState::showMessage,
             onDismiss = { showExportSheet = false },
         )

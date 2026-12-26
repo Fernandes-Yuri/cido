@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,6 +82,7 @@ import br.com.cido.core.domain.model.CategoryKind
 import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.report.FinancialReportBuilder
 import br.com.cido.ui.state.CidoAppState
 import java.time.YearMonth
 import br.com.cido.core.domain.model.AdaptiveMetrics
@@ -135,12 +137,12 @@ fun ResumoScreen(
 ) {
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
-    val (monthStart, monthEnd) = remember(yearMonth) { CidoAppState.monthBoundsUtc(YearMonth.parse(yearMonth)) }
-    val monthTxs = remember(transactions, monthStart, monthEnd) {
+    val month = remember(yearMonth) { YearMonth.parse(yearMonth) }
+    val monthTxs = remember(transactions, month) {
         transactions.filter {
             it.status != TransactionStatus.MERGED.name &&
                 it.status != TransactionStatus.IGNORED.name &&
-                it.occurredAtEpochMs in monthStart..monthEnd
+                FinancialReportBuilder.competenceYearMonth(it.occurredAtEpochMs, it.zoneOffsetMinutes) == month
         }
     }
     val confirmedTxs = remember(monthTxs) { monthTxs.filter { it.status == TransactionStatus.CONFIRMED.name } }
@@ -156,7 +158,6 @@ fun ResumoScreen(
             .groupBy { it.categoryId }
             .mapValues { (_, list) -> list.sumOf { it.amountCents } }
     }
-    val month = YearMonth.parse(yearMonth)
     val today = java.time.LocalDate.now(java.time.ZoneOffset.ofHours(-3))
     val elapsed = when {
         month == YearMonth.from(today) -> today.dayOfMonth
@@ -164,16 +165,18 @@ fun ResumoScreen(
         else -> 0
     }
     val previousExpense = remember(transactions, month) {
-        val (start, end) = CidoAppState.monthBoundsUtc(month.minusMonths(1))
+        val prevMonth = month.minusMonths(1)
         transactions.filter {
-            it.status == TransactionStatus.CONFIRMED.name && it.direction == TransactionDirection.EXPENSE.name &&
-                it.occurredAtEpochMs in start..end
+            it.status == TransactionStatus.CONFIRMED.name &&
+                it.direction == TransactionDirection.EXPENSE.name &&
+                FinancialReportBuilder.competenceYearMonth(it.occurredAtEpochMs, it.zoneOffsetMinutes) == prevMonth
         }.sumOf { it.amountCents }
     }
     var basket by remember(month) { mutableStateOf<Long?>(null) }
     androidx.compose.runtime.LaunchedEffect(month, transactions, openShoppingSession) {
+        val sinceMs = CidoAppState.monthBoundsUtc(month.minusMonths(1)).first - FinancialReportBuilder.MAX_TZ_PADDING_MS
         basket = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            AdaptiveMetrics.basketChange(appState.loadPriceHistoryContext().history, month)
+            AdaptiveMetrics.basketChange(appState.loadPriceHistoryContext(sinceEpochMs = sinceMs).history, month)
         }
     }
     val freeBalance = remember(month, netBalance, recurringOccurrences, installmentEntries) {
@@ -200,14 +203,9 @@ fun ResumoScreen(
             },
         )
     }
-    val deductibleYearCents = remember(transactions, month.year) {
-        transactions.filter { tx ->
-            tx.status == TransactionStatus.CONFIRMED.name &&
-                tx.direction == TransactionDirection.EXPENSE.name &&
-                !tx.taxDeductibleKind.isNullOrBlank() &&
-                AdaptiveMetrics.monthOf(tx.occurredAtEpochMs).year == month.year
-        }.sumOf { it.amountCents }
-    }
+    val deductibleYearCents by remember(appState, month.year) {
+        appState.observeYearDeductibleTotalCents(month.year)
+    }.collectAsState(initial = 0L)
     val metrics = AdaptiveMetrics.select(
         MonthTotals(month, totalIncome, totalExpense), previousExpense, elapsed,
         spentByCategory.values.maxOrNull() ?: 0L,

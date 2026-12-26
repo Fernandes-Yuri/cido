@@ -31,6 +31,13 @@ data class CategoryTotalRow(
     val total_cents: Long,
 )
 
+data class ExtratoCountsRow(
+    val total_all: Int,
+    val total_review: Int,
+    val total_income: Int,
+    val total_expense: Int,
+)
+
 @Dao
 interface AccountDao {
     @Query("SELECT * FROM accounts WHERE is_archived = 0 ORDER BY name ASC")
@@ -131,11 +138,87 @@ interface TransactionDao {
 
     @Query(
         "SELECT * FROM transactions " +
+            "WHERE status != 'MERGED' " +
+            "AND occurred_at_epoch_ms BETWEEN :startEpochMs AND :endEpochMs " +
+            "ORDER BY occurred_at_epoch_ms DESC",
+    )
+    fun observeNonMergedInPeriod(startEpochMs: Long, endEpochMs: Long): Flow<List<TransactionEntity>>
+
+    @Query(
+        "SELECT * FROM transactions " +
+            "WHERE status != 'MERGED' " +
+            "AND occurred_at_epoch_ms BETWEEN :startEpochMs AND :endEpochMs " +
+            "ORDER BY occurred_at_epoch_ms DESC",
+    )
+    suspend fun listNonMergedInPeriod(startEpochMs: Long, endEpochMs: Long): List<TransactionEntity>
+
+    @Query(
+        "SELECT COALESCE(SUM(amount_cents), 0) FROM transactions " +
+            "WHERE status = 'CONFIRMED' " +
+            "AND direction = 'EXPENSE' " +
+            "AND tax_deductible_kind IN ('HEALTH', 'EDUCATION', 'PGBL', 'ALIMONY_JUDICIAL') " +
+            "AND occurred_at_epoch_ms BETWEEN :startEpochMs AND :endEpochMs",
+    )
+    fun observeDeductibleExpenseSumInPeriod(startEpochMs: Long, endEpochMs: Long): Flow<Long>
+
+    @Query(
+        "SELECT COUNT(*) FROM transactions " +
+            "WHERE status != 'MERGED' " +
+            "AND (:accountId IS NULL OR account_id = :accountId)",
+    )
+    fun observeNonMergedCount(accountId: String? = null): Flow<Int>
+
+    @Query("SELECT * FROM transactions WHERE id IN (:ids)")
+    suspend fun listByIds(ids: List<String>): List<TransactionEntity>
+
+    @Query(
+        "SELECT * FROM transactions " +
+            "WHERE status != 'MERGED' " +
+            "AND (:accountId IS NULL OR account_id = :accountId) " +
+            "AND (:statusFilter IS NULL OR status = :statusFilter) " +
+            "AND (:directionFilter IS NULL OR direction = :directionFilter) " +
+            "AND (:likeQuery = '' OR counterparty_norm LIKE :likeQuery OR LOWER(counterparty_raw) LIKE :likeQuery OR LOWER(COALESCE(notes, '')) LIKE :likeQuery OR (:hasCategoryMatch = 1 AND category_id IN (:matchingCategoryIds))) " +
+            "ORDER BY occurred_at_epoch_ms DESC " +
+            "LIMIT :limit",
+    )
+    fun observeExtratoFeed(
+        accountId: String?,
+        statusFilter: String?,
+        directionFilter: String?,
+        likeQuery: String,
+        hasCategoryMatch: Int,
+        matchingCategoryIds: List<String>,
+        limit: Int,
+    ): Flow<List<TransactionEntity>>
+
+    @Query(
+        "SELECT " +
+            "COUNT(*) AS total_all, " +
+            "COALESCE(SUM(CASE WHEN status = 'PENDING_REVIEW' THEN 1 ELSE 0 END), 0) AS total_review, " +
+            "COALESCE(SUM(CASE WHEN direction = 'INCOME' THEN 1 ELSE 0 END), 0) AS total_income, " +
+            "COALESCE(SUM(CASE WHEN direction = 'EXPENSE' THEN 1 ELSE 0 END), 0) AS total_expense " +
+            "FROM transactions " +
+            "WHERE status != 'MERGED' " +
+            "AND (:accountId IS NULL OR account_id = :accountId) " +
+            "AND (:likeQuery = '' OR counterparty_norm LIKE :likeQuery OR LOWER(counterparty_raw) LIKE :likeQuery OR LOWER(COALESCE(notes, '')) LIKE :likeQuery OR (:hasCategoryMatch = 1 AND category_id IN (:matchingCategoryIds)))",
+    )
+    fun observeExtratoCounts(
+        accountId: String?,
+        likeQuery: String,
+        hasCategoryMatch: Int,
+        matchingCategoryIds: List<String>,
+    ): Flow<ExtratoCountsRow>
+
+    @Query(
+        "SELECT * FROM transactions " +
             "WHERE status IN ('CONFIRMED', 'PENDING_REVIEW') " +
             "AND occurred_at_epoch_ms BETWEEN :startEpochMs AND :endEpochMs " +
             "ORDER BY occurred_at_epoch_ms DESC",
     )
     suspend fun listInPeriod(startEpochMs: Long, endEpochMs: Long): List<TransactionEntity>
+
+    @Upsert
+    suspend fun upsertAll(transactions: List<TransactionEntity>)
 
     @Query("SELECT * FROM transactions WHERE status = :status ORDER BY occurred_at_epoch_ms DESC")
     fun observeByStatus(status: String): Flow<List<TransactionEntity>>
@@ -313,6 +396,32 @@ interface ShoppingSessionDao {
         """,
     )
     suspend fun getCompletedHistoryItems(limit: Int = 1000): List<ShoppingHistoryRow>
+
+    @Query(
+        """
+        SELECT
+            i.id AS itemId,
+            i.session_id AS sessionId,
+            s.store_name AS storeName,
+            i.label AS label,
+            i.brand_raw AS brandRaw,
+            i.brand_norm AS brandNorm,
+            i.canonical_product_key AS canonicalProductKey,
+            i.dosage_mcg AS dosageMcg,
+            i.dosage_unit AS dosageUnit,
+            i.mass_mg AS massMg,
+            i.volume_micro_l AS volumeMicroL,
+            i.pack_count AS packCount,
+            i.is_per_kg AS isPerKg,
+            i.unit_price_cents AS unitPriceCents,
+            i.created_at AS createdAt
+        FROM shopping_session_items i
+        INNER JOIN shopping_sessions s ON s.id = i.session_id
+        WHERE s.status = 'COMPLETED' AND i.created_at >= :sinceEpochMs
+        ORDER BY i.created_at DESC
+        """,
+    )
+    suspend fun listCompletedHistoryItemsSince(sinceEpochMs: Long = 0L): List<ShoppingHistoryRow>
 
     @Query("SELECT DISTINCT brand_norm FROM shopping_session_items WHERE brand_norm IS NOT NULL AND brand_norm != ''")
     suspend fun getDistinctBrands(): List<String>

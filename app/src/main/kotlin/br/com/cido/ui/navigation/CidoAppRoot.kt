@@ -385,7 +385,12 @@ private fun CidoMainScaffold(
         appState.ensureRecurringOccurrencesForMonth(yearMonth)
     }
     val categories by appState.categories.collectAsState(initial = emptyList())
-    val transactions by appState.transactions.collectAsState(initial = emptyList())
+    val monthWindowTransactions by remember(appState, yearMonth) {
+        appState.observeMonthWindowTransactions(yearMonth)
+    }.collectAsState(initial = emptyList())
+    val sixMonthTransactions by remember(appState, yearMonth) {
+        appState.observeSixMonthChartTransactions(yearMonth)
+    }.collectAsState(initial = emptyList())
     val budgets by appState.budgets.collectAsState(initial = emptyList())
     val goals by appState.goals.collectAsState(initial = emptyList())
     val openDuplicates by appState.openDuplicates.collectAsState(initial = emptyList())
@@ -446,7 +451,7 @@ private fun CidoMainScaffold(
                         hideBalances = activeProfile.hideBalancesDefault,
                         flagSecureEnabled = activeProfile.flagSecureEnabled,
                         categories = categories,
-                        transactions = transactions,
+                        transactions = monthWindowTransactions,
                         budgets = budgets,
                         goals = goals,
                         accounts = allAccounts,
@@ -525,10 +530,10 @@ private fun CidoMainScaffold(
                         onAdd = { onShowFabMenuChange(true) },
                         onScan = { onShowOcrScannerChange(true) },
                         appState = appState,
+                        yearMonth = yearMonth,
                         hideBalances = activeProfile.hideBalancesDefault,
                         accounts = allAccounts,
                         categories = categories,
-                        transactions = transactions,
                         openDuplicates = openDuplicates,
                         openShoppingSession = openShoppingSession,
                         openShoppingItems = openShoppingItems,
@@ -552,7 +557,7 @@ private fun CidoMainScaffold(
                     )
 
                     CidoTab.CONSULTOR -> ConsultorScreen(
-                        transactions = transactions,
+                        transactions = sixMonthTransactions,
                         appState = appState,
                         yearMonth = yearMonth,
                         hideBalances = activeProfile.hideBalancesDefault,
@@ -567,7 +572,7 @@ private fun CidoMainScaffold(
                             .filter { it.invoiceYearMonth == yearMonth && it.status == "OPEN" && it.reconciledTransactionId == null }
                             .sumOf { it.amountCents },
                         openDuplicatesCount = openDuplicates.size,
-                        refreshKey = transactions.size + budgets.size,
+                        refreshKey = sixMonthTransactions.size + budgets.size,
                         assistantResetSignal = assistantResetSignal,
                     )
 
