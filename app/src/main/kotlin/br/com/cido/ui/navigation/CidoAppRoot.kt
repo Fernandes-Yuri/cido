@@ -78,6 +78,8 @@ import br.com.cido.ui.resumo.ResumoScreen
 import br.com.cido.ui.state.CidoAppState
 import br.com.cido.ui.state.PendingCsvImport
 import br.com.cido.ui.state.PendingOfxImport
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 enum class CidoTab(val label: String) {
@@ -92,6 +94,8 @@ fun CidoAppRoot(
     container: AppContainer,
     activity: FragmentActivity,
     onFlagSecureChanged: (Boolean) -> Unit,
+    pendingShortcutAction: StateFlow<String?> = remember { MutableStateFlow(null) },
+    onConsumeShortcutAction: () -> Unit = {},
 ) {
     val appState = remember(container) { CidoAppState(container) }
     val scope = rememberCoroutineScope()
@@ -255,6 +259,25 @@ fun CidoAppRoot(
             }
 
             else -> {
+                val shortcutAction by pendingShortcutAction.collectAsState()
+                LaunchedEffect(shortcutAction) {
+                    when (shortcutAction) {
+                        "br.com.cido.OPEN_OCR" -> {
+                            openScannerInCart = false
+                            showOcrScanner = true
+                            onConsumeShortcutAction()
+                        }
+                        "br.com.cido.OPEN_MANUAL" -> {
+                            showManualDialog = true
+                            onConsumeShortcutAction()
+                        }
+                        "br.com.cido.BACKUP" -> {
+                            openBackup = true
+                            currentTab = CidoTab.COFRE
+                            onConsumeShortcutAction()
+                        }
+                    }
+                }
                 CidoMainScaffold(
                     appState = appState,
                     activeProfile = profile!!,

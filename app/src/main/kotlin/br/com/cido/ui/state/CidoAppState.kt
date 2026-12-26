@@ -81,6 +81,7 @@ import br.com.cido.di.AppContainer
 import br.com.cido.importing.OfflineReceiptExtractor
 import br.com.cido.nls.NlsDiagnosticEvent
 import br.com.cido.nls.NlsDiagnosticLogStore
+import br.com.cido.widget.CidoBalanceWidgetProvider
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.time.Instant
@@ -279,6 +280,7 @@ class CidoAppState(
         val db = container.database
         val current = db.localProfileDao().get() ?: return@withContext
         db.localProfileDao().upsert(transform(current).copy(updatedAt = System.currentTimeMillis()))
+        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
     suspend fun toggleHideBalances() = updateProfile { it.copy(hideBalancesDefault = !it.hideBalancesDefault) }
@@ -531,6 +533,7 @@ class CidoAppState(
             nowEpochMs = now,
         )
         _statusMessage.value = "Lançamento salvo."
+        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
         result
     }
 
@@ -599,11 +602,13 @@ class CidoAppState(
         } else {
             "Lançamento atualizado."
         }
+        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
     suspend fun deleteTransaction(transactionId: String) = withContext(Dispatchers.IO) {
         container.database.transactionDao().deleteById(transactionId)
         _statusMessage.value = "Lançamento excluído."
+        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
     suspend fun reclassifyTransaction(

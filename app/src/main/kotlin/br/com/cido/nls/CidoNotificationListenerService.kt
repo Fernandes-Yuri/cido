@@ -191,6 +191,7 @@ class CidoNotificationListenerService : NotificationListenerService() {
                 }
                 if (effectiveStatus == TransactionStatus.CONFIRMED) {
                     db.notificationAllowlistDao().incrementAccepted(pkg, now)
+                    br.com.cido.widget.CidoBalanceWidgetProvider.requestUpdate(applicationContext)
                     diagStore.append(
                         NlsDiagnosticEvent(
                             timestampMs = now,

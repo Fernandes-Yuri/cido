@@ -17,5 +17,8 @@
 # Google Play Services Auth (opt-in drive.appdata OAuth only, isolated in :app)
 -keep class com.google.android.gms.auth.** { *; }
 
+# Android home screen widget (RemoteViews / AppWidgetProvider)
+-keep class br.com.cido.widget.** { *; }
+
 # Kotlin Coroutines
 -dontwarn kotlinx.coroutines.**

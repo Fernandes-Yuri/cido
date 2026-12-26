@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">Cido</string>
     <string name="nls_service_label">Cido — Captura opcional de notificações</string>
+    <string name="widget_description">Saldo mensal mascarável e atalhos rápidos do Cido</string>
 </resources>
