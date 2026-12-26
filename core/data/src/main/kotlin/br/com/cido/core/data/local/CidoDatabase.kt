@@ -16,6 +16,7 @@ import br.com.cido.core.data.local.dao.NotificationAllowlistDao
 import br.com.cido.core.data.local.dao.ProductAliasDao
 import br.com.cido.core.data.local.dao.RecurringDao
 import br.com.cido.core.data.local.dao.ShoppingSessionDao
+import br.com.cido.core.data.local.dao.TaxYearProfileDao
 import br.com.cido.core.data.local.dao.TransactionDao
 import br.com.cido.core.data.local.dao.TransactionSourceDao
 import br.com.cido.core.data.local.entity.AccountEntity
@@ -35,6 +36,7 @@ import br.com.cido.core.data.local.entity.RecurringBillEntity
 import br.com.cido.core.data.local.entity.RecurringOccurrenceEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.cido.core.data.local.entity.TaxYearProfileEntity
 import br.com.cido.core.data.local.entity.TransactionEntity
 import br.com.cido.core.data.local.entity.TransactionSourceEntity
 
@@ -66,6 +68,7 @@ import br.com.cido.core.data.local.entity.TransactionSourceEntity
         InstallmentEntryEntity::class,
         RecurringBillEntity::class,
         RecurringOccurrenceEntity::class,
+        TaxYearProfileEntity::class,
     ],
     version = CidoDatabase.CURRENT_SCHEMA_VERSION,
     exportSchema = true,
@@ -87,9 +90,10 @@ abstract class CidoDatabase : RoomDatabase() {
     abstract fun backupHistoryDao(): BackupHistoryDao
     abstract fun installmentDao(): InstallmentDao
     abstract fun recurringDao(): RecurringDao
+    abstract fun taxYearProfileDao(): TaxYearProfileDao
 
     companion object {
         const val DATABASE_NAME = "cido.db"
-        const val CURRENT_SCHEMA_VERSION = 7
+        const val CURRENT_SCHEMA_VERSION = 8
     }
 }

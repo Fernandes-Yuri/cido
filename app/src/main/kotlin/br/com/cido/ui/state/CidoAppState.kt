@@ -27,6 +27,7 @@ import br.com.cido.core.domain.recurring.RecurrenceFrequency
 import br.com.cido.core.domain.recurring.RecurrenceSeriesStatus
 import br.com.cido.recurring.RecurringReminderScheduler
 import br.com.cido.core.data.local.entity.LocalProfileEntity
+import br.com.cido.core.data.local.entity.MerchantRuleEntity
 import br.com.cido.core.data.local.entity.NotificationAllowlistEntity
 import br.com.cido.core.data.local.entity.ProductAliasEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionEntity
@@ -38,6 +39,7 @@ import br.com.cido.core.data.repository.IngestTransactionRequest
 import br.com.cido.core.data.repository.CidoRepository
 import br.com.cido.core.domain.model.BackupDestination
 import br.com.cido.core.domain.model.CategoryBudgetSnapshot
+import br.com.cido.core.domain.model.CategoryKind
 import br.com.cido.core.domain.model.DuplicateStatus
 import br.com.cido.core.domain.model.EntityId
 import br.com.cido.core.domain.model.ExactMoneyMath
@@ -47,6 +49,7 @@ import br.com.cido.core.domain.model.OcrPriceCandidate
 import br.com.cido.core.domain.model.OcrPricePreference
 import br.com.cido.core.domain.model.PriceKind
 import br.com.cido.core.domain.model.RuleExplanation
+import br.com.cido.core.domain.model.RuleMatchType
 import br.com.cido.core.domain.model.RuleSource
 import br.com.cido.core.domain.model.ShoppingSessionStatus
 import br.com.cido.core.domain.model.SourceType
@@ -166,6 +169,12 @@ class CidoAppState(
     }
     val categories: Flow<List<CategoryEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.categoryDao().observeActive()
+    }
+    val allCategories: Flow<List<CategoryEntity>> = readyDatabaseGeneration.flatMapLatest {
+        container.database.categoryDao().observeAll()
+    }
+    val merchantRules: Flow<List<MerchantRuleEntity>> = readyDatabaseGeneration.flatMapLatest {
+        container.database.merchantRuleDao().observeAll()
     }
     val transactions: Flow<List<TransactionEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.transactionDao().observeRecent(limit = 500)
@@ -660,6 +669,117 @@ class CidoAppState(
     suspend fun deleteGoal(goalId: String) = withContext(Dispatchers.IO) {
         container.database.goalDao().deleteById(goalId)
         _statusMessage.value = "Meta excluída."
+    }
+
+    suspend fun saveCategory(
+        existingId: String?,
+        name: String,
+        kind: CategoryKind,
+        parentId: String?,
+        iconKey: String,
+    ): String = withContext(Dispatchers.IO) {
+        val cleanName = name.trim()
+        require(cleanName.isNotEmpty()) { "Informe um nome para a categoria." }
+        val dao = container.database.categoryDao()
+        val existing = existingId?.let { dao.getById(it) }
+        val all = dao.listAll()
+        val resolvedParentId = parentId?.trim()?.takeIf { it.isNotEmpty() && it != existingId }
+        if (resolvedParentId != null) {
+            val parent = all.firstOrNull { it.id == resolvedParentId }
+                ?: throw IllegalArgumentException("Categoria principal não encontrada.")
+            require(parent.parentId == null) { "O Cido permite no máximo 2 níveis de categorias." }
+            require(parent.kind == kind.name) { "A subcategoria deve ter o mesmo tipo da categoria principal." }
+            if (existing != null && all.any { it.parentId == existing.id }) {
+                throw IllegalArgumentException("Categorias que já possuem subcategorias não podem virar subcategoria.")
+            }
+        }
+        val nextSortOrder = existing?.sortOrder ?: ((all.maxOfOrNull { it.sortOrder } ?: 0) + 1)
+        val id = existing?.id ?: EntityId.newUuidV4()
+        dao.upsert(
+            CategoryEntity(
+                id = id,
+                parentId = resolvedParentId,
+                name = cleanName,
+                kind = existing?.takeIf { it.isSystem }?.kind ?: kind.name,
+                iconKey = iconKey.ifBlank { "dots" },
+                sortOrder = nextSortOrder,
+                isSystem = existing?.isSystem ?: false,
+                isArchived = existing?.isArchived ?: false,
+            ),
+        )
+        _statusMessage.value = if (existing == null) "Categoria criada." else "Categoria atualizada."
+        id
+    }
+
+    suspend fun setCategoryArchived(categoryId: String, archived: Boolean): Boolean = withContext(Dispatchers.IO) {
+        val dao = container.database.categoryDao()
+        val target = dao.getById(categoryId) ?: return@withContext false
+        if (archived && target.parentId == null) {
+            val activeTopLevelSameKind = dao.listAll().filter {
+                !it.isArchived && it.parentId == null && it.kind == target.kind
+            }
+            if (activeTopLevelSameKind.size <= 1) {
+                _statusMessage.value = "Mantenha ao menos uma categoria ativa desse tipo."
+                return@withContext false
+            }
+        }
+        dao.setArchived(categoryId, archived)
+        _statusMessage.value = if (archived) {
+            "Categoria arquivada. Lançamentos antigos preservados."
+        } else {
+            "Categoria reativada."
+        }
+        true
+    }
+
+    suspend fun saveMerchantRule(
+        existingId: String?,
+        pattern: String,
+        matchType: RuleMatchType,
+        categoryId: String,
+        subcategoryId: String?,
+        priority: Int,
+        isEnabled: Boolean = true,
+    ): String = withContext(Dispatchers.IO) {
+        val cleanPattern = if (matchType == RuleMatchType.REGEX) {
+            val trimmed = pattern.trim()
+            require(trimmed.isNotEmpty()) { "Informe a expressão regular." }
+            runCatching { Regex(trimmed, RegexOption.IGNORE_CASE) }
+                .onFailure { throw IllegalArgumentException("Expressão regular inválida.") }
+            trimmed
+        } else {
+            val normalized = PtBrNormalizer.normalizeCounterparty(pattern)
+            require(normalized.isNotEmpty()) { "Informe um texto para a regra." }
+            normalized
+        }
+        val dao = container.database.merchantRuleDao()
+        val existing = existingId?.let { dao.getById(it) }
+        val id = existing?.id ?: EntityId.newUuidV4()
+        dao.upsert(
+            MerchantRuleEntity(
+                id = id,
+                pattern = cleanPattern,
+                matchType = matchType.name,
+                categoryId = categoryId,
+                subcategoryId = subcategoryId,
+                source = existing?.source ?: RuleSource.USER.name,
+                priority = priority.coerceIn(0, 1_000),
+                hitCount = existing?.hitCount ?: 0,
+                isEnabled = isEnabled,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        _statusMessage.value = if (existing == null) "Regra salva." else "Regra atualizada."
+        id
+    }
+
+    suspend fun toggleMerchantRule(ruleId: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        container.database.merchantRuleDao().setEnabled(ruleId, enabled, System.currentTimeMillis())
+    }
+
+    suspend fun deleteMerchantRule(ruleId: String) = withContext(Dispatchers.IO) {
+        container.database.merchantRuleDao().deleteById(ruleId)
+        _statusMessage.value = "Regra excluída."
     }
 
     suspend fun contributeToGoal(goal: GoalEntity, addCents: Long) = withContext(Dispatchers.IO) {

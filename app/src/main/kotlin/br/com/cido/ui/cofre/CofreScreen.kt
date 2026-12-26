@@ -26,6 +26,7 @@ import br.com.cido.ui.state.CidoAppState
 
 private enum class Section(val title: String, val icon: ImageVector) {
     STYLE("Estúdio de Aparência", CidoIcons.Summary),
+    CATEGORIES_RULES("Categorias e regras", CidoIcons.Statement),
     BACKUP("Backup e Google Drive", CidoIcons.Vault),
     BANKS("Bancos e notificações", CidoIcons.Cards),
     SECURITY("Segurança, OCR e privacidade", CidoIcons.Secure),
@@ -49,6 +50,7 @@ fun CofreScreen(
     BackHandler(enabled = section != null, onBack = back)
     when (section) {
         Section.STYLE -> AppearanceStudioScreen(appState, profile, back)
+        Section.CATEGORIES_RULES -> CategoriesAndRulesScreen(appState, back)
         Section.BACKUP -> BackupScreen(appState, back)
         Section.BANKS -> BanksScreen(appState, profile, back)
         Section.SECURITY -> SecurityScreen(appState, profile, back)
@@ -116,6 +118,7 @@ private fun VaultHub(appState: CidoAppState, profile: LocalProfileEntity, open: 
                             Text(entry.title, style = CidoTextStyles.body)
                             val subtitle = when (entry) {
                                 Section.STYLE -> "${appearance.fixedAtmosphere?.label ?: "Sistema"} · ${appearance.experience.label}"
+                                Section.CATEGORIES_RULES -> "Taxonomia própria e regras aprendidas"
                                 Section.BACKUP -> drive
                                 Section.BANKS -> capture
                                 Section.SECURITY -> if (profile.flagSecureEnabled) "Tela protegida" else "Capturas permitidas"

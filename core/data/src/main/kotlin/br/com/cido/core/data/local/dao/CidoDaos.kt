@@ -21,6 +21,7 @@ import br.com.cido.core.data.local.entity.RecurringBillEntity
 import br.com.cido.core.data.local.entity.RecurringOccurrenceEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.cido.core.data.local.entity.TaxYearProfileEntity
 import br.com.cido.core.data.local.entity.TransactionEntity
 import br.com.cido.core.data.local.entity.TransactionSourceEntity
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +63,9 @@ interface CategoryDao {
     @Query("SELECT * FROM categories WHERE is_archived = 0 ORDER BY sort_order ASC, name ASC")
     fun observeActive(): Flow<List<CategoryEntity>>
 
+    @Query("SELECT * FROM categories ORDER BY is_archived ASC, sort_order ASC, name ASC")
+    fun observeAll(): Flow<List<CategoryEntity>>
+
     @Query("SELECT * FROM categories ORDER BY sort_order ASC, name ASC")
     suspend fun listAll(): List<CategoryEntity>
 
@@ -76,6 +80,9 @@ interface CategoryDao {
 
     @Query("UPDATE categories SET is_archived = 1 WHERE id = :id")
     suspend fun archive(id: String)
+
+    @Query("UPDATE categories SET is_archived = :archived WHERE id = :id")
+    suspend fun setArchived(id: String, archived: Boolean)
 }
 
 @Dao
@@ -349,6 +356,9 @@ interface MerchantRuleDao {
     @Query("SELECT * FROM merchant_rules ORDER BY source ASC, priority DESC")
     fun observeAll(): Flow<List<MerchantRuleEntity>>
 
+    @Query("SELECT * FROM merchant_rules WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): MerchantRuleEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(rule: MerchantRuleEntity)
 
@@ -357,6 +367,9 @@ interface MerchantRuleDao {
 
     @Query("UPDATE merchant_rules SET is_enabled = :enabled, updated_at = :updatedAt WHERE id = :id")
     suspend fun setEnabled(id: String, enabled: Boolean, updatedAt: Long)
+
+    @Query("DELETE FROM merchant_rules WHERE id = :id")
+    suspend fun deleteById(id: String)
 }
 
 @Dao
@@ -501,4 +514,19 @@ interface RecurringDao {
             "WHERE bill_id = :billId AND status = 'PENDING'",
     )
     suspend fun updatePendingOccurrencesAmount(billId: String, newAmountCents: Long, updatedAt: Long)
+}
+
+@Dao
+interface TaxYearProfileDao {
+    @Query("SELECT * FROM tax_year_profiles WHERE tax_year = :taxYear LIMIT 1")
+    fun observe(taxYear: Int): Flow<TaxYearProfileEntity?>
+
+    @Query("SELECT * FROM tax_year_profiles WHERE tax_year = :taxYear LIMIT 1")
+    suspend fun get(taxYear: Int): TaxYearProfileEntity?
+
+    @Query("SELECT * FROM tax_year_profiles ORDER BY tax_year DESC")
+    suspend fun listAll(): List<TaxYearProfileEntity>
+
+    @Upsert
+    suspend fun upsert(profile: TaxYearProfileEntity)
 }

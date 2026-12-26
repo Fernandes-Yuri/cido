@@ -434,7 +434,42 @@ object CidoMigrations {
         }
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+    val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP INDEX IF EXISTS `idx_tx_sources_source_external_unique`")
+
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `tax_deductible_kind` TEXT")
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `provider_tax_id` TEXT")
+            db.execSQL("ALTER TABLE `transactions` ADD COLUMN `tax_beneficiary_name` TEXT")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_transactions_tax_deductible` " +
+                    "ON `transactions` (`tax_deductible_kind`, `occurred_at_epoch_ms`)",
+            )
+
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `tax_year_profiles` (" +
+                    "`tax_year` INTEGER NOT NULL, " +
+                    "`taxable_income_cents` INTEGER NOT NULL DEFAULT 0, " +
+                    "`use_recorded_income` INTEGER NOT NULL DEFAULT 1, " +
+                    "`withheld_tax_cents` INTEGER NOT NULL DEFAULT 0, " +
+                    "`dependents_count` INTEGER NOT NULL DEFAULT 0, " +
+                    "`dependents_names_json` TEXT, " +
+                    "`inss_official_contribution_cents` INTEGER NOT NULL DEFAULT 0, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`tax_year`))",
+            )
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(
+        MIGRATION_1_2,
+        MIGRATION_2_3,
+        MIGRATION_3_4,
+        MIGRATION_4_5,
+        MIGRATION_5_6,
+        MIGRATION_6_7,
+        MIGRATION_7_8,
+    )
 }
 
 /**

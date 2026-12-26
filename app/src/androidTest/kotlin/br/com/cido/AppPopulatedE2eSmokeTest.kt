@@ -117,7 +117,11 @@ class AppPopulatedE2eSmokeTest {
                             themePreset = if (dark) "DEEP_EMERALD" else "SOBER_PLUM",
                         ))
                     }
-                    await(if (dark) "Olá, Noite" else "Olá, Casa")
+                    val expectedSuffix = if (dark) ", Noite" else ", Casa"
+                    compose.waitUntil(timeoutMillis = 20_000) {
+                        compose.onAllNodesWithText(expectedSuffix, substring = true).fetchSemanticsNodes().isNotEmpty()
+                    }
+                    compose.waitForIdle()
                     record("$mode-02-resumo")
                     compose.onNodeWithTag("resumo-list").performScrollToNode(hasText("Taxa de poupança"))
                     compose.onNodeWithText("Taxa de poupança").assertIsDisplayed()

@@ -20,17 +20,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.com.cido.core.designsystem.components.*
 import br.com.cido.core.designsystem.theme.*
+import br.com.cido.core.domain.model.GreetingFormatter
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.recurring.FreeBalanceBreakdown
+import java.time.LocalTime
+import java.time.ZoneOffset
 
 @Composable
 internal fun ResumoHeading(
     name: String?, month: String, hidden: Boolean, secure: Boolean,
     previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, organize: () -> Unit,
 ) {
+    val currentHour = remember { LocalTime.now(ZoneOffset.ofHours(-3)).hour }
+    val greeting = remember(name, currentHour) { GreetingFormatter.format(name, currentHour) }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Olá, ${name?.takeIf { it.isNotBlank() } ?: "Cido"}", Modifier.weight(1f),
+            Text(greeting, Modifier.weight(1f),
                 style = CidoTextStyles.headline, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (secure) Icon(CidoIcons.Secure, "Proteção de tela ativa", Modifier.size(18.dp),
                 tint = CidoTheme.neutrals.textSecondary)
