@@ -25,7 +25,9 @@ object OfflineCsvReportFormatter {
                 TransactionDirection.TRANSFER -> "Transferência"
             }
             val signedCents = if (tx.direction == TransactionDirection.EXPENSE) -tx.amountCents else tx.amountCents
-            val amountStr = PtBrNormalizer.formatMoneyCents(signedCents, includeSymbol = false).replace(".", "")
+            val amountStr = PtBrNormalizer.formatMoneyCents(signedCents, includeSymbol = false)
+                .replace(".", "")
+                .replace("−", "-")
             appendLine(
                 listOf(
                     date,
