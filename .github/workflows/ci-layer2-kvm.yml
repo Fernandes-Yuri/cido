@@ -4,6 +4,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'app/**'
+      - 'core/domain/**'
       - 'core/data/**'
       - 'core/vault/**'
       - 'fixtures/vault/**'
@@ -62,4 +64,4 @@ jobs:
           disable-animations: true
           script: |
             ./gradlew :core:data:connectedDebugAndroidTest :core:vault:connectedDebugAndroidTest --no-daemon --stacktrace
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=br.com.cido.vault.AutoScheduleDeviceTest,br.com.cido.LauncherIconTest,br.com.cido.AppPopulatedE2eSmokeTest,br.com.cido.assistant.ByokKeyStoreDeviceTest --no-daemon --stacktrace
+            ./gradlew :app:connectedDebugAndroidTest --no-daemon --stacktrace

@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,9 +164,9 @@ fun CidoAppRoot(
         onDispose { processLifecycle.removeObserver(observer) }
     }
 
-    var openBackup by remember { mutableStateOf(activity.intent.action == "br.com.cido.BACKUP") }
-    var currentTab by remember { mutableStateOf(if (activity.intent.action == "br.com.cido.BACKUP") CidoTab.COFRE else CidoTab.RESUMO) }
-    var extratoFilter by remember { mutableStateOf(ExtratoFilter.ALL) }
+    var openBackup by rememberSaveable { mutableStateOf(activity.intent.action == "br.com.cido.BACKUP") }
+    var currentTab by rememberSaveable { mutableStateOf(if (activity.intent.action == "br.com.cido.BACKUP") CidoTab.COFRE else CidoTab.RESUMO) }
+    var extratoFilter by rememberSaveable { mutableStateOf(ExtratoFilter.ALL) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
     var showOcrScanner by remember { mutableStateOf(false) }

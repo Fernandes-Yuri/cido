@@ -1,6 +1,10 @@
 package br.com.cido
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.view.WindowManager
 import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -15,7 +19,11 @@ import br.com.cido.core.data.repository.CidoRepository
 import br.com.cido.core.data.repository.IngestTransactionRequest
 import br.com.cido.core.domain.model.SourceType
 import br.com.cido.core.domain.model.TransactionDirection
+import br.com.cido.core.domain.model.TransactionStatus
+import br.com.cido.core.domain.report.ReportTransactionInput
+import br.com.cido.core.domain.report.TaxDossierBuilder
 import br.com.cido.di.AppContainer
+import br.com.cido.reporting.OfflinePdfReportRenderer
 import br.com.cido.ui.navigation.CidoAppRoot
 import br.com.cido.ui.state.CidoAppState
 import java.io.File
@@ -149,6 +157,12 @@ class AppPopulatedE2eSmokeTest {
                     compose.onNodeWithText("Dossiê PDF").assertIsDisplayed()
                     record("$mode-08-irpf")
                     list.performScrollToIndex(1)
+                    tap("Relatórios PDF/CSV")
+                    await("Relatórios offline")
+                    record("$mode-08b-relatorios")
+                    tap("Fechar")
+                    await("Consultor Local")
+                    list.performScrollToIndex(1)
                     tap("Saldo do mês")
                     compose.waitForIdle()
                     tab("Cofre")
@@ -164,8 +178,64 @@ class AppPopulatedE2eSmokeTest {
                     record("$mode-11-categorias-regras")
                     tap("‹ Cofre")
                     await("Saúde do cofre")
+                    tap("Segurança, OCR e privacidade")
+                    await("Assistente & IA opcional (BYOK)")
+                    record("$mode-12-seguranca-byok")
+                    tap("‹ Cofre")
+                    await("Saúde do cofre")
                     tab("Resumo")
                     await("Saldo do mês")
+                }
+                if (capture) {
+                    val sampleInputs = listOf(
+                        ReportTransactionInput(
+                            id = "d1",
+                            occurredAtEpochMs = 1_769_904_000_000L,
+                            amountCents = 85_000L,
+                            direction = TransactionDirection.EXPENSE,
+                            status = TransactionStatus.CONFIRMED,
+                            counterpartyRaw = "Clínica Saúde Total São Lucas Ltda",
+                            categoryName = "Saúde",
+                            accountName = "Conta Principal",
+                            taxDeductibleKind = "HEALTH",
+                            providerTaxId = "11222333000181",
+                            taxBeneficiaryName = "Titular",
+                        ),
+                        ReportTransactionInput(
+                            id = "d2",
+                            occurredAtEpochMs = 1_772_323_200_000L,
+                            amountCents = 420_000L,
+                            direction = TransactionDirection.EXPENSE,
+                            status = TransactionStatus.CONFIRMED,
+                            counterpartyRaw = "Faculdade Exemplo de Engenharia Aplicada",
+                            categoryName = "Educação",
+                            accountName = "Conta Principal",
+                            taxDeductibleKind = "EDUCATION",
+                            providerTaxId = null,
+                            taxBeneficiaryName = "Dependente Sintético",
+                        ),
+                    )
+                    val dossier = TaxDossierBuilder.build(2026, sampleInputs, taxableIncomeReferenceCents = 12_000_000L)
+                    val dir = requireNotNull(context.getExternalFilesDir("audit"))
+                    val pdfFile = File(dir, "audit-dossier-preview.pdf")
+                    pdfFile.outputStream().use { out -> OfflinePdfReportRenderer.renderTaxDossier(dossier, out) }
+                    ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                        PdfRenderer(pfd).use { renderer ->
+                            renderer.openPage(0).use { page ->
+                                val bmp = Bitmap.createBitmap(page.width * 2, page.height * 2, Bitmap.Config.ARGB_8888)
+                                try {
+                                    Canvas(bmp).drawColor(Color.WHITE)
+                                    page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                    File(dir, "13-dossie-fiscal-pdf-page1.png").outputStream().use { out ->
+                                        check(bmp.compress(Bitmap.CompressFormat.PNG, 100, out))
+                                    }
+                                } finally {
+                                    bmp.recycle()
+                                }
+                            }
+                        }
+                    }
+                    pdfFile.delete()
                 }
             }
         } finally {

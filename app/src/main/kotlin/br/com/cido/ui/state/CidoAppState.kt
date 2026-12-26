@@ -491,6 +491,7 @@ class CidoAppState(
                 updatedAt = now,
             ),
         )
+        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
     suspend fun updateProfile(transform: (LocalProfileEntity) -> LocalProfileEntity) = withContext(Dispatchers.IO) {
@@ -599,6 +600,9 @@ class CidoAppState(
             } else {
                 "Nenhuma parcela aberta nesta fatura."
             }
+            if (txId != null) {
+                CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+            }
         }
 
     suspend fun updateFutureInstallments(planId: String, newAmountCents: Long) = withContext(Dispatchers.IO) {
@@ -694,6 +698,9 @@ class CidoAppState(
                 if (existingTxId != null) "Conta fixa conciliada sem duplicação." else "Conta fixa marcada como paga."
             } else {
                 "Não foi possível atualizar a ocorrência."
+            }
+            if (txId != null) {
+                CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
             }
         }
 
@@ -890,6 +897,7 @@ class CidoAppState(
     suspend fun mergeDuplicate(candidateId: String, keepPrimary: Boolean = true) = withContext(Dispatchers.IO) {
         container.repository.mergeDuplicatePair(candidateId, keepPrimary)
         _statusMessage.value = "Lançamentos mesclados sem perda de origem."
+        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
     suspend fun resolveDuplicate(candidateId: String, resolution: DuplicateStatus) = withContext(Dispatchers.IO) {
@@ -1279,6 +1287,7 @@ class CidoAppState(
         )
         if (txId != null) {
             _statusMessage.value = "Compra registrada no extrato."
+            CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
         } else {
             _statusMessage.value = "Adicione ao menos um item antes de finalizar."
         }
@@ -1347,6 +1356,7 @@ class CidoAppState(
         }
         val summary = ImportSummary(inserted, discarded, probables, preview.parsed.skippedRows)
         _statusMessage.value = "OFX importado: $inserted novos, $discarded já existentes, $probables para revisar."
+        if (inserted > 0) CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
         summary
     }
 
@@ -1401,6 +1411,7 @@ class CidoAppState(
         }
         val summary = ImportSummary(inserted, discarded, probables + pendingReviewCount, parsed.skippedRows)
         _statusMessage.value = "CSV importado: $inserted novos, $discarded já existentes, ${summary.probableDuplicates} para revisar."
+        if (inserted > 0) CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
         summary
     }
 
@@ -1457,6 +1468,9 @@ class CidoAppState(
                 else ->
                     "Comprovante importado com sucesso."
             }
+        }
+        if (result is IngestResult.Inserted) {
+            CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
         }
         true
     }
@@ -1554,6 +1568,7 @@ class CidoAppState(
             )
         }
         _statusMessage.value = "Cupom importado: ${items.size} itens adicionados ao histórico."
+        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
         true
     }
 
@@ -1733,6 +1748,7 @@ class CidoAppState(
             }
             container.reopenDatabase()
             _statusMessage.value = "Cofre restaurado com sucesso."
+            CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
             result
         }
 

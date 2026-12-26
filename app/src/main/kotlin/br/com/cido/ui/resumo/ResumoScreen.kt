@@ -53,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.data.local.entity.BudgetEntity
@@ -428,7 +429,14 @@ fun ResumoScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text(goal.name, style = CidoTextStyles.body, color = neutrals.textPrimary)
+                                        Text(
+                                            goal.name,
+                                            style = CidoTextStyles.body,
+                                            color = neutrals.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = CidoSpacing.sm),
+                                        )
                                         Text("${basisPoints / 100}%", style = CidoTextStyles.label.copy(fontFeatureSettings = "tnum"), color = semantics.income)
                                     }
                                     LinearProgressIndicator(
@@ -495,15 +503,23 @@ fun ResumoScreen(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(tx.counterpartyRaw, style = CidoTextStyles.body, color = neutrals.textPrimary)
+                                Text(
+                                    tx.counterpartyRaw,
+                                    style = CidoTextStyles.body,
+                                    color = neutrals.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                                 Text(
                                     "${categoryMap[tx.categoryId]?.name ?: "Outros"} • ${CidoAppState.formatShortDatePtBr(tx.occurredAtEpochMs)}",
                                     style = CidoTextStyles.label,
                                     color = neutrals.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             MoneyText(tx.amountCents, hideBalances, signPrefix = sign, color = color)

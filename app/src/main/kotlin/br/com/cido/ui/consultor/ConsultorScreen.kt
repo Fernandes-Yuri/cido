@@ -59,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,13 +126,13 @@ fun ConsultorScreen(
     var snapshot by remember { mutableStateOf<FinancialSnapshot?>(null) }
     var insights by remember { mutableStateOf<List<InsightCard>>(emptyList()) }
     var selectedIntent by remember { mutableStateOf<LocalQueryIntent>(LocalQueryIntent.MonthBalance) }
-    var showPriceHistory by remember { mutableStateOf(false) }
-    var showIrpf by remember { mutableStateOf(false) }
-    var showAssistantChat by remember { mutableStateOf(false) }
+    var showPriceHistory by rememberSaveable { mutableStateOf(false) }
+    var showIrpf by rememberSaveable { mutableStateOf(false) }
+    var showAssistantChat by rememberSaveable { mutableStateOf(false) }
     var assistantContext by remember { mutableStateOf(AssistantConversationContext()) }
     var assistantMessages by remember { mutableStateOf<List<AssistantChatMessage>>(emptyList()) }
     var assistantInput by remember { mutableStateOf("") }
-    var selectedTaxYear by remember(yearMonth) {
+    var selectedTaxYear by rememberSaveable(yearMonth) {
         mutableStateOf(
             java.time.YearMonth.parse(yearMonth).year.coerceIn(
                 IrpfTaxTable.SUPPORTED_YEARS.first(),
