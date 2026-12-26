@@ -360,7 +360,17 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "• Internet (opcional): usada somente quando você conecta o Google Drive para enviar ou restaurar seu .vault já cifrado.",
+                    "• Microfone (opcional): usado apenas ao tocar em Falar no Consultor para ditado local do Android.",
+                    style = CidoTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "• Internet (opcional): usada somente quando você conecta o Google Drive para seu .vault cifrado ou ativa a IA opcional BYOK (envia apenas resumos agregados mediante consentimento explícito; sua chave fica no Android Keystore fora do .vault).",
+                    style = CidoTextStyles.body,
+                    color = neutrals.textSecondary,
+                )
+                Text(
+                    "• Widget na tela inicial (opcional): respeita ocultação de valores e bloqueio biométrico.",
                     style = CidoTextStyles.body,
                     color = neutrals.textSecondary,
                 )

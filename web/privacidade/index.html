@@ -31,7 +31,7 @@
       <p class="label">Cido &nbsp; / &nbsp; <code>br.com.cido</code> &nbsp; / &nbsp; Apache-2.0</p>
       <h1>Política de Privacidade</h1>
       <p class="intro">O Cido não coleta, vende nem compartilha dados pessoais ou financeiros. O aplicativo não tem servidores próprios. Este site não usa cookies nem rastreadores.</p>
-      <p class="date">Atualizado em <time datetime="2026-12-22">22 de dezembro de 2026</time></p>
+      <p class="date">Atualizado em <time datetime="2026-12-25">25 de dezembro de 2026</time></p>
     </header>
     <div class="split">
       <nav class="contents" aria-label="Nesta página">
@@ -78,10 +78,22 @@
                 <td data-field="Sai do aparelho?"><strong>Não.</strong> Zero envio de texto bruto para fora do aparelho.</td>
               </tr>
               <tr>
+                <th scope="row"><code>RECORD_AUDIO</code></th>
+                <td data-field="Tipo">Execução (opt-in)</td>
+                <td data-field="Finalidade">Ditado por voz sob demanda ao tocar em <strong>Falar</strong> no Consultor Local usando o reconhecimento do Android.</td>
+                <td data-field="Sai do aparelho?"><strong>Não para o Cido.</strong> Nenhum áudio é armazenado ou enviado a servidores do Cido; a fala mascara valores quando ocultos.</td>
+              </tr>
+              <tr>
                 <th scope="row"><code>INTERNET</code></th>
                 <td data-field="Tipo">Normal</td>
-                <td data-field="Finalidade">Usada <strong>exclusivamente</strong> se você conectar voluntariamente sua conta Google para backup zero-knowledge em <code>drive.appdata</code>.</td>
-                <td data-field="Sai do aparelho?">Somente o <code>.vault</code> já cifrado com Argon2id + AES-256-GCM, no envio ou na restauração. O token OAuth fica apenas na memória.</td>
+                <td data-field="Finalidade">Usada <strong>exclusivamente</strong> após ativação voluntária para: (a) backup zero-knowledge no Google Drive (<code>drive.appdata</code>) ou (b) IA opcional <strong>BYOK</strong> com sua própria chave Gemini.</td>
+                <td data-field="Sai do aparelho?">No Drive, somente o <code>.vault</code> cifrado (Argon2id + AES-256-GCM). No BYOK, apenas resumos agregados após consentimento explícito; a chave fica no Android Keystore fora do <code>.vault</code>.</td>
+              </tr>
+              <tr>
+                <th scope="row">Widget na tela inicial (opcional)</th>
+                <td data-field="Tipo">Sistema (<code>AppWidget</code>)</td>
+                <td data-field="Finalidade">Mostra o saldo local do mês e atalhos rápidos de 1 toque (OCR / lançamento manual).</td>
+                <td data-field="Sai do aparelho?"><strong>Não.</strong> Sem uso de rede; mascara o saldo automaticamente quando a ocultação ou biometria está ativa.</td>
               </tr>
               <tr>
                 <th scope="row">Biometria (<code>BiometricPrompt</code>)</th>
@@ -123,7 +135,9 @@
           <ul>
             <li>All records are stored locally in an encrypted <strong>Room + SQLCipher</strong> database protected by the Android Keystore, with Android auto-backup disabled.</li>
             <li><code>CAMERA</code> and <code>BIND_NOTIFICATION_LISTENER_SERVICE</code> are strictly opt-in and processed entirely on-device.</li>
-            <li><code>INTERNET</code> is used solely for optional user-initiated zero-knowledge backups to the user's private Google Drive <code>drive.appdata</code> folder (client-side Argon2id + AES-256-GCM, with the OAuth token kept in memory only).</li>
+            <li><code>RECORD_AUDIO</code> (runtime opt-in) is used only when tapping <strong>Falar</strong> for on-demand Android speech dictation; spoken replies mask monetary values when hidden.</li>
+            <li><code>INTERNET</code> is used solely for explicit user opt-in to (a) zero-knowledge Google Drive <code>drive.appdata</code> backups (client-side Argon2id + AES-256-GCM, OAuth token in memory only) or (b) optional <strong>BYOK</strong> AI integration using the user's own Gemini API key stored encrypted in Android Keystore outside <code>.vault</code> backups, sending only minimal aggregated summaries after explicit consent.</li>
+            <li>The optional Home Screen Widget displays local monthly balance masked whenever hide-balance or biometric lock is enabled, with zero network usage.</li>
             <li>Uninstalling the app or clearing app storage permanently deletes all local data.</li>
             <li>Contact us at <a href="https://github.com/Fernandes-Yuri/cido/issues" target="_blank" rel="noopener noreferrer">github.com/Fernandes-Yuri/cido/issues</a>.</li>
           </ul>
