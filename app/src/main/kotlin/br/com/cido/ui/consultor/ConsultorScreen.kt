@@ -20,6 +20,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import br.com.cido.core.designsystem.components.CategoryDonutChart
 import br.com.cido.core.designsystem.components.MonthlyEvolutionChart
 import br.com.cido.core.data.local.entity.TransactionEntity
+import br.com.cido.core.domain.assistant.AssistantCategoryRef
+import br.com.cido.core.domain.assistant.AssistantConversationContext
+import br.com.cido.core.domain.assistant.AssistantDataUniverse
+import br.com.cido.core.domain.assistant.AssistantGoalRef
+import br.com.cido.core.domain.assistant.AssistantReply
+import br.com.cido.core.domain.assistant.AssistantTxRef
+import br.com.cido.core.domain.assistant.LocalFinancialAssistant
 import br.com.cido.core.domain.model.AdaptiveMetrics
 import br.com.cido.core.domain.model.CategoryTotal
 import br.com.cido.core.domain.model.MonthTotals
@@ -41,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.data.local.entity.CategoryEntity
+import br.com.cido.core.data.local.entity.GoalEntity
 import br.com.cido.core.designsystem.components.MoneyText
 import br.com.cido.core.designsystem.components.PriceVariationBanner
 import br.com.cido.core.designsystem.theme.CidoShapes
@@ -72,8 +80,12 @@ fun ConsultorScreen(
     defaultPriceWindow: PriceComparisonWindow = PriceComparisonWindow.LAST_PURCHASE,
     accounts: List<AccountEntity> = emptyList(),
     categories: List<CategoryEntity>,
+    goals: List<GoalEntity> = emptyList(),
+    pendingRecurringCents: Long = 0L,
+    pendingInstallmentsCents: Long = 0L,
     openDuplicatesCount: Int,
     refreshKey: Int,
+    assistantResetSignal: Int = 0,
 ) {
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
@@ -82,8 +94,20 @@ fun ConsultorScreen(
     var selectedIntent by remember { mutableStateOf<LocalQueryIntent>(LocalQueryIntent.MonthBalance) }
     var showPriceHistory by remember { mutableStateOf(false) }
     var showIrpf by remember { mutableStateOf(false) }
+    var showAssistantChat by remember { mutableStateOf(false) }
+    var assistantContext by remember { mutableStateOf(AssistantConversationContext()) }
+    var assistantMessages by remember { mutableStateOf<List<AssistantChatMessage>>(emptyList()) }
+    var assistantInput by remember { mutableStateOf("") }
     var selectedTaxYear by remember(yearMonth) { mutableStateOf(java.time.YearMonth.parse(yearMonth).year) }
     var showExportSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(assistantResetSignal) {
+        if (assistantResetSignal > 0) {
+            assistantContext = assistantContext.cleared()
+            assistantMessages = emptyList()
+            assistantInput = ""
+        }
+    }
     var marketSubTab by remember { mutableStateOf(MarketSubTab.HISTORY) }
     var marketQuery by remember { mutableStateOf("") }
     var inflationWindowDays by remember { mutableStateOf<Long?>(90L) }
@@ -193,21 +217,33 @@ fun ConsultorScreen(
                 quickQueries.forEach { (label, intent) ->
                     FilterChip(
                         shape = CircleShape,
-                        selected = !showPriceHistory && !showIrpf && selectedIntent == intent,
+                        selected = !showPriceHistory && !showIrpf && !showAssistantChat && selectedIntent == intent,
                         onClick = {
                             showPriceHistory = false
                             showIrpf = false
+                            showAssistantChat = false
                             selectedIntent = intent
                         },
                         label = { Text(label) },
                     )
                 }
                 FilterChip(
+                    shape = CircleShape,
+                    selected = showAssistantChat,
+                    onClick = {
+                        showAssistantChat = true
+                        showPriceHistory = false
+                        showIrpf = false
+                    },
+                    label = { Text("Conversar") },
+                )
+                FilterChip(
                         shape = CircleShape,
                     selected = showPriceHistory,
                     onClick = {
                         showPriceHistory = true
                         showIrpf = false
+                        showAssistantChat = false
                     },
                     label = { Text("Histórico de preços") },
                 )
@@ -217,6 +253,7 @@ fun ConsultorScreen(
                     onClick = {
                         showIrpf = true
                         showPriceHistory = false
+                        showAssistantChat = false
                     },
                     label = { Text("IRPF & Deduções") },
                 )
@@ -229,11 +266,88 @@ fun ConsultorScreen(
             }
         }
 
-        if (!showPriceHistory && !showIrpf) {
+        if (!showPriceHistory && !showIrpf && !showAssistantChat) {
             item { CategoryDonutChart(top, hideBalances) }
             item { MonthlyEvolutionChart(months, hideBalances) }
         }
-        if (showIrpf) {
+        if (showAssistantChat) {
+            val universe = AssistantDataUniverse(
+                referenceMonth = java.time.YearMonth.parse(yearMonth),
+                transactions = transactions.map { tx ->
+                    AssistantTxRef(
+                        id = tx.id,
+                        amountCents = tx.amountCents,
+                        direction = runCatching { TransactionDirection.valueOf(tx.direction) }.getOrDefault(TransactionDirection.EXPENSE),
+                        status = runCatching { TransactionStatus.valueOf(tx.status) }.getOrDefault(TransactionStatus.CONFIRMED),
+                        occurredAtEpochMs = tx.occurredAtEpochMs,
+                        zoneOffsetMinutes = tx.zoneOffsetMinutes,
+                        categoryId = tx.categoryId,
+                        subcategoryId = tx.subcategoryId,
+                        counterpartyRaw = tx.counterpartyRaw,
+                        counterpartyNorm = tx.counterpartyNorm,
+                        taxDeductibleKind = tx.taxDeductibleKind,
+                    )
+                },
+                categories = categories.map { AssistantCategoryRef(it.id, it.name, it.parentId) },
+                budgets = snapshot?.budgets.orEmpty(),
+                goals = goals.map { AssistantGoalRef(it.id, it.name, it.currentCents, it.targetCents) },
+                pendingRecurringCents = pendingRecurringCents,
+                pendingInstallmentsCents = pendingInstallmentsCents,
+            )
+            assistantChatItems(
+                messages = assistantMessages,
+                inputText = assistantInput,
+                onInputTextChange = { assistantInput = it },
+                onSend = { query ->
+                    if (query.isBlank()) return@assistantChatItems
+                    val reply = LocalFinancialAssistant.respond(query, universe, assistantContext)
+                    assistantContext = reply.updatedContext
+                    assistantInput = ""
+                    val userMsg = AssistantChatMessage(
+                        id = "u-${System.nanoTime()}",
+                        fromUser = true,
+                        text = query,
+                    )
+                    val botMsg = when (reply) {
+                        is AssistantReply.Answer -> AssistantChatMessage(
+                            id = "a-${System.nanoTime()}",
+                            fromUser = false,
+                            title = reply.title,
+                            headlineCents = reply.headlineCents,
+                            text = reply.message,
+                            suggestions = reply.suggestions,
+                            footer = reply.footer,
+                        )
+                        is AssistantReply.ClarificationNeeded -> AssistantChatMessage(
+                            id = "a-${System.nanoTime()}",
+                            fromUser = false,
+                            title = "Preciso confirmar",
+                            text = reply.message,
+                            suggestions = reply.options,
+                        )
+                        is AssistantReply.MissingData -> AssistantChatMessage(
+                            id = "a-${System.nanoTime()}",
+                            fromUser = false,
+                            text = reply.message,
+                            suggestions = reply.suggestions,
+                        )
+                        is AssistantReply.OutOfScope -> AssistantChatMessage(
+                            id = "a-${System.nanoTime()}",
+                            fromUser = false,
+                            text = reply.message,
+                            suggestions = reply.suggestions,
+                        )
+                    }
+                    assistantMessages = assistantMessages + userMsg + botMsg
+                },
+                onClearChat = {
+                    assistantContext = assistantContext.cleared()
+                    assistantMessages = emptyList()
+                    assistantInput = ""
+                },
+                hideBalances = hideBalances,
+            )
+        } else if (showIrpf) {
             irpfItems(
                 taxYear = selectedTaxYear,
                 onSelectTaxYear = { selectedTaxYear = it },
