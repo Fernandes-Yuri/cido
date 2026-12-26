@@ -179,6 +179,7 @@ data class GoalEntity(
         Index(value = ["category_id", "occurred_at_epoch_ms"], name = "idx_transactions_category_occurred"),
         Index(value = ["amount_cents", "direction", "occurred_at_epoch_ms"], name = "idx_transactions_amount_dir_occurred"),
         Index(value = ["dedupe_fingerprint"], name = "idx_transactions_dedupe_fp"),
+        Index(value = ["tax_deductible_kind", "occurred_at_epoch_ms"], name = "idx_transactions_tax_deductible"),
     ],
 )
 data class TransactionEntity(
@@ -217,6 +218,12 @@ data class TransactionEntity(
     val createdAt: Long,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+    @ColumnInfo(name = "tax_deductible_kind")
+    val taxDeductibleKind: String? = null,
+    @ColumnInfo(name = "provider_tax_id")
+    val providerTaxId: String? = null,
+    @ColumnInfo(name = "tax_beneficiary_name")
+    val taxBeneficiaryName: String? = null,
 )
 
 @Entity(
@@ -738,6 +745,27 @@ data class RecurringOccurrenceEntity(
     val reconciledTransactionId: String? = null,
     @ColumnInfo(name = "paid_at_epoch_ms")
     val paidAtEpochMs: Long? = null,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+)
+
+@Entity(tableName = "tax_year_profiles")
+data class TaxYearProfileEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "tax_year")
+    val taxYear: Int,
+    @ColumnInfo(name = "taxable_income_cents", defaultValue = "0")
+    val taxableIncomeCents: Long = 0L,
+    @ColumnInfo(name = "use_recorded_income", defaultValue = "1")
+    val useRecordedIncome: Boolean = true,
+    @ColumnInfo(name = "withheld_tax_cents", defaultValue = "0")
+    val withheldTaxCents: Long = 0L,
+    @ColumnInfo(name = "dependents_count", defaultValue = "0")
+    val dependentsCount: Int = 0,
+    @ColumnInfo(name = "dependents_names_json")
+    val dependentsNamesJson: String? = null,
+    @ColumnInfo(name = "inss_official_contribution_cents", defaultValue = "0")
+    val inssOfficialContributionCents: Long = 0L,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
 )

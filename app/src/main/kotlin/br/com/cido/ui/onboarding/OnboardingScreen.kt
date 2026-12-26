@@ -24,7 +24,9 @@ import br.com.cido.core.designsystem.theme.*
 import br.com.cido.core.domain.model.*
 import br.com.cido.ui.state.CidoAppState
 import br.com.cido.ui.resumo.OrganizeDashboard
+import java.time.LocalTime
 import java.time.YearMonth
+import java.time.ZoneOffset
 import kotlinx.coroutines.launch
 
 @Composable
@@ -104,7 +106,7 @@ private fun Editor(
                         }
                         OutlinedTextField(
                             value = draft.name, onValueChange = { draft = draft.copy(name = it.take(40)) },
-                            singleLine = true, label = { Text("Nome do espaço") }, modifier = Modifier.fillMaxWidth(),
+                            singleLine = true, label = { Text("Seu nome (opcional)") }, modifier = Modifier.fillMaxWidth(),
                         )
                         Text("Atmosfera", style = CidoTextStyles.title)
                         Choices {
@@ -223,6 +225,8 @@ private fun AccentPicker(draft: Appearance, update: (Appearance) -> Unit) {
 @Composable
 private fun PreviewCard(name: String, transactions: List<TransactionEntity>, masked: Boolean) {
     val style = LocalCidoVisualStyle.current
+    val currentHour = remember { LocalTime.now(ZoneOffset.ofHours(-3)).hour }
+    val greeting = remember(name, currentHour) { GreetingFormatter.format(name, currentHour) }
     val balance = remember(transactions) {
         transactions.sumOf {
             when (it.direction) {
@@ -235,7 +239,7 @@ private fun PreviewCard(name: String, transactions: List<TransactionEntity>, mas
     val latest = remember(transactions) { transactions.maxByOrNull { it.occurredAtEpochMs } }
     CidoSurfaceCard {
         Column(Modifier.fillMaxWidth().background(Brush.linearGradient(style.heroColors), RoundedCornerShape(16.dp)).padding(16.dp)) {
-            Text(name.trim().ifBlank { "Cido" }, color = style.heroOnContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(greeting, color = style.heroOnContent, maxLines = 1, overflow = TextOverflow.Ellipsis)
             MoneyText(balance, masked, style = CidoTextStyles.moneyHero, color = style.heroOnContent)
         }
         Row(verticalAlignment = Alignment.CenterVertically) {

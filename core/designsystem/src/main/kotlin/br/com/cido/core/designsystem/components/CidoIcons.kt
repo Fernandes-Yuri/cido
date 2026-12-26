@@ -40,6 +40,36 @@ object CidoIcons {
     val Transfer = icon("Transferências", "M3 8H20L16 4M21 16H4L8 20")
     val Income = icon("Receitas", "M6 3V15M2 11L6 15L10 11M4 20H21V7H12M16 12H18")
     val Other = icon("Outros", "M4 12H6M11 12H13M18 12H20")
+
+    val selectableCategoryKeys: List<Pair<String, String>> = listOf(
+        "utensils" to "Alimentação",
+        "home" to "Moradia",
+        "car" to "Transporte",
+        "heart" to "Saúde",
+        "smile" to "Lazer",
+        "bag" to "Compras",
+        "book" to "Educação",
+        "receipt" to "Serviços",
+        "wallet" to "Receita",
+        "arrow_left_right" to "Transferência",
+        "dots" to "Outros",
+    )
+
+    fun byKey(iconKey: String, fallbackCategoryId: String = ""): ImageVector = when (iconKey) {
+        "utensils", "shopping_cart", "delivery", "coffee" -> Food
+        "home", "key", "building", "bolt", "wifi", "wrench" -> Home
+        "car", "fuel", "taxi", "bus", "parking" -> Transport
+        "heart", "pill", "stethoscope", "shield_heart" -> Health
+        "smile", "repeat", "plane", "gamepad" -> Leisure
+        "bag", "shirt", "cpu", "lamp" -> Shopping
+        "book", "book_open", "graduation" -> Study
+        "receipt", "bank", "smartphone", "shield", "landmark" -> Statement
+        "wallet", "briefcase", "laptop", "trending_up", "percent", "rotate_ccw", "store", "gift" -> Income
+        "arrow_left_right", "target", "sliders" -> Transfer
+        "dots", "tag" -> Other
+        else -> category(fallbackCategoryId)
+    }
+
     fun category(id: String) = when (id) {
         "cat_alimentacao" -> Food
         "cat_moradia" -> Home

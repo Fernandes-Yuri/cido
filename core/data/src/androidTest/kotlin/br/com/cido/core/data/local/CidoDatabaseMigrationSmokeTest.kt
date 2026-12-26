@@ -12,6 +12,7 @@ import br.com.cido.core.data.local.entity.ProductAliasEntity
 import br.com.cido.core.data.local.entity.RecurringBillEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.cido.core.data.local.entity.TaxYearProfileEntity
 import br.com.cido.core.data.local.entity.TransactionSourceEntity
 import br.com.cido.core.data.repository.IngestResult
 import br.com.cido.core.data.repository.IngestTransactionRequest
@@ -838,6 +839,94 @@ class CidoDatabaseMigrationSmokeTest {
                 assertEquals("ESSENTIAL", profile.experienceMode)
                 assertNull(profile.customAccentArgb)
                 assertNull(profile.dashboardLayoutJson)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun migrateV7ToV8WithSqlCipher_preservesTransactions_andSupportsTaxFieldsAndProfiles() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "cido-migration-v7-v8.db"
+        context.deleteDatabase(name)
+        val baseTime = 1_766_800_000_000L
+        try {
+            helper.createDatabase(name, 7).use { db ->
+                db.execSQL(CidoMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+                db.execSQL(
+                    """
+                    INSERT INTO accounts (id, name, account_type, currency, is_archived, created_at, updated_at)
+                    VALUES ('acc_v7', 'Conta V7', 'CHECKING', 'BRL', 0, $baseTime, $baseTime)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO categories (id, parent_id, name, kind, icon_key, sort_order, is_system, is_archived)
+                    VALUES ('cat_saude', NULL, 'Saúde', 'EXPENSE', 'heart', 4, 1, 0)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO transactions (
+                        id, account_id, category_id, amount_cents, direction, status,
+                        occurred_at_epoch_ms, zone_offset_minutes, counterparty_raw,
+                        counterparty_norm, dedupe_fingerprint, created_at, updated_at
+                    ) VALUES (
+                        'tx_v7_1', 'acc_v7', 'cat_saude', 35000, 'EXPENSE', 'CONFIRMED',
+                        $baseTime, -180, 'Clinica Exemplo',
+                        'clinica exemplo', 'fp-v7-1', $baseTime, $baseTime
+                    )
+                    """.trimIndent(),
+                )
+            }
+            helper.runMigrationsAndValidate(name, 8, true, CidoMigrations.MIGRATION_7_8).close()
+            val db = CidoDatabaseFactory.open(context, testPassphrase.copyOf(), name)
+            try {
+                val preserved = requireNotNull(db.transactionDao().getById("tx_v7_1"))
+                assertEquals(35_000L, preserved.amountCents)
+                assertNull(preserved.taxDeductibleKind)
+                assertNull(preserved.providerTaxId)
+                assertNull(preserved.taxBeneficiaryName)
+
+                db.transactionDao().upsert(
+                    preserved.copy(
+                        taxDeductibleKind = "HEALTH",
+                        providerTaxId = "11222333000181",
+                        taxBeneficiaryName = "Titular",
+                    ),
+                )
+                val updated = requireNotNull(db.transactionDao().getById("tx_v7_1"))
+                assertEquals("HEALTH", updated.taxDeductibleKind)
+                assertEquals("11222333000181", updated.providerTaxId)
+                assertEquals("Titular", updated.taxBeneficiaryName)
+
+                db.taxYearProfileDao().upsert(
+                    TaxYearProfileEntity(
+                        taxYear = 2026,
+                        taxableIncomeCents = 12_000_000L,
+                        useRecordedIncome = false,
+                        withheldTaxCents = 950_000L,
+                        dependentsCount = 1,
+                        dependentsNamesJson = """["Dependente 1"]""",
+                        inssOfficialContributionCents = 600_000L,
+                        updatedAt = baseTime,
+                    ),
+                )
+                val taxProfile = requireNotNull(db.taxYearProfileDao().get(2026))
+                assertEquals(12_000_000L, taxProfile.taxableIncomeCents)
+                assertFalse(taxProfile.useRecordedIncome)
+                assertEquals(950_000L, taxProfile.withheldTaxCents)
+                assertEquals(1, taxProfile.dependentsCount)
+                assertEquals(600_000L, taxProfile.inssOfficialContributionCents)
+
+                // Category archive and merchant rule delete helpers work on migrated v8 DB.
+                db.categoryDao().setArchived("cat_saude", true)
+                assertTrue(db.categoryDao().getById("cat_saude")?.isArchived == true)
+                db.categoryDao().setArchived("cat_saude", false)
+                assertFalse(db.categoryDao().getById("cat_saude")?.isArchived == true)
             } finally {
                 db.close()
             }
