@@ -254,6 +254,18 @@ fun ConsultorScreen(
         }
     }
 
+    val baseUniverse = remember(yearMonth, categories, snapshot?.budgets, goals, pendingRecurringCents, pendingInstallmentsCents) {
+        AssistantDataUniverse(
+            referenceMonth = java.time.YearMonth.parse(yearMonth),
+            transactions = emptyList(),
+            categories = categories.map { AssistantCategoryRef(it.id, it.name, it.parentId) },
+            budgets = snapshot?.budgets.orEmpty(),
+            goals = goals.map { AssistantGoalRef(it.id, it.name, it.currentCents, it.targetCents) },
+            pendingRecurringCents = pendingRecurringCents,
+            pendingInstallmentsCents = pendingInstallmentsCents,
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.testTag("consultor-list")
             .fillMaxSize()
@@ -335,17 +347,6 @@ fun ConsultorScreen(
             item { MonthlyEvolutionChart(months, hideBalances) }
         }
         if (showAssistantChat) {
-            val baseUniverse = remember(yearMonth, categories, snapshot?.budgets, goals, pendingRecurringCents, pendingInstallmentsCents) {
-                AssistantDataUniverse(
-                    referenceMonth = java.time.YearMonth.parse(yearMonth),
-                    transactions = emptyList(),
-                    categories = categories.map { AssistantCategoryRef(it.id, it.name, it.parentId) },
-                    budgets = snapshot?.budgets.orEmpty(),
-                    goals = goals.map { AssistantGoalRef(it.id, it.name, it.currentCents, it.targetCents) },
-                    pendingRecurringCents = pendingRecurringCents,
-                    pendingInstallmentsCents = pendingInstallmentsCents,
-                )
-            }
             assistantChatItems(
                 messages = assistantMessages,
                 inputText = assistantInput,

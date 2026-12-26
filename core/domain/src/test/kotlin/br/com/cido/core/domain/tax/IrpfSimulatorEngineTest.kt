@@ -95,25 +95,55 @@ class IrpfSimulatorEngineTest {
 
     @Test
     fun `progressive bracket boundary checks for 2024 2025 and 2026`() {
+        data class BoundaryCase(
+            val boundCents: Long,
+            val expectedBelowCents: Long,
+            val expectedExactCents: Long,
+            val expectedAboveCents: Long,
+            val expectedPlusOneRealCents: Long,
+        )
         val cases = listOf(
-            2024 to listOf(2_696_320L, 3_391_980L, 4_501_260L, 5_597_616L),
-            2025 to listOf(2_846_720L, 3_391_980L, 4_501_260L, 5_597_616L),
-            2026 to listOf(2_914_560L, 3_391_980L, 4_501_260L, 5_597_616L),
+            2024 to listOf(
+                BoundaryCase(2_696_320L, 0L, 0L, 0L, 8L),
+                // RFB statutory deduction at 15% rounds up half a cent (4.566,225 -> 4.566,23)
+                BoundaryCase(3_391_980L, 52_174L, 52_175L, 52_174L, 52_189L),
+                BoundaryCase(4_501_260L, 218_566L, 218_566L, 218_567L, 218_589L),
+                BoundaryCase(5_597_616L, 465_246L, 465_247L, 465_247L, 465_274L),
+            ),
+            2025 to listOf(
+                BoundaryCase(2_846_720L, 0L, 0L, 0L, 8L),
+                // RFB statutory deduction at 15% rounds up half a cent (4.679,025 -> 4.679,03)
+                BoundaryCase(3_391_980L, 40_894L, 40_895L, 40_894L, 40_909L),
+                BoundaryCase(4_501_260L, 207_286L, 207_286L, 207_287L, 207_309L),
+                BoundaryCase(5_597_616L, 453_966L, 453_967L, 453_967L, 453_994L),
+            ),
+            2026 to listOf(
+                BoundaryCase(2_914_560L, 0L, 0L, 0L, 8L),
+                // RFB statutory deduction at 15% rounds up half a cent (4.729,905 -> 4.729,91)
+                BoundaryCase(3_391_980L, 35_806L, 35_807L, 35_806L, 35_821L),
+                BoundaryCase(4_501_260L, 202_198L, 202_198L, 202_199L, 202_221L),
+                BoundaryCase(5_597_616L, 448_878L, 448_879L, 448_879L, 448_906L),
+            ),
         )
         for ((year, bounds) in cases) {
             val table = IrpfTaxTable.forYear(year)
             // Exact upper bound of exempt bracket yields 0 tax
-            assertEquals(0L, IrpfSimulatorEngine.computeProgressiveTax(bounds[0] - 1L, table.brackets))
-            assertEquals(0L, IrpfSimulatorEngine.computeProgressiveTax(bounds[0], table.brackets))
-            assertTrue(IrpfSimulatorEngine.computeProgressiveTax(bounds[0] + 100L, table.brackets) > 0L)
+            assertEquals(0L, IrpfSimulatorEngine.computeProgressiveTax(bounds[0].boundCents - 1L, table.brackets))
+            assertEquals(0L, IrpfSimulatorEngine.computeProgressiveTax(bounds[0].boundCents, table.brackets))
+            assertTrue(IrpfSimulatorEngine.computeProgressiveTax(bounds[0].boundCents + 100L, table.brackets) > 0L)
 
-            // Monotonic non-decreasing across every bracket edge (+/- 1 cent)
-            for (b in bounds) {
-                val below = IrpfSimulatorEngine.computeProgressiveTax(b - 1L, table.brackets)
-                val exact = IrpfSimulatorEngine.computeProgressiveTax(b, table.brackets)
-                val above = IrpfSimulatorEngine.computeProgressiveTax(b + 1L, table.brackets)
-                assertTrue("year=$year bound=$b below<=exact", below <= exact)
-                assertTrue("year=$year bound=$b exact<=above", exact <= above)
+            for (c in bounds) {
+                val below = IrpfSimulatorEngine.computeProgressiveTax(c.boundCents - 1L, table.brackets)
+                val exact = IrpfSimulatorEngine.computeProgressiveTax(c.boundCents, table.brackets)
+                val above = IrpfSimulatorEngine.computeProgressiveTax(c.boundCents + 1L, table.brackets)
+                val plusOneReal = IrpfSimulatorEngine.computeProgressiveTax(c.boundCents + 100L, table.brackets)
+                assertEquals("year=$year bound=${c.boundCents} below", c.expectedBelowCents, below)
+                assertEquals("year=$year bound=${c.boundCents} exact", c.expectedExactCents, exact)
+                assertEquals("year=$year bound=${c.boundCents} above", c.expectedAboveCents, above)
+                assertEquals("year=$year bound=${c.boundCents} +100", c.expectedPlusOneRealCents, plusOneReal)
+                assertTrue("year=$year bound=${c.boundCents} below<=exact", below <= exact)
+                assertTrue("year=$year bound=${c.boundCents} |above-exact|<=1", kotlin.math.abs(above - exact) <= 1L)
+                assertTrue("year=$year bound=${c.boundCents} +100>exact", plusOneReal > exact)
             }
         }
     }
