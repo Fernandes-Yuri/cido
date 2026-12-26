@@ -169,7 +169,7 @@ class OfflineAutonomyRecoveryTest {
             targetDatabaseName = dstName,
             activeDatabase = null,
             appVersion = "1.5",
-            fileName = ref.displayName,
+            fileName = ref.fileName,
             nowEpochMs = dec10 + 1_000L,
         )
 
