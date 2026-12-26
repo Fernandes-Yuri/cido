@@ -32,6 +32,7 @@ import br.com.cido.core.data.local.entity.NotificationAllowlistEntity
 import br.com.cido.core.data.local.entity.ProductAliasEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.cido.core.data.local.entity.TaxYearProfileEntity
 import br.com.cido.core.data.local.entity.TransactionEntity
 import br.com.cido.core.data.local.entity.TransactionSourceEntity
 import br.com.cido.core.data.repository.IngestResult
@@ -67,6 +68,8 @@ import br.com.cido.core.domain.price.ProductIdentityParser
 import br.com.cido.core.domain.price.ProductMeasureSignature
 import br.com.cido.core.domain.receipt.ParsedReceiptLineItem
 import br.com.cido.core.domain.receipt.ReceiptDocumentParser
+import br.com.cido.core.domain.tax.BrazilianTaxIdValidator
+import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.core.vault.manager.PreparedVaultRestore
 import br.com.cido.core.vault.manager.VaultExportResult
 import br.com.cido.core.vault.manager.VaultRestoreResult
@@ -205,6 +208,34 @@ class CidoAppState(
         readyDatabaseGeneration.flatMapLatest {
             container.database.shoppingSessionDao().observeItems(sessionId)
         }
+
+    fun observeTaxYearProfile(taxYear: Int): Flow<TaxYearProfileEntity?> =
+        readyDatabaseGeneration.flatMapLatest {
+            container.database.taxYearProfileDao().observe(taxYear)
+        }
+
+    suspend fun saveTaxYearProfile(
+        taxYear: Int,
+        taxableIncomeCents: Long,
+        useRecordedIncome: Boolean,
+        withheldTaxCents: Long,
+        dependentsCount: Int,
+        inssOfficialContributionCents: Long,
+    ) = withContext(Dispatchers.IO) {
+        container.database.taxYearProfileDao().upsert(
+            TaxYearProfileEntity(
+                taxYear = taxYear,
+                taxableIncomeCents = taxableIncomeCents.coerceAtLeast(0L),
+                useRecordedIncome = useRecordedIncome,
+                withheldTaxCents = withheldTaxCents.coerceAtLeast(0L),
+                dependentsCount = dependentsCount.coerceIn(0, 50),
+                dependentsNamesJson = null,
+                inssOfficialContributionCents = inssOfficialContributionCents.coerceAtLeast(0L),
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+        _statusMessage.value = "Perfil fiscal de $taxYear salvo."
+    }
 
     suspend fun initialize() = withContext(Dispatchers.IO) {
         CidoInitialSeeder.seedIfNeeded(container.database)
@@ -474,9 +505,13 @@ class CidoAppState(
         notes: String?,
         occurredAtEpochMs: Long? = null,
         accountId: String = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+        taxDeductibleKind: TaxDeductibleKind? = null,
+        providerTaxId: String? = null,
+        taxBeneficiaryName: String? = null,
     ): IngestResult = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val effectiveTime = occurredAtEpochMs ?: now
+        val cleanTaxId = BrazilianTaxIdValidator.sanitizeIfValid(providerTaxId)
         val result = container.repository.ingestTransaction(
             IngestTransactionRequest(
                 accountId = accountId,
@@ -489,6 +524,9 @@ class CidoAppState(
                 payloadHash = CidoRepository.sha256Hex("MANUAL|$effectiveTime|$now|$amountCents|$direction|$counterpartyRaw"),
                 manualCategoryId = categoryId,
                 manualSubcategoryId = subcategoryId,
+                taxDeductibleKind = taxDeductibleKind?.name,
+                providerTaxId = cleanTaxId,
+                taxBeneficiaryName = taxBeneficiaryName?.trim()?.takeIf { it.isNotEmpty() },
             ),
             nowEpochMs = now,
         )
@@ -507,6 +545,9 @@ class CidoAppState(
         notes: String?,
         createLearnedRule: Boolean,
         accountId: String = transaction.accountId,
+        taxDeductibleKind: TaxDeductibleKind? = TaxDeductibleKind.fromStored(transaction.taxDeductibleKind),
+        providerTaxId: String? = transaction.providerTaxId,
+        taxBeneficiaryName: String? = transaction.taxBeneficiaryName,
     ) = withContext(Dispatchers.IO) {
         require(amountCents > 0L) { "amountCents must be positive" }
         val cleanCounterparty = counterpartyRaw.trim().ifEmpty { transaction.counterpartyRaw }
@@ -525,6 +566,7 @@ class CidoAppState(
         } else {
             transaction.explanationJson
         }
+        val cleanTaxId = BrazilianTaxIdValidator.sanitizeIfValid(providerTaxId)
         container.database.transactionDao().updateDetails(
             id = transaction.id,
             accountId = accountId,
@@ -538,6 +580,9 @@ class CidoAppState(
             notes = notes?.trim()?.takeIf { it.isNotEmpty() },
             explanationJson = explanationJson,
             updatedAt = now,
+            taxDeductibleKind = taxDeductibleKind?.name,
+            providerTaxId = cleanTaxId,
+            taxBeneficiaryName = taxBeneficiaryName?.trim()?.takeIf { it.isNotEmpty() },
         )
         if (createLearnedRule && counterpartyNorm.isNotBlank()) {
             container.repository.recordLearnedRule(
@@ -1155,6 +1200,7 @@ class CidoAppState(
                 payloadHash = extracted.fileSha256Hex,
                 confidenceMilli = parsed.confidenceMilli,
                 initialStatus = parsed.status,
+                providerTaxId = parsed.providerTaxId,
             ),
             nowEpochMs = now,
         )

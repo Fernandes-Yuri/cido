@@ -200,12 +200,21 @@ fun ResumoScreen(
             },
         )
     }
+    val deductibleYearCents = remember(transactions, month.year) {
+        transactions.filter { tx ->
+            tx.status == TransactionStatus.CONFIRMED.name &&
+                tx.direction == TransactionDirection.EXPENSE.name &&
+                !tx.taxDeductibleKind.isNullOrBlank() &&
+                AdaptiveMetrics.monthOf(tx.occurredAtEpochMs).year == month.year
+        }.sumOf { it.amountCents }
+    }
     val metrics = AdaptiveMetrics.select(
         MonthTotals(month, totalIncome, totalExpense), previousExpense, elapsed,
         spentByCategory.values.maxOrNull() ?: 0L,
         budgets.sumOf { spentByCategory[it.categoryId] ?: 0L }, budgets.sumOf { it.limitCents },
         goals.sumOf { it.currentCents }, goals.sumOf { it.targetCents }, basket,
         freeBalance = null,
+        deductibleYearCents = deductibleYearCents,
     )
     val categoryMap = remember(categories) { categories.associateBy { it.id } }
     val expenseParents = remember(categories) {

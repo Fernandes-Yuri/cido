@@ -78,6 +78,8 @@ import br.com.cido.core.domain.model.RuleSource
 import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.tax.BrazilianTaxIdValidator
+import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.ui.contas.formatAccountLabel
 import br.com.cido.ui.consultor.ExportReportSheet
 import br.com.cido.ui.resumo.OpenShoppingListCard
@@ -110,7 +112,7 @@ fun ExtratoScreen(
     onSelectFilter: (ExtratoFilter) -> Unit,
     onMergeDuplicate: (String) -> Unit,
     onResolveDuplicate: (String, DuplicateStatus) -> Unit,
-    onUpdateTransaction: (TransactionEntity, Long, TransactionDirection, Long, String, String, String?, String?, Boolean, String) -> Unit,
+    onUpdateTransaction: (TransactionEntity, Long, TransactionDirection, Long, String, String, String?, String?, Boolean, String, TaxDeductibleKind?, String?, String?) -> Unit,
     onDeleteTransaction: (String) -> Unit,
 ) {
     val neutrals = CidoTheme.neutrals
@@ -318,8 +320,8 @@ fun ExtratoScreen(
             categories = categories,
             hideBalances = hideBalances,
             onDismiss = { detailTarget = null },
-            onSave = { amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId ->
-                onUpdateTransaction(tx, amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId)
+            onSave = { amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId, taxKind, taxId, beneficiary ->
+                onUpdateTransaction(tx, amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId, taxKind, taxId, beneficiary)
                 detailTarget = null
             },
             onDelete = {
@@ -350,7 +352,7 @@ private fun TransactionDetailDialog(
     categories: List<CategoryEntity>,
     hideBalances: Boolean,
     onDismiss: () -> Unit,
-    onSave: (Long, TransactionDirection, Long, String, String, String?, String?, Boolean, String) -> Unit,
+    onSave: (Long, TransactionDirection, Long, String, String, String?, String?, Boolean, String, TaxDeductibleKind?, String?, String?) -> Unit,
     onDelete: () -> Unit,
 ) {
     val parentCategories = remember(categories) { categories.filter { it.parentId == null } }
@@ -375,6 +377,10 @@ private fun TransactionDetailDialog(
         mutableStateOf(parentCategories.firstOrNull { it.id == transaction.categoryId } ?: parentCategories.firstOrNull())
     }
     var createRule by remember(transaction.id) { mutableStateOf(false) }
+    var taxKind by remember(transaction.id) { mutableStateOf(TaxDeductibleKind.fromStored(transaction.taxDeductibleKind)) }
+    var taxIdText by remember(transaction.id) { mutableStateOf(transaction.providerTaxId?.let(BrazilianTaxIdValidator::format).orEmpty()) }
+    var beneficiaryText by remember(transaction.id) { mutableStateOf(transaction.taxBeneficiaryName.orEmpty()) }
+    var showTaxSection by remember(transaction.id) { mutableStateOf(transaction.taxDeductibleKind != null || !transaction.providerTaxId.isNullOrBlank()) }
     val explanation = remember(transaction.explanationJson) {
         transaction.explanationJson?.let(CidoAppState::decodeReasonText)
     }
@@ -492,6 +498,19 @@ private fun TransactionDetailDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                TextButton(onClick = { showTaxSection = !showTaxSection }) {
+                    Text(if (showTaxSection) "Ocultar Imposto de Renda" else "Imposto de Renda (dedutível)")
+                }
+                if (showTaxSection) {
+                    TaxDeductibleFields(
+                        selectedKind = taxKind,
+                        onSelectKind = { taxKind = it },
+                        providerTaxId = taxIdText,
+                        onProviderTaxIdChange = { taxIdText = it },
+                        beneficiary = beneficiaryText,
+                        onBeneficiaryChange = { beneficiaryText = it },
+                    )
+                }
                 if (explanation != null) {
                     Text(
                         "Por que? ${explanation.reasonText}",
@@ -534,6 +553,9 @@ private fun TransactionDetailDialog(
                         notesText.takeIf { it.isNotBlank() },
                         createRule,
                         selectedAccount?.id ?: transaction.accountId,
+                        taxKind,
+                        taxIdText.takeIf { it.isNotBlank() },
+                        beneficiaryText.takeIf { it.isNotBlank() },
                     )
                 },
             ) { Text("Salvar") }
@@ -580,7 +602,7 @@ fun ManualTransactionDialog(
     accounts: List<AccountEntity> = emptyList(),
     categories: List<CategoryEntity>,
     onDismiss: () -> Unit,
-    onSave: (Long, TransactionDirection, String, String?, String?, Long, String) -> Unit,
+    onSave: (Long, TransactionDirection, String, String?, String?, Long, String, TaxDeductibleKind?, String?, String?) -> Unit,
 ) {
     val activeAccounts = remember(accounts) { accounts.filterNot { it.isArchived } }
     val parentCategories = remember(categories) { categories.filter { it.parentId == null } }
@@ -594,6 +616,10 @@ fun ManualTransactionDialog(
     var accountExpanded by remember { mutableStateOf(false) }
     var selectedAccount by remember(activeAccounts) { mutableStateOf(activeAccounts.firstOrNull()) }
     var selectedCategory by remember { mutableStateOf<CategoryEntity?>(null) }
+    var taxKind by remember { mutableStateOf<TaxDeductibleKind?>(null) }
+    var taxIdText by remember { mutableStateOf("") }
+    var beneficiaryText by remember { mutableStateOf("") }
+    var showTaxSection by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -705,6 +731,21 @@ fun ManualTransactionDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (direction == TransactionDirection.EXPENSE) {
+                    TextButton(onClick = { showTaxSection = !showTaxSection }) {
+                        Text(if (showTaxSection) "Ocultar Imposto de Renda" else "Imposto de Renda (dedutível)")
+                    }
+                    if (showTaxSection) {
+                        TaxDeductibleFields(
+                            selectedKind = taxKind,
+                            onSelectKind = { taxKind = it },
+                            providerTaxId = taxIdText,
+                            onProviderTaxIdChange = { taxIdText = it },
+                            beneficiary = beneficiaryText,
+                            onBeneficiaryChange = { beneficiaryText = it },
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
@@ -720,6 +761,9 @@ fun ManualTransactionDialog(
                         notes.takeIf { it.isNotBlank() },
                         occurredAtMs,
                         selectedAccount?.id ?: CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                        if (direction == TransactionDirection.EXPENSE) taxKind else null,
+                        taxIdText.takeIf { it.isNotBlank() },
+                        beneficiaryText.takeIf { it.isNotBlank() },
                     )
                 },
             ) { Text("Salvar") }
@@ -770,5 +814,60 @@ private fun CidoDatePickerDialog(
         },
     ) {
         DatePicker(state = pickerState)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaxDeductibleFields(
+    selectedKind: TaxDeductibleKind?,
+    onSelectKind: (TaxDeductibleKind?) -> Unit,
+    providerTaxId: String,
+    onProviderTaxIdChange: (String) -> Unit,
+    beneficiary: String,
+    onBeneficiaryChange: (String) -> Unit,
+) {
+    val taxIdInvalid = providerTaxId.isNotBlank() && !BrazilianTaxIdValidator.isValid(providerTaxId)
+    Column(verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs)) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+            verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+        ) {
+            FilterChip(
+                selected = selectedKind == null,
+                onClick = { onSelectKind(null) },
+                label = { Text("Não dedutível") },
+            )
+            TaxDeductibleKind.entries.forEach { kind ->
+                FilterChip(
+                    selected = selectedKind == kind,
+                    onClick = { onSelectKind(kind) },
+                    label = { Text(kind.labelPtBr) },
+                )
+            }
+        }
+        if (selectedKind != null) {
+            OutlinedTextField(
+                value = providerTaxId,
+                onValueChange = onProviderTaxIdChange,
+                label = { Text("CPF/CNPJ do prestador (opcional)") },
+                isError = taxIdInvalid,
+                supportingText = if (taxIdInvalid) {
+                    { Text("Dígito verificador inválido (não será gravado).") }
+                } else {
+                    null
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = beneficiary,
+                onValueChange = onBeneficiaryChange,
+                label = { Text("Beneficiário (padrão: Titular)") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

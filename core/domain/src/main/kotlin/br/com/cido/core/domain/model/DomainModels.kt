@@ -245,6 +245,7 @@ data class ParsedReceiptResult(
     val status: TransactionStatus,
     val matchedHints: List<String>,
     val rawTextSnippet: String,
+    val providerTaxId: String? = null,
 ) {
     init {
         require(amountCents > 0L) { "amountCents must be positive" }
