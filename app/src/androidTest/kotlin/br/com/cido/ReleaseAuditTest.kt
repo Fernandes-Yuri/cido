@@ -1,5 +1,10 @@
 package br.com.cido
 
+import br.com.cido.core.data.local.CidoDatabase
+import br.com.cido.core.data.repository.CidoRepository
+import br.com.cido.core.domain.model.TransactionDirection
+import br.com.cido.di.AppContainer
+import br.com.cido.ui.state.CidoAppState
 import androidx.test.platform.app.InstrumentationRegistry
 import br.com.cido.assistant.*
 import br.com.cido.core.data.local.CidoDatabaseFactory
@@ -114,13 +119,49 @@ class ReleaseAuditTest {
         assertEquals("%PDF", String(bytes.toByteArray(), 0, 4, Charsets.US_ASCII))
     }
 
+    private suspend fun stateFor(db: CidoDatabase): CidoAppState {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val real = (context.applicationContext as CidoApplication).container
+        val isolated = object : AppContainer by real {
+            override val database = db
+            override val repository = CidoRepository(db)
+        }
+        return CidoAppState(isolated).also { it.initialize() }
+    }
+
+    @Test fun fiscalProfileAndDirectionChange() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "audit-edit.db"
+        context.deleteDatabase(name)
+        val db = CidoDatabaseFactory.open(context, java.util.UUID.randomUUID().toString().toByteArray(), name)
+        try {
+            val state = stateFor(db)
+            val tx = row(1)
+            db.transactionDao().upsert(tx)
+            state.saveTaxYearProfile(2025, 3000000L, false, 12000L, 1, 300L)
+            state.saveTaxYearProfile(2026, 6000000L, false, 24000L, 2, 600L)
+            assertEquals(3000000L, state.observeTaxYearProfile(2025).first()!!.taxableIncomeCents)
+            assertEquals(2, state.observeTaxYearProfile(2026).first()!!.dependentsCount)
+            state.updateTransaction(
+                tx, tx.amountCents, TransactionDirection.INCOME, tx.occurredAtEpochMs,
+                tx.counterpartyRaw, tx.categoryId, null, null, false,
+            )
+            val edited = state.transactions.first().single()
+            assertEquals("INCOME", edited.direction)
+            assertNull("Income must not remain deductible", edited.taxDeductibleKind)
+        } finally {
+            db.close()
+            context.deleteDatabase(name)
+        }
+    }
+
     @Test fun annualReportFromRecentFeed() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "audit-history.db"
         context.deleteDatabase(name)
         val db = CidoDatabaseFactory.open(context, java.util.UUID.randomUUID().toString().toByteArray(), name)
         try {
-            CidoInitialSeeder.seedIfNeeded(db, nowEpochMs = start)
+            val state = stateFor(db)
             val dao = db.transactionDao()
             val counts = mutableListOf<Int>()
             val sizes = listOf(0, 1, 499, 500, 501, 1095)
@@ -130,8 +171,7 @@ class ReleaseAuditTest {
                 val full = dao.listInPeriod(start, start + 2_000_000L)
                 assertEquals(size, annual(full).transactions.size)
                 assertEquals(size * 100L, dao.sumByDirectionInPeriod("EXPENSE", start, start + 2_000_000L))
-                // Mirror the current CidoAppState.transactions subscription.
-                counts.add(annual(dao.observeRecent(limit = 500).first()).transactions.size)
+                counts.add(annual(state.transactions.first()).transactions.size)
             }
             assertEquals(sizes, counts)
         } finally {

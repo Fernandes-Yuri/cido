@@ -7,6 +7,7 @@ import br.com.cido.core.data.local.CidoDatabase
 import br.com.cido.core.data.local.CidoDatabaseFactory
 import br.com.cido.core.data.local.CidoInitialSeeder
 import br.com.cido.core.data.local.entity.AccountEntity
+import br.com.cido.core.data.local.entity.TaxYearProfileEntity
 import br.com.cido.core.data.local.entity.BudgetEntity
 import br.com.cido.core.data.local.entity.GoalEntity
 import br.com.cido.core.data.local.entity.LocalProfileEntity
@@ -86,9 +87,14 @@ class VaultBackupManagerInstrumentedTest {
         val password = "SenhaCofreTeste#2026".toCharArray()
         val now = 1_766_335_000_000L
 
+        val taxProfile = TaxYearProfileEntity(
+            taxYear = 2026, taxableIncomeCents = 6_000_000L, useRecordedIncome = false,
+            withheldTaxCents = 12_345L, dependentsCount = 2, updatedAt = now,
+        )
         val sourceDb = CidoDatabaseFactory.open(context, dekSource.copyOf(), sourceDbName)
         val exportResult = try {
             CidoInitialSeeder.seedIfNeeded(sourceDb, nowEpochMs = now)
+            sourceDb.taxYearProfileDao().upsert(taxProfile)
             val existingProfile = sourceDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)!!
             sourceDb.localProfileDao().upsert(existingProfile.copy(displayName = "Cofre Yuri", themePreset = "DEEP_EMERALD"))
 
@@ -99,7 +105,10 @@ class VaultBackupManagerInstrumentedTest {
                     amountCents = 4_990L,
                     direction = TransactionDirection.EXPENSE,
                     occurredAtEpochMs = now,
-                    counterpartyRaw = "Padaria Teste",
+                    counterpartyRaw = "Clínica Teste",
+                    taxDeductibleKind = "HEALTH",
+                    taxBeneficiaryName = "Titular",
+                    providerTaxId = "11222333000181",
                     sourceType = SourceType.MANUAL,
                     payloadHash = CidoRepository.sha256Hex("manual-test-1"),
                 ),
@@ -171,6 +180,11 @@ class VaultBackupManagerInstrumentedTest {
             assertEquals("DEEP_EMERALD", profile?.themePreset)
             assertEquals(1, restoredDb.transactionDao().listAll().size)
             assertEquals(4_990L, restoredDb.transactionDao().listAll().first().amountCents)
+            assertEquals(taxProfile, restoredDb.taxYearProfileDao().get(2026))
+            val restoredTx = restoredDb.transactionDao().listAll().single()
+            assertEquals("HEALTH", restoredTx.taxDeductibleKind)
+            assertEquals("Titular", restoredTx.taxBeneficiaryName)
+            assertEquals("11222333000181", restoredTx.providerTaxId)
             val latestAudit = restoredDb.backupHistoryDao().getLatest()
             assertEquals(BackupOperation.RESTORE.name, latestAudit?.operation)
             assertEquals(exportResult.vaultSha256Hex, latestAudit?.sha256Hex)
