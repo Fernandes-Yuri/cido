@@ -4,11 +4,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
@@ -17,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +47,7 @@ import br.com.cido.core.domain.report.ReportPeriod
 import br.com.cido.core.domain.report.ReportTransactionInput
 import br.com.cido.reporting.OfflinePdfReportRenderer
 import br.com.cido.reporting.SharedReportFiles
+import br.com.cido.ui.state.CidoAppState
 import java.io.OutputStream
 import java.time.YearMonth
 import kotlinx.coroutines.Dispatchers
@@ -57,13 +64,11 @@ private enum class ReportScope(val label: String) {
     ANNUAL("Anual"),
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ExportReportSheet(
+    appState: CidoAppState,
     yearMonthIso: String,
-    transactions: List<TransactionEntity>,
-    categories: List<CategoryEntity>,
-    accounts: List<AccountEntity>,
     onMessage: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -74,6 +79,7 @@ fun ExportReportSheet(
     var reportScope by remember { mutableStateOf(ReportScope.MONTHLY) }
     var format by remember { mutableStateOf(ReportFormat.PDF) }
     var busy by remember { mutableStateOf(false) }
+    var reportData by remember { mutableStateOf<FinancialReportData?>(null) }
 
     val period = remember(reportScope, ym) {
         when (reportScope) {
@@ -83,20 +89,22 @@ fun ExportReportSheet(
     }
     val suggestedFileName = "cido-relatorio-${period.fileSlug}.${format.extension}"
 
-    val reportData = remember(period, transactions, categories, accounts) {
-        buildReportData(period, transactions, categories, accounts)
+    LaunchedEffect(appState, period) {
+        reportData = null
+        reportData = appState.buildFinancialReport(period)
     }
 
     val saveLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(format.mimeType),
     ) { uri ->
-        if (uri != null) {
+        val data = reportData
+        if (uri != null && data != null) {
             busy = true
             scope.launch {
                 val ok = withContext(Dispatchers.IO) {
                     runCatching {
                         context.contentResolver.openOutputStream(uri)?.use { out ->
-                            writeReport(reportData, format, out)
+                            writeReport(data, format, out)
                         } ?: error("Não foi possível gravar o arquivo.")
                     }
                 }
@@ -119,18 +127,37 @@ fun ExportReportSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = CidoSpacing.lg)
                 .padding(bottom = CidoSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(CidoSpacing.md),
         ) {
             Text("Relatórios offline", style = CidoTextStyles.title, color = CidoTheme.neutrals.textPrimary)
-            Text(
-                "Gerado 100% no seu aparelho com lançamentos confirmados (${reportData.transactions.size} no período).",
-                style = CidoTextStyles.body,
-                color = CidoTheme.neutrals.textSecondary,
-            )
+            val currentReport = reportData
+            if (currentReport == null) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        "Consultando período completo no cofre local...",
+                        style = CidoTextStyles.body,
+                        color = CidoTheme.neutrals.textSecondary,
+                    )
+                }
+            } else {
+                Text(
+                    "Gerado 100% no seu aparelho com todos os lançamentos confirmados do período (${currentReport.transactions.size}).",
+                    style = CidoTextStyles.body,
+                    color = CidoTheme.neutrals.textSecondary,
+                )
+            }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+            ) {
                 ReportScope.entries.forEach { option ->
                     FilterChip(
                         selected = reportScope == option,
@@ -141,24 +168,29 @@ fun ExportReportSheet(
                                     ReportScope.MONTHLY -> "${option.label} ($yearMonthIso)"
                                     ReportScope.ANNUAL -> "${option.label} (${ym.year})"
                                 },
+                                maxLines = 1,
+                                softWrap = false,
                             )
                         },
                     )
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+            ) {
                 ReportFormat.entries.forEach { option ->
                     FilterChip(
                         selected = format == option,
                         onClick = { format = option },
-                        label = { Text(option.label) },
+                        label = { Text(option.label, maxLines = 1, softWrap = false) },
                     )
                 }
             }
 
             Button(
-                enabled = !busy,
+                enabled = !busy && currentReport != null,
                 onClick = { saveLauncher.launch(suggestedFileName) },
                 shape = CidoShapes.control,
                 modifier = Modifier
@@ -167,14 +199,15 @@ fun ExportReportSheet(
             ) { Text("Salvar no aparelho") }
 
             OutlinedButton(
-                enabled = !busy,
+                enabled = !busy && currentReport != null,
                 onClick = {
+                    val data = currentReport ?: return@OutlinedButton
                     busy = true
                     scope.launch {
                         val shareResult = withContext(Dispatchers.IO) {
                             runCatching {
                                 val file = SharedReportFiles.prepareFile(context, suggestedFileName)
-                                file.outputStream().use { out -> writeReport(reportData, format, out) }
+                                file.outputStream().use { out -> writeReport(data, format, out) }
                                 SharedReportFiles.buildShareIntent(
                                     context = context,
                                     file = file,

@@ -53,6 +53,26 @@ class AssistantToolGatewayTest {
         val ok = AssistantToolGateway.executeReadTool("get_month_overview", universe, allowed, requireOutboundConsent = true)
         assertTrue(ok is ToolExecutionResult.Allowed)
         assertTrue((ok as ToolExecutionResult.Allowed).payloadSummary.contains("receitas_centavos=300000"))
+
+        val structured = AssistantToolGateway.buildStructuredOutboundPayload(
+            userQuery = "Quanto gastei com CLINICA_SECRETA_123?",
+            universe = universe,
+            context = AssistantConversationContext(),
+            consent = allowed,
+        )
+        assertNotNull(structured)
+        val wire = structured!!.toWireSummary()
+        assertTrue(wire.contains("COUNTERPARTY_FILTERED_SPEND"))
+        assertTrue(!wire.contains("CLINICA_SECRETA_123"))
+        assertTrue(!wire.contains("clinica"))
+
+        val blockedUnknown = AssistantToolGateway.buildStructuredOutboundPayload(
+            userQuery = "Qual a previsao do tempo?",
+            universe = universe,
+            context = AssistantConversationContext(),
+            consent = allowed,
+        )
+        assertNull(blockedUnknown)
     }
 
     @Test

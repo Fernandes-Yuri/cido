@@ -41,6 +41,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -163,9 +164,9 @@ fun CidoAppRoot(
         onDispose { processLifecycle.removeObserver(observer) }
     }
 
-    var openBackup by remember { mutableStateOf(activity.intent.action == "br.com.cido.BACKUP") }
-    var currentTab by remember { mutableStateOf(if (activity.intent.action == "br.com.cido.BACKUP") CidoTab.COFRE else CidoTab.RESUMO) }
-    var extratoFilter by remember { mutableStateOf(ExtratoFilter.ALL) }
+    var openBackup by rememberSaveable { mutableStateOf(activity.intent.action == "br.com.cido.BACKUP") }
+    var currentTab by rememberSaveable { mutableStateOf(if (activity.intent.action == "br.com.cido.BACKUP") CidoTab.COFRE else CidoTab.RESUMO) }
+    var extratoFilter by rememberSaveable { mutableStateOf(ExtratoFilter.ALL) }
     var showFabMenu by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
     var showOcrScanner by remember { mutableStateOf(false) }
@@ -385,7 +386,12 @@ private fun CidoMainScaffold(
         appState.ensureRecurringOccurrencesForMonth(yearMonth)
     }
     val categories by appState.categories.collectAsState(initial = emptyList())
-    val transactions by appState.transactions.collectAsState(initial = emptyList())
+    val monthWindowTransactions by remember(appState, yearMonth) {
+        appState.observeMonthWindowTransactions(yearMonth)
+    }.collectAsState(initial = emptyList())
+    val sixMonthTransactions by remember(appState, yearMonth) {
+        appState.observeSixMonthChartTransactions(yearMonth)
+    }.collectAsState(initial = emptyList())
     val budgets by appState.budgets.collectAsState(initial = emptyList())
     val goals by appState.goals.collectAsState(initial = emptyList())
     val openDuplicates by appState.openDuplicates.collectAsState(initial = emptyList())
@@ -446,7 +452,7 @@ private fun CidoMainScaffold(
                         hideBalances = activeProfile.hideBalancesDefault,
                         flagSecureEnabled = activeProfile.flagSecureEnabled,
                         categories = categories,
-                        transactions = transactions,
+                        transactions = monthWindowTransactions,
                         budgets = budgets,
                         goals = goals,
                         accounts = allAccounts,
@@ -525,10 +531,10 @@ private fun CidoMainScaffold(
                         onAdd = { onShowFabMenuChange(true) },
                         onScan = { onShowOcrScannerChange(true) },
                         appState = appState,
+                        yearMonth = yearMonth,
                         hideBalances = activeProfile.hideBalancesDefault,
                         accounts = allAccounts,
                         categories = categories,
-                        transactions = transactions,
                         openDuplicates = openDuplicates,
                         openShoppingSession = openShoppingSession,
                         openShoppingItems = openShoppingItems,
@@ -552,7 +558,7 @@ private fun CidoMainScaffold(
                     )
 
                     CidoTab.CONSULTOR -> ConsultorScreen(
-                        transactions = transactions,
+                        transactions = sixMonthTransactions,
                         appState = appState,
                         yearMonth = yearMonth,
                         hideBalances = activeProfile.hideBalancesDefault,
@@ -567,7 +573,7 @@ private fun CidoMainScaffold(
                             .filter { it.invoiceYearMonth == yearMonth && it.status == "OPEN" && it.reconciledTransactionId == null }
                             .sumOf { it.amountCents },
                         openDuplicatesCount = openDuplicates.size,
-                        refreshKey = transactions.size + budgets.size,
+                        refreshKey = sixMonthTransactions.size + budgets.size,
                         assistantResetSignal = assistantResetSignal,
                     )
 

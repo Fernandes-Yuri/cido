@@ -63,6 +63,7 @@ private enum class ManagementTab(val label: String) {
     RULES("Regras automáticas"),
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CategoriesAndRulesScreen(
     appState: CidoAppState,
@@ -97,12 +98,15 @@ internal fun CategoriesAndRulesScreen(
     ) {
         item { VaultHeading("Categorias e regras", back) }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+            ) {
                 ManagementTab.entries.forEach { tab ->
                     FilterChip(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
-                        label = { Text(tab.label) },
+                        label = { Text(tab.label, maxLines = 1, softWrap = false) },
                     )
                 }
             }
@@ -110,15 +114,16 @@ internal fun CategoriesAndRulesScreen(
 
         if (selectedTab == ManagementTab.CATEGORIES) {
             item {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     FilterChip(
                         selected = showArchived,
                         onClick = { showArchived = !showArchived },
-                        label = { Text("Mostrar arquivadas") },
+                        label = { Text("Mostrar arquivadas", maxLines = 1, softWrap = false) },
                     )
                     Button(
                         onClick = {
@@ -127,7 +132,7 @@ internal fun CategoriesAndRulesScreen(
                         },
                         shape = CidoShapes.control,
                         modifier = Modifier.heightIn(min = CidoSpacing.minTouchTarget),
-                    ) { Text("Nova categoria") }
+                    ) { Text("Nova categoria", maxLines = 1, softWrap = false) }
                 }
             }
 
@@ -209,10 +214,11 @@ internal fun CategoriesAndRulesScreen(
             }
         } else {
             item {
-                Row(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         "${rules.size} regra(s) salva(s)",
@@ -226,7 +232,7 @@ internal fun CategoriesAndRulesScreen(
                         },
                         shape = CidoShapes.control,
                         modifier = Modifier.heightIn(min = CidoSpacing.minTouchTarget),
-                    ) { Text("Nova regra") }
+                    ) { Text("Nova regra", maxLines = 1, softWrap = false) }
                 }
             }
 

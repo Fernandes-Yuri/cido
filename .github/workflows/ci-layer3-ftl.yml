@@ -6,6 +6,10 @@ on:
       - 'v*.*'
   workflow_dispatch:
     inputs:
+      build_only:
+        description: 'Build matching APKs for manual gcloud runs without consuming FTL quota'
+        type: boolean
+        default: false
       virtual_device:
         description: 'FTL virtual device model'
         required: false
@@ -70,9 +74,20 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Export matching APKs for manual testing
+        if: inputs.build_only
+        uses: actions/upload-artifact@v7
+        with:
+          name: cido-instrumentation
+          path: |
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            app/build/outputs/apk/ftlCapture/app-ftlCapture.apk
+          retention-days: 1
+          if-no-files-found: error
+
       - name: Authenticate with Google Cloud (when configured)
         id: gcp_auth
-        if: ${{ env.HAS_FTL_SECRET == 'true' }}
+        if: ${{ !inputs.build_only && env.HAS_FTL_SECRET == 'true' }}
         uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
@@ -129,7 +144,7 @@ jobs:
             --timeout 10m
 
       - name: Report FTL secret status when skipped
-        if: ${{ steps.gcp_auth.outcome != 'success' }}
+        if: ${{ !inputs.build_only && steps.gcp_auth.outcome != 'success' }}
         run: |
           echo "::error::FTL authentication unavailable. No device results."
           exit 1

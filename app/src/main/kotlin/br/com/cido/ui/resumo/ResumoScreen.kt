@@ -44,6 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.data.local.entity.BudgetEntity
@@ -81,6 +83,7 @@ import br.com.cido.core.domain.model.CategoryKind
 import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.report.FinancialReportBuilder
 import br.com.cido.ui.state.CidoAppState
 import java.time.YearMonth
 import br.com.cido.core.domain.model.AdaptiveMetrics
@@ -135,12 +138,12 @@ fun ResumoScreen(
 ) {
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
-    val (monthStart, monthEnd) = remember(yearMonth) { CidoAppState.monthBoundsUtc(YearMonth.parse(yearMonth)) }
-    val monthTxs = remember(transactions, monthStart, monthEnd) {
+    val month = remember(yearMonth) { YearMonth.parse(yearMonth) }
+    val monthTxs = remember(transactions, month) {
         transactions.filter {
             it.status != TransactionStatus.MERGED.name &&
                 it.status != TransactionStatus.IGNORED.name &&
-                it.occurredAtEpochMs in monthStart..monthEnd
+                FinancialReportBuilder.competenceYearMonth(it.occurredAtEpochMs, it.zoneOffsetMinutes) == month
         }
     }
     val confirmedTxs = remember(monthTxs) { monthTxs.filter { it.status == TransactionStatus.CONFIRMED.name } }
@@ -156,7 +159,6 @@ fun ResumoScreen(
             .groupBy { it.categoryId }
             .mapValues { (_, list) -> list.sumOf { it.amountCents } }
     }
-    val month = YearMonth.parse(yearMonth)
     val today = java.time.LocalDate.now(java.time.ZoneOffset.ofHours(-3))
     val elapsed = when {
         month == YearMonth.from(today) -> today.dayOfMonth
@@ -164,16 +166,18 @@ fun ResumoScreen(
         else -> 0
     }
     val previousExpense = remember(transactions, month) {
-        val (start, end) = CidoAppState.monthBoundsUtc(month.minusMonths(1))
+        val prevMonth = month.minusMonths(1)
         transactions.filter {
-            it.status == TransactionStatus.CONFIRMED.name && it.direction == TransactionDirection.EXPENSE.name &&
-                it.occurredAtEpochMs in start..end
+            it.status == TransactionStatus.CONFIRMED.name &&
+                it.direction == TransactionDirection.EXPENSE.name &&
+                FinancialReportBuilder.competenceYearMonth(it.occurredAtEpochMs, it.zoneOffsetMinutes) == prevMonth
         }.sumOf { it.amountCents }
     }
     var basket by remember(month) { mutableStateOf<Long?>(null) }
     androidx.compose.runtime.LaunchedEffect(month, transactions, openShoppingSession) {
+        val sinceMs = CidoAppState.monthBoundsUtc(month.minusMonths(1)).first - FinancialReportBuilder.MAX_TZ_PADDING_MS
         basket = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            AdaptiveMetrics.basketChange(appState.loadPriceHistoryContext().history, month)
+            AdaptiveMetrics.basketChange(appState.loadPriceHistoryContext(sinceEpochMs = sinceMs).history, month)
         }
     }
     val freeBalance = remember(month, netBalance, recurringOccurrences, installmentEntries) {
@@ -200,14 +204,9 @@ fun ResumoScreen(
             },
         )
     }
-    val deductibleYearCents = remember(transactions, month.year) {
-        transactions.filter { tx ->
-            tx.status == TransactionStatus.CONFIRMED.name &&
-                tx.direction == TransactionDirection.EXPENSE.name &&
-                !tx.taxDeductibleKind.isNullOrBlank() &&
-                AdaptiveMetrics.monthOf(tx.occurredAtEpochMs).year == month.year
-        }.sumOf { it.amountCents }
-    }
+    val deductibleYearCents by remember(appState, month.year) {
+        appState.observeYearDeductibleTotalCents(month.year)
+    }.collectAsState(initial = 0L)
     val metrics = AdaptiveMetrics.select(
         MonthTotals(month, totalIncome, totalExpense), previousExpense, elapsed,
         spentByCategory.values.maxOrNull() ?: 0L,
@@ -430,7 +429,14 @@ fun ResumoScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                     ) {
-                                        Text(goal.name, style = CidoTextStyles.body, color = neutrals.textPrimary)
+                                        Text(
+                                            goal.name,
+                                            style = CidoTextStyles.body,
+                                            color = neutrals.textPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f).padding(end = CidoSpacing.sm),
+                                        )
                                         Text("${basisPoints / 100}%", style = CidoTextStyles.label.copy(fontFeatureSettings = "tnum"), color = semantics.income)
                                     }
                                     LinearProgressIndicator(
@@ -497,15 +503,23 @@ fun ResumoScreen(
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(tx.counterpartyRaw, style = CidoTextStyles.body, color = neutrals.textPrimary)
+                                Text(
+                                    tx.counterpartyRaw,
+                                    style = CidoTextStyles.body,
+                                    color = neutrals.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
                                 Text(
                                     "${categoryMap[tx.categoryId]?.name ?: "Outros"} • ${CidoAppState.formatShortDatePtBr(tx.occurredAtEpochMs)}",
                                     style = CidoTextStyles.label,
                                     color = neutrals.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                             MoneyText(tx.amountCents, hideBalances, signPrefix = sign, color = color)

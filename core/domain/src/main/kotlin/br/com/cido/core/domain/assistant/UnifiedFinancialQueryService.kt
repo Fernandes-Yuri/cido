@@ -4,6 +4,7 @@ import br.com.cido.core.domain.model.CategoryBudgetSnapshot
 import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.tax.TaxDeductibleEligibility
 import br.com.cido.core.domain.tax.TaxDeductibleKind
 import java.time.Instant
 import java.time.YearMonth
@@ -137,10 +138,8 @@ object UnifiedFinancialQueryService {
         kind: TaxDeductibleKind? = null,
     ): FilteredSpendResult {
         val matching = universe.transactions.filter { tx ->
-            tx.status == TransactionStatus.CONFIRMED &&
-                tx.direction == TransactionDirection.EXPENSE &&
+            TaxDeductibleEligibility.isEligible(tx.direction, tx.status, tx.taxDeductibleKind) &&
                 yearMonthOf(tx).year == year &&
-                !tx.taxDeductibleKind.isNullOrBlank() &&
                 (kind == null || tx.taxDeductibleKind == kind.name)
         }
         return FilteredSpendResult(

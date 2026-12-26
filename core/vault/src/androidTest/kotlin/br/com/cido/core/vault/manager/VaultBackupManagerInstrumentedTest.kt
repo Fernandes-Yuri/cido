@@ -7,6 +7,7 @@ import br.com.cido.core.data.local.CidoDatabase
 import br.com.cido.core.data.local.CidoDatabaseFactory
 import br.com.cido.core.data.local.CidoInitialSeeder
 import br.com.cido.core.data.local.entity.AccountEntity
+import br.com.cido.core.data.local.entity.TaxYearProfileEntity
 import br.com.cido.core.data.local.entity.BudgetEntity
 import br.com.cido.core.data.local.entity.GoalEntity
 import br.com.cido.core.data.local.entity.LocalProfileEntity
@@ -86,9 +87,14 @@ class VaultBackupManagerInstrumentedTest {
         val password = "SenhaCofreTeste#2026".toCharArray()
         val now = 1_766_335_000_000L
 
+        val taxProfile = TaxYearProfileEntity(
+            taxYear = 2026, taxableIncomeCents = 6_000_000L, useRecordedIncome = false,
+            withheldTaxCents = 12_345L, dependentsCount = 2, updatedAt = now,
+        )
         val sourceDb = CidoDatabaseFactory.open(context, dekSource.copyOf(), sourceDbName)
         val exportResult = try {
             CidoInitialSeeder.seedIfNeeded(sourceDb, nowEpochMs = now)
+            sourceDb.taxYearProfileDao().upsert(taxProfile)
             val existingProfile = sourceDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)!!
             sourceDb.localProfileDao().upsert(existingProfile.copy(displayName = "Cofre Yuri", themePreset = "DEEP_EMERALD"))
 
@@ -99,7 +105,10 @@ class VaultBackupManagerInstrumentedTest {
                     amountCents = 4_990L,
                     direction = TransactionDirection.EXPENSE,
                     occurredAtEpochMs = now,
-                    counterpartyRaw = "Padaria Teste",
+                    counterpartyRaw = "Clínica Teste",
+                    taxDeductibleKind = "HEALTH",
+                    taxBeneficiaryName = "Titular",
+                    providerTaxId = "11222333000181",
                     sourceType = SourceType.MANUAL,
                     payloadHash = CidoRepository.sha256Hex("manual-test-1"),
                 ),
@@ -171,6 +180,11 @@ class VaultBackupManagerInstrumentedTest {
             assertEquals("DEEP_EMERALD", profile?.themePreset)
             assertEquals(1, restoredDb.transactionDao().listAll().size)
             assertEquals(4_990L, restoredDb.transactionDao().listAll().first().amountCents)
+            assertEquals(taxProfile, restoredDb.taxYearProfileDao().get(2026))
+            val restoredTx = restoredDb.transactionDao().listAll().single()
+            assertEquals("HEALTH", restoredTx.taxDeductibleKind)
+            assertEquals("Titular", restoredTx.taxBeneficiaryName)
+            assertEquals("11222333000181", restoredTx.providerTaxId)
             val latestAudit = restoredDb.backupHistoryDao().getLatest()
             assertEquals(BackupOperation.RESTORE.name, latestAudit?.operation)
             assertEquals(exportResult.vaultSha256Hex, latestAudit?.sha256Hex)
@@ -810,5 +824,123 @@ class VaultBackupManagerInstrumentedTest {
         }
 
         assertTrue(stagingRoot.listFiles().isNullOrEmpty())
+    }
+
+    @Test
+    fun restoreVaultWithLegacyInconsistentTaxDirection_preservesHistoryButExcludesFromFiscal() = runBlocking {
+        val sourceDbName = "vault-legacy-fiscal-src.db".also(createdDbNames::add)
+        val restoredDbName = "vault-legacy-fiscal-dst.db".also(createdDbNames::add)
+        val dekSource = newDek()
+        val dekTarget = newDek()
+        val backupDir = newTempDir("vault_legacy_fiscal_dir")
+        val stagingRoot = newTempDir("vault_legacy_fiscal_staging")
+        val provider = DirectoryBackupProvider(backupDir)
+        val manager = VaultBackupManager(context = context, codec = codec, stagingRootDir = stagingRoot)
+        val password = "SenhaFiscalLegado#2026".toCharArray()
+        val now = 1_767_268_800_000L
+
+        val sourceDb = CidoDatabaseFactory.open(context, dekSource.copyOf(), sourceDbName)
+        try {
+            CidoInitialSeeder.seedIfNeeded(sourceDb, nowEpochMs = now)
+            // Simulate a legacy inconsistent record written before FIX 04: INCOME with HEALTH tag.
+            sourceDb.transactionDao().upsert(
+                br.com.cido.core.data.local.entity.TransactionEntity(
+                    id = "legacy-bad-income-health",
+                    accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    categoryId = DefaultPfCategories.RENDA_PRINCIPAL.id,
+                    amountCents = 123_400L,
+                    direction = TransactionDirection.INCOME.name,
+                    status = "CONFIRMED",
+                    occurredAtEpochMs = now,
+                    zoneOffsetMinutes = -180,
+                    counterpartyRaw = "Receita Legada Inconsistente",
+                    counterpartyNorm = "receita legada inconsistente",
+                    dedupeFingerprint = "legacy-bad-1",
+                    createdAt = now,
+                    updatedAt = now,
+                    taxDeductibleKind = "HEALTH",
+                    taxBeneficiaryName = "Titular",
+                ),
+            )
+            // Valid deductible expense.
+            sourceDb.transactionDao().upsert(
+                br.com.cido.core.data.local.entity.TransactionEntity(
+                    id = "valid-health-expense",
+                    accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    categoryId = DefaultPfCategories.SAUDE.id,
+                    amountCents = 30_000L,
+                    direction = TransactionDirection.EXPENSE.name,
+                    status = "CONFIRMED",
+                    occurredAtEpochMs = now + 1_000L,
+                    zoneOffsetMinutes = -180,
+                    counterpartyRaw = "Clínica Válida",
+                    counterpartyNorm = "clinica valida",
+                    dedupeFingerprint = "valid-health-1",
+                    createdAt = now,
+                    updatedAt = now,
+                    taxDeductibleKind = "HEALTH",
+                    providerTaxId = "11222333000181",
+                    taxBeneficiaryName = "Titular",
+                ),
+            )
+            manager.export(
+                db = sourceDb,
+                password = password,
+                provider = provider,
+                appVersion = "1.5",
+                appVersionCode = 10_500,
+                kdfParams = fastKdfParams,
+                nowEpochMs = now,
+            )
+        } finally {
+            sourceDb.close()
+        }
+
+        val ref = provider.listAvailable().single()
+        val vaultBytesOut = ByteArrayOutputStream()
+        provider.read(ref, vaultBytesOut)
+        val prepared = manager.prepareRestore(
+            vaultStream = ByteArrayInputStream(vaultBytesOut.toByteArray()),
+            password = password,
+            maxSupportedSchemaVersion = CidoDatabase.CURRENT_SCHEMA_VERSION,
+        )
+        manager.commitRestore(
+            prepared = prepared,
+            localDek = dekTarget.copyOf(),
+            targetDatabaseName = restoredDbName,
+            activeDatabase = null,
+            appVersion = "1.5",
+            fileName = ref.fileName,
+            nowEpochMs = now + 2_000L,
+        )
+
+        val restoredDb = CidoDatabaseFactory.open(context, dekTarget.copyOf(), restoredDbName)
+        try {
+            val all = restoredDb.transactionDao().listAll()
+            // History is NOT wiped destructively.
+            assertEquals(2, all.size)
+            val inputs = all.map { tx ->
+                br.com.cido.core.domain.report.ReportTransactionInput(
+                    id = tx.id,
+                    occurredAtEpochMs = tx.occurredAtEpochMs,
+                    zoneOffsetMinutes = tx.zoneOffsetMinutes,
+                    amountCents = tx.amountCents,
+                    direction = TransactionDirection.valueOf(tx.direction),
+                    status = br.com.cido.core.domain.model.TransactionStatus.valueOf(tx.status),
+                    counterpartyRaw = tx.counterpartyRaw,
+                    categoryName = "Categoria",
+                    accountName = "Conta",
+                    taxDeductibleKind = tx.taxDeductibleKind,
+                    providerTaxId = tx.providerTaxId,
+                    taxBeneficiaryName = tx.taxBeneficiaryName,
+                )
+            }
+            val dossier = br.com.cido.core.domain.report.TaxDossierBuilder.build(2026, inputs, taxableIncomeReferenceCents = 6_000_000L)
+            assertEquals(1, dossier.items.size)
+            assertEquals("valid-health-expense", dossier.items.single().id)
+            assertEquals(30_000L, dossier.totalRegisteredCents)
+        } finally {
+            restoredDb.close()
+        }
     }
 }

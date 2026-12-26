@@ -54,8 +54,38 @@ object PtBrAssistantNlu {
         "quanto", "gastei", "paguei", "comprei", "no", "na", "em", "de", "do", "da", "dos", "das",
     )
     private val MERCHANT_PREPOSITION_REGEX = Regex(
-        "(?:gastei|paguei|comprei|foi|despesa|despesas)\\s+(?:no|na|em|com)\\s+([a-z0-9 ]{3,32})",
+        "(?:gastei|paguei|comprei|foi|despesa|despesas)\\s+(?:no|na|em|com)\\s+([a-z0-9 ._-]{3,32})",
     )
+
+    fun relevantQueryYearsAndMonths(
+        rawQuery: String,
+        referenceMonth: YearMonth,
+        context: AssistantConversationContext,
+    ): Pair<Set<YearMonth>, Set<Int>> {
+        val norm = PtBrNormalizer.stripAccents(rawQuery).lowercase().trim()
+        val months = linkedSetOf(referenceMonth, referenceMonth.minusMonths(1))
+        val years = linkedSetOf<Int>()
+
+        context.lastYearMonth?.let { months.add(it) }
+        context.lastTaxYear?.let { years.add(it) }
+
+        val parsedMonth = parseYearMonth(norm, referenceMonth)
+        if (parsedMonth != null) {
+            months.add(parsedMonth)
+            months.add(parsedMonth.minusMonths(1))
+        }
+
+        val parsedYear = YEAR_REGEX.find(norm)?.groupValues?.get(1)?.toIntOrNull()
+        val isTaxQuery = containsAny(norm, "irpf", "imposto de renda", "deducao", "deducoes", "dedutivel", "dedutiveis") ||
+            context.lastIntent == AssistantIntentKind.TAX_DEDUCTIONS
+        if (isTaxQuery) {
+            years.add(parsedYear ?: context.lastTaxYear ?: referenceMonth.year)
+        } else if (parsedYear != null && parsedMonth == null) {
+            years.add(parsedYear)
+        }
+
+        return months to years
+    }
 
     fun parse(
         rawQuery: String,
@@ -125,7 +155,7 @@ object PtBrAssistantNlu {
         if (containsAny(norm, "quanto entrou", "receita", "receitas", "ganhei", "entradas")) {
             return AssistantParseResult.Resolved(AssistantIntentKind.INCOME_SUMMARY, effectiveMonth)
         }
-        if (containsAny(norm, "qual meu saldo", "saldo do mes", "meu saldo", "saldo")) {
+        if (containsAny(norm, "qual meu saldo", "saldo do mes", "meu saldo", "resumo do mes", "visao geral", "panorama", "resumo", "saldo")) {
             return AssistantParseResult.Resolved(AssistantIntentKind.MONTH_BALANCE, effectiveMonth)
         }
 
@@ -238,7 +268,7 @@ object PtBrAssistantNlu {
         val cleaned = raw.split(' ')
             .takeWhile { it !in STOP_MERCHANT_TERMS }
             .joinToString(" ")
-            .trim()
+            .trim(' ', '.', '-', '_')
         return cleaned.takeIf { it.length >= 3 }
     }
 

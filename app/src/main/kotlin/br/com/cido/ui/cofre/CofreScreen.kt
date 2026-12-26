@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.Lifecycle
@@ -92,7 +93,11 @@ private fun VaultHub(appState: CidoAppState, profile: LocalProfileEntity, open: 
         else -> "Captura ativa · $count apps"
     }
     val appearance = profile.appearance()
-    LazyColumn(contentPadding = PaddingValues(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    LazyColumn(
+        modifier = Modifier.testTag("cofre-list"),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
         item { Text("Cofre", style = CidoTextStyles.headline, color = CidoTheme.neutrals.textPrimary) }
         item {
             CidoSurfaceCard {

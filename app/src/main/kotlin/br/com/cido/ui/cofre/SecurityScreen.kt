@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import br.com.cido.BuildConfig
@@ -74,6 +75,7 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
 
     LazyColumn(
         modifier = Modifier
+            .testTag("security-list")
             .fillMaxSize()
             .background(neutrals.bgCanvas),
         contentPadding = PaddingValues(CidoSpacing.lg),

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import br.com.cido.core.designsystem.theme.*
 import br.com.cido.core.domain.model.*
@@ -69,9 +70,9 @@ fun CategoryDonutChart(categories: List<CategoryTotal>, masked: Boolean) {
             }
             Column(Modifier.widthIn(max = 138.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(if (selected < 0) "Total" else slices[selected].category.name,
-                    style = CidoTextStyles.label, maxLines = 2)
+                    style = CidoTextStyles.label, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(if (selected < 0) total else PtBrNormalizer.formatMoneyCents(slices[selected].category.cents),
-                    style = CidoTextStyles.moneyRow)
+                    style = CidoTextStyles.moneyRow, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
             }
         }
         slices.forEachIndexed { i, slice ->
@@ -81,7 +82,7 @@ fun CategoryDonutChart(categories: List<CategoryTotal>, masked: Boolean) {
             ).clickable { selected = if (selected == i) -1 else i }.heightIn(min = 48.dp).padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(10.dp).background(colors[i], CircleShape))
-                Text(slice.category.name, Modifier.weight(1f), style = CidoTextStyles.body)
+                Text(slice.category.name, Modifier.weight(1f), style = CidoTextStyles.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(BigDecimal.valueOf(slice.basisPoints.toLong(), 2).stripTrailingZeros().toPlainString().replace('.', ',') + "%",
                     style = CidoTextStyles.label.copy(fontFeatureSettings = "tnum"))
                 MoneyText(slice.category.cents, false, style = CidoTextStyles.moneyRow)

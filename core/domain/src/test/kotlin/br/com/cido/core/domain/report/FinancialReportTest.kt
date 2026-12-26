@@ -74,4 +74,66 @@ class FinancialReportTest {
         assertTrue(csv.startsWith("\uFEFFData;Tipo;Valor_BRL;"))
         assertTrue(csv.contains("02/12/2026;Despesa;-123,45;\"'=SUM(A1:A2);\"\"Teste\"\"\";Alimentação;;Conta Principal;'@malicioso;;;"))
     }
+
+    @Test
+    fun `ten thousand multi-year dataset preserves exact counts sums categories and timezone competence`() {
+        val years = listOf(2023, 2024, 2025, 2026)
+        val rows = (0 until 10_000).map { i ->
+            val year = years[i % 4]
+            val month = ((i / 4) % 12) + 1
+            val day = ((i / 48) % 28) + 1
+            val status = when {
+                i % 25 == 0 -> TransactionStatus.PENDING_REVIEW
+                i % 40 == 0 -> TransactionStatus.MERGED
+                else -> TransactionStatus.CONFIRMED
+            }
+            val direction = when {
+                i % 10 == 0 -> TransactionDirection.INCOME
+                i % 15 == 0 -> TransactionDirection.TRANSFER
+                else -> TransactionDirection.EXPENSE
+            }
+            val amount = 1_000L + (i % 500) * 100L
+            ReportTransactionInput(
+                id = "bulk-$i",
+                occurredAtEpochMs = epochMs(year, month, day) + (i % 100) * 1_000L,
+                zoneOffsetMinutes = -180,
+                amountCents = amount,
+                direction = direction,
+                status = status,
+                counterpartyRaw = "Loja $i",
+                categoryName = if (direction == TransactionDirection.INCOME) "Renda" else if (i % 2 == 0) "Alimentação" else "Transporte",
+                accountName = "Conta",
+            )
+        }
+
+        // Cross-timezone boundary check: 2026-01-01 01:00 UTC is 2025-12-31 22:00 BRT (-03:00)
+        val boundaryMs = java.time.Instant.parse("2026-01-01T01:00:00Z").toEpochMilli()
+        val tzRow = ReportTransactionInput(
+            id = "tz-boundary",
+            occurredAtEpochMs = boundaryMs,
+            zoneOffsetMinutes = -180,
+            amountCents = 77_700L,
+            direction = TransactionDirection.EXPENSE,
+            status = TransactionStatus.CONFIRMED,
+            counterpartyRaw = "Ceia Virada",
+            categoryName = "Alimentação",
+            accountName = "Conta",
+        )
+        val allRows = rows + tzRow
+
+        val expected2026 = allRows.filter {
+            it.status == TransactionStatus.CONFIRMED &&
+                FinancialReportBuilder.competenceYearMonth(it.occurredAtEpochMs, it.zoneOffsetMinutes).year == 2026
+        }
+        val report2026 = FinancialReportBuilder.build(ReportPeriod.Annual(2026), allRows)
+        assertEquals(expected2026.size, report2026.transactions.size)
+        assertEquals(expected2026.filter { it.direction == TransactionDirection.INCOME }.sumOf { it.amountCents }, report2026.totalIncomeCents)
+        assertEquals(expected2026.filter { it.direction == TransactionDirection.EXPENSE }.sumOf { it.amountCents }, report2026.totalExpenseCents)
+        assertEquals(expected2026.filter { it.direction == TransactionDirection.TRANSFER }.sumOf { it.amountCents }, report2026.totalTransferCents)
+        assertEquals(report2026.totalIncomeCents - report2026.totalExpenseCents, report2026.netBalanceCents)
+        assertTrue(report2026.transactions.none { it.id == "tz-boundary" })
+
+        val report2025Dec = FinancialReportBuilder.build(ReportPeriod.Monthly(YearMonth.of(2025, 12)), allRows)
+        assertTrue(report2025Dec.transactions.any { it.id == "tz-boundary" })
+    }
 }
