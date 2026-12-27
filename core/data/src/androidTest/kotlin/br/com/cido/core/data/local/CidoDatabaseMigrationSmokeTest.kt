@@ -62,6 +62,79 @@ class CidoDatabaseMigrationSmokeTest {
     }
 
     @Test
+    fun allLegacySchemasMigrateToV9WithSqlCipher() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        for (version in 1..8) {
+            val name = "cido-chain-$version-9.db"
+            context.deleteDatabase(name)
+            try {
+                helper.createDatabase(name, version).close()
+                helper.runMigrationsAndValidate(name, 9, true, *CidoMigrations.ALL).close()
+            } finally {
+                context.deleteDatabase(name)
+            }
+        }
+    }
+
+    @Test
+    fun migrateV8ToV9_preservesItemsAndDistinctPrices() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "cido-catalog-v9.db"
+        val candidates = """[
+            {"priceKind":"REGULAR","priceCents":800,"minQtyMilli":1000},
+            {"priceKind":"WHOLESALE","priceCents":650,"minQtyMilli":3000},
+            {"priceKind":"CLUB","priceCents":700},
+            {"priceKind":"STRIKETHROUGH_OLD","priceCents":900}
+        ]"""
+        context.deleteDatabase(name)
+        try {
+            helper.createDatabase(name, 8).use { db ->
+                db.execSQL(CidoMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+                db.execSQL("""
+                    INSERT INTO shopping_sessions(id, store_name, status, started_at)
+                    VALUES ('s', ' Loja   A ', 'COMPLETED', 1)
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO shopping_session_items
+                        (id, session_id, label, unit_price_cents, quantity_milli, line_total_cents,
+                         price_kind, canonical_product_key, ocr_candidates_json, created_at)
+                    VALUES ('a','s','Arroz',800,1000,800,'REGULAR','arroz',?,2),
+                           ('b','s','Arroz',810,1000,810,'REGULAR','arroz','broken',3)
+                """.trimIndent(), arrayOf(candidates))
+            }
+            helper.runMigrationsAndValidate(name, 9, true, CidoMigrations.MIGRATION_8_9).use { db ->
+                db.query("""
+                    SELECT count(*), sum(was_purchased), count(DISTINCT product_id), max(min_qty_milli)
+                    FROM product_price_observations WHERE store_norm = 'loja a'
+                """.trimIndent()).use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(4, it.getInt(0))
+                    assertEquals(2, it.getInt(1))
+                    assertEquals(1, it.getInt(2))
+                    assertEquals(3000L, it.getLong(3))
+                }
+                db.query("""
+                    SELECT i.ocr_candidates_json, i.reconciliation_state FROM shopping_session_items i
+                    JOIN catalog_products p ON p.id = i.product_id WHERE i.id = 'a'
+                """.trimIndent()).use {
+                    assertTrue(it.moveToFirst())
+                    assertEquals(candidates, it.getString(0))
+                    assertEquals("UNCHECKED", it.getString(1))
+                }
+                db.execSQL("PRAGMA foreign_keys = ON")
+                db.execSQL("DELETE FROM shopping_session_items WHERE id = 'a'")
+                db.query("SELECT session_item_id FROM product_price_observations").use {
+                    assertEquals(1, it.count)
+                    assertTrue(it.moveToFirst())
+                    assertEquals("b", it.getString(0))
+                }
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun migrateV1ToV2WithSqlCipher_preservesProfile_seedsIdempotently_andEnforcesIntegrity() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
 

@@ -5,10 +5,10 @@ import org.junit.Test
 
 class CidoDatabaseMetaTest {
     @Test
-    fun `schema version is bumped to 8 with explicit Migration chain`() {
-        assertEquals(8, CidoDatabase.CURRENT_SCHEMA_VERSION)
+    fun `schema version is bumped to 9 with explicit Migration chain`() {
+        assertEquals(9, CidoDatabase.CURRENT_SCHEMA_VERSION)
         assertEquals("cido.db", CidoDatabase.DATABASE_NAME)
-        assertEquals(7, CidoMigrations.ALL.size)
+        assertEquals(8, CidoMigrations.ALL.size)
         assertEquals(1, CidoMigrations.MIGRATION_1_2.startVersion)
         assertEquals(2, CidoMigrations.MIGRATION_1_2.endVersion)
         assertEquals(2, CidoMigrations.MIGRATION_2_3.startVersion)
@@ -23,5 +23,7 @@ class CidoDatabaseMetaTest {
         assertEquals(7, CidoMigrations.MIGRATION_6_7.endVersion)
         assertEquals(7, CidoMigrations.MIGRATION_7_8.startVersion)
         assertEquals(8, CidoMigrations.MIGRATION_7_8.endVersion)
+        assertEquals(8, CidoMigrations.MIGRATION_8_9.startVersion)
+        assertEquals(9, CidoMigrations.MIGRATION_8_9.endVersion)
     }
 }

@@ -334,6 +334,18 @@ data class ShoppingSessionEntity(
     val startedAt: Long,
     @ColumnInfo(name = "finished_at")
     val finishedAt: Long? = null,
+    @ColumnInfo(name = "subtotal_cents")
+    val subtotalCents: Long? = null,
+    @ColumnInfo(name = "total_discount_cents", defaultValue = "0")
+    val totalDiscountCents: Long = 0,
+    @ColumnInfo(name = "paid_total_cents")
+    val paidTotalCents: Long? = null,
+    @ColumnInfo(name = "reconciliation_status", defaultValue = "'NONE'")
+    val reconciliationStatus: String = "NONE",
+    @ColumnInfo(name = "reconciled_at")
+    val reconciledAt: Long? = null,
+    @ColumnInfo(name = "receipt_access_key")
+    val receiptAccessKey: String? = null,
 )
 
 @Entity(
@@ -395,6 +407,20 @@ data class ShoppingSessionItemEntity(
     val isPerKg: Boolean = false,
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
+    @ColumnInfo(name = "product_id")
+    val productId: String? = null,
+    @ColumnInfo(name = "origin", defaultValue = "'SHELF_OCR'")
+    val origin: String = "SHELF_OCR",
+    @ColumnInfo(name = "name_confidence", defaultValue = "'HIGH'")
+    val nameConfidence: String = "HIGH",
+    @ColumnInfo(name = "program_name")
+    val programName: String? = null,
+    @ColumnInfo(name = "receipt_gross_unit_cents")
+    val receiptGrossUnitCents: Long? = null,
+    @ColumnInfo(name = "receipt_discount_cents")
+    val receiptDiscountCents: Long? = null,
+    @ColumnInfo(name = "reconciliation_state", defaultValue = "'UNCHECKED'")
+    val reconciliationState: String = "UNCHECKED",
 )
 
 @Entity(
@@ -768,4 +794,90 @@ data class TaxYearProfileEntity(
     val inssOfficialContributionCents: Long = 0L,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "catalog_products",
+    indices = [
+        Index(value = ["canonical_key"], name = "idx_catalog_key", unique = true),
+    ],
+)
+data class CatalogProductEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "canonical_key")
+    val canonicalKey: String,
+    @ColumnInfo(name = "display_title")
+    val displayTitle: String,
+    @ColumnInfo(name = "brand_display")
+    val brandDisplay: String? = null,
+    @ColumnInfo(name = "brand_norm")
+    val brandNorm: String? = null,
+    @ColumnInfo(name = "mass_mg")
+    val massMg: Long? = null,
+    @ColumnInfo(name = "volume_micro_l")
+    val volumeMicroL: Long? = null,
+    @ColumnInfo(name = "pack_count")
+    val packCount: Int? = null,
+    @ColumnInfo(name = "dosage_mcg")
+    val dosageMcg: Long? = null,
+    @ColumnInfo(name = "dosage_unit")
+    val dosageUnit: String? = null,
+    @ColumnInfo(name = "is_per_kg")
+    val isPerKg: Boolean,
+    @ColumnInfo(name = "needs_name_review")
+    val needsNameReview: Boolean,
+    @ColumnInfo(name = "confirmed_by_user")
+    val confirmedByUser: Boolean,
+    @ColumnInfo(name = "created_at")
+    val createdAt: Long,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "product_price_observations",
+    foreignKeys = [
+        ForeignKey(entity = CatalogProductEntity::class, parentColumns = ["id"], childColumns = ["product_id"], onDelete = ForeignKey.NO_ACTION),
+        ForeignKey(entity = ShoppingSessionEntity::class, parentColumns = ["id"], childColumns = ["session_id"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = ShoppingSessionItemEntity::class, parentColumns = ["id"], childColumns = ["session_item_id"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [
+        Index(value = ["product_id", "pricing_tier", "observed_at"], name = "idx_price_product", orders = [Index.Order.ASC, Index.Order.ASC, Index.Order.DESC]),
+        Index(value = ["store_norm", "product_id", "pricing_tier", "observed_at"], name = "idx_price_store", orders = [Index.Order.ASC, Index.Order.ASC, Index.Order.ASC, Index.Order.DESC]),
+        Index(value = ["session_id"], name = "idx_price_session"),
+        Index(value = ["session_item_id"], name = "idx_price_item"),
+    ],
+)
+data class ProductPriceObservationEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "product_id")
+    val productId: String,
+    @ColumnInfo(name = "session_id")
+    val sessionId: String? = null,
+    @ColumnInfo(name = "session_item_id")
+    val sessionItemId: String? = null,
+    @ColumnInfo(name = "store_raw")
+    val storeRaw: String? = null,
+    @ColumnInfo(name = "store_norm")
+    val storeNorm: String? = null,
+    @ColumnInfo(name = "pricing_tier")
+    val pricingTier: String,
+    @ColumnInfo(name = "program_name")
+    val programName: String? = null,
+    @ColumnInfo(name = "min_qty_milli", defaultValue = "1000")
+    val minQtyMilli: Long = 1000,
+    @ColumnInfo(name = "unit_price_cents")
+    val unitPriceCents: Long,
+    @ColumnInfo(name = "is_per_kg")
+    val isPerKg: Boolean,
+    @ColumnInfo(name = "was_purchased")
+    val wasPurchased: Boolean,
+    @ColumnInfo(name = "source")
+    val source: String,
+    @ColumnInfo(name = "observed_at")
+    val observedAt: Long,
 )
