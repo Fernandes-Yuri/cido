@@ -55,6 +55,10 @@ class MarketIntelligenceEngineTest {
         val other = wholesale.copy(itemId = "c", storeName = "C", minQtyMilli = 6000L)
         val history = listOf(retail, wholesale, other)
         assertTrue(MarketIntelligenceEngine.compareStoresByProduct(history).isEmpty())
+        val cards = ProductPriceHistoryMatcher.buildRecentSummaries(history, PriceComparisonWindow.LAST_PURCHASE)
+        assertEquals(3, cards.size)
+        assertEquals(listOf("Varejo"), cards.filter { it.purchased }.map { it.modality })
+        assertEquals(setOf("Atacado ≥ 3", "Atacado ≥ 6"), cards.filterNot { it.purchased }.map { it.modality }.toSet())
         assertNull(ProductPriceHistoryMatcher.compare(
             current = ProductIdentityParser.parse("Arroz 1kg"),
             currentPriceCents = 800L,

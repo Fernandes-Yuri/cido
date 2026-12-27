@@ -7,6 +7,10 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -122,17 +126,27 @@ class AppPopulatedE2eSmokeTest {
                     }
                 }
             }
+            val fontScale = mutableFloatStateOf(1f)
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     val secure = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
                     assertEquals(!capture, secure)
-                    activity.setContent { CidoAppRoot(testContainer, activity) {} }
+                    activity.setContent {
+                        val density = LocalDensity.current
+                        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale.floatValue)) {
+                            CidoAppRoot(testContainer, activity) {}
+                        }
+                    }
                 }
                 await("Entrar no Cido")
                 record("01-onboarding")
                 tap("Entrar no Cido")
+                await("Pular")
+                compose.onNodeWithText("Pular").assertHasClickAction().assertIsDisplayed()
+                record("01b-tour")
                 tap("Pular")
                 tap("Ver passos")
+                record("01c-passos")
                 tap("Entendi")
                 await("Saldo do mês")
                 for (dark in listOf(false, true)) {
@@ -228,6 +242,31 @@ class AppPopulatedE2eSmokeTest {
                 await("Entendi")
                 tab("Resumo")
                 await("Pular")
+                compose.runOnIdle { fontScale.floatValue = 1.5f }
+                compose.waitForIdle()
+                compose.onNodeWithText("Pular").assertIsDisplayed()
+                record("14-tour-ampliado")
+                val longTitle = "Arroz integral orgânico tipo 1 de grãos longos selecionados pacote econômico 5 kg"
+                runBlocking {
+                    val dao = isolated.shoppingSessionDao()
+                    val item = dao.listItems("audit-session").single()
+                    val session = requireNotNull(dao.getById("audit-session"))
+                    val editor = br.com.cido.core.data.repository.PurchaseEditor(isolated)
+                    val purchase = requireNotNull(editor.load(requireNotNull(session.transactionId)))
+                    editor.change(purchase, item.id, br.com.cido.core.data.repository.PurchaseEdit(
+                        longTitle, "Marca de demonstração", 1000L, 123456789L, "CLUB", "Cliente Mais", false,
+                    ))
+                }
+                tab("Extrato")
+                tap("Entendi")
+                compose.onNodeWithTag("extrato-list").performScrollToNode(hasText("Feira do bairro"))
+                tap("Feira do bairro")
+                await(longTitle)
+                compose.onNodeWithText(longTitle).performScrollTo().assertIsDisplayed()
+                record("15-nome-ampliado")
+                compose.onNodeWithText("Editar item").performScrollTo().assertHasClickAction().assertIsDisplayed()
+                record("16-valor-ampliado")
+                tap("Fechar")
                 if (capture) {
                     val sampleInputs = listOf(
                         ReportTransactionInput(
