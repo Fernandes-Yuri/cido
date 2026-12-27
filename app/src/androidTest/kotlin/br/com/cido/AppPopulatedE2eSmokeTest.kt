@@ -167,7 +167,7 @@ class AppPopulatedE2eSmokeTest {
                 }
                 record("01e-cupom")
                 tap("Desfazer")
-                await("Azeitonas de 300 g removido")
+                await("Removido · Azeitonas de 300 g")
                 tap("Desfazer")
                 await("Item recuperado")
                 tap("‹ Voltar")

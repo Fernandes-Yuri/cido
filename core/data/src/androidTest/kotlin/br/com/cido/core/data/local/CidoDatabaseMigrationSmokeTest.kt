@@ -82,6 +82,56 @@ class CidoDatabaseMigrationSmokeTest {
     }
 
     @Test
+    fun draftSurvivesCancelAndOnlyOneConfirmationCreatesAnExpense() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "cido-draft-v10.db"
+        context.deleteDatabase(name)
+        try {
+            val db = CidoDatabaseFactory.open(context, testPassphrase.copyOf(), name)
+            try {
+                CidoInitialSeeder.seedIfNeeded(db)
+                val editor = PurchaseEditor(db)
+                val dao = db.shoppingSessionDao()
+                dao.upsertSession(ShoppingSessionEntity(id = "draft", startedAt = 1L))
+                editor.budget("draft", 2000L)
+                val plan = """[{"name":"Azeitonas"}]"""
+                editor.plan("draft", plan)
+                val initial = ShoppingSessionItemEntity(
+                    id = "a", sessionId = "draft", label = "Azeitonas de 300 g", unitPriceCents = 899L,
+                    quantityMilli = 1000L, lineTotalCents = 899L, priceKind = "REGULAR", createdAt = 1L,
+                )
+                dao.upsertItem(initial)
+                val edit = PurchaseEdit(initial.label, null, 2000L, 899L, "REGULAR", null, false)
+                editor.editDraft(initial, edit)
+                val removed = editor.remove(dao.listItems("draft").single())
+                assertEquals(0L, dao.current()?.totalCents)
+                assertTrue(dao.offersFor("a").isEmpty())
+                editor.undo(removed)
+                assertFalse(dao.offersFor("a").single().wasPurchased)
+                dao.finalizeSession("draft", 1798L, "CANCELLED", null, 2L)
+                val repo = CidoRepository(db)
+                suspend fun finish() = repo.finalizeShoppingSession("draft", CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    DefaultPfCategories.ALIMENTACAO.id, null)
+                assertNull(finish())
+                editor.restore("draft")
+                val restored = requireNotNull(dao.current())
+                assertEquals(plan, restored.plannedItemsJson)
+                assertEquals(2000L, restored.budgetCents)
+                assertEquals(1798L, restored.totalCents)
+                assertNull(restored.transactionId)
+                assertNotNull(finish())
+                assertTrue(dao.offersFor("a").single().wasPurchased)
+                assertNull(finish())
+                assertTrue(runCatching { editor.undo(removed) }.isFailure)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun migrateV8ToV9_preservesItemsAndDistinctPrices() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "cido-catalog-v9.db"

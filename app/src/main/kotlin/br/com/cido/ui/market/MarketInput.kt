@@ -35,11 +35,13 @@ internal fun MarketInput(
     val tour = LocalTour.current
     var sequence by remember { mutableStateOf(false) }
     var active by remember { mutableStateOf(false) }
+    var ready by remember { mutableStateOf(false) }
     var cycle by remember { mutableIntStateOf(0) }
     val latestSubmit by rememberUpdatedState(submit)
     val latestFeedback by rememberUpdatedState(feedback)
     val latestWrite by rememberUpdatedState(write)
     fun stop() {
+        ready = false
         active = false
         controller.stopDictation()
     }
@@ -72,7 +74,7 @@ internal fun MarketInput(
                 }
             },
             onError = { message -> stop(); latestFeedback(message) },
-            onListeningChanged = {},
+            onListeningChanged = { ready = it },
         )
     }
     Column(Modifier.guideTarget("Entrada"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -100,7 +102,7 @@ internal fun MarketInput(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Switch(sequence, { sequence = it }, enabled = !active)
             Spacer(Modifier.width(8.dp))
-            Text(if (active) "Microfone ativo · fale agora" else "Ditar em sequência", style = MaterialTheme.typography.labelLarge)
+            Text(if (active && ready) "Ouvindo · fale agora" else if (active) "Microfone ativo" else "Ditar em sequência", style = MaterialTheme.typography.labelLarge)
         }
     }
 }

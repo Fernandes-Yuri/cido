@@ -1441,6 +1441,7 @@ internal fun ShoppingCartDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = CidoSpacing.lg)
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = CidoSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(CidoSpacing.md),
         ) {
@@ -1465,15 +1466,16 @@ internal fun ShoppingCartDialog(
             )
 
             if (expenseCategories.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-                ) {
+                var expanded by remember { mutableStateOf(false) }
+                val selected = expenseCategories.firstOrNull { it.id == selectedCategoryId }
+                OutlinedButton({ expanded = !expanded }) {
+                    Text("Categoria · " + selected?.name.orEmpty() + if (expanded) " ▴" else " ▾")
+                }
+                if (expanded) FlowRow(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.xs)) {
                     expenseCategories.forEach { cat ->
                         FilterChip(
                             selected = selectedCategoryId == cat.id,
-                            onClick = { selectedCategoryId = cat.id },
+                            onClick = { selectedCategoryId = cat.id; expanded = false },
                             label = { Text(cat.name) },
                         )
                     }

@@ -52,3 +52,33 @@ enum class BudgetLevel(val message: String) {
         }
     }
 }
+
+/** A plan may omit package size. Never collapse different sizes or brands into a single check. */
+object PlanMatcher {
+    private val measure = Regex("""(?: de)? (\d+(?:[.,]\d+)?)\s*(kg|quilos?|g|gramas?|ml|l|litros?|un)$""")
+    private val units = Regex("""^(\d{1,3}) (.+)$""")
+
+    private fun normalized(raw: String): String {
+        val name = MarketSpeech.key(MarketSpeech.normalize(raw))
+        return name.replace(measure) { m ->
+            val unit = when (m.groupValues[2]) {
+                "quilo", "quilos" -> "kg"
+                "grama", "gramas" -> "g"
+                "litro", "litros" -> "l"
+                else -> m.groupValues[2]
+            }
+            " " + m.groupValues[1] + unit
+        }
+    }
+
+    fun bought(raw: String, cart: List<Pair<String, Long>>, alias: (String) -> String = { it }): Boolean {
+        val count = units.matchEntire(MarketSpeech.normalize(raw))
+        val expected = count?.groupValues?.get(1)?.toLong()?.times(1000)
+        val target = normalized(alias(count?.groupValues?.get(2) ?: raw))
+        if (target.isBlank()) return false
+        val matches = cart.map { normalized(it.first) to it.second }
+            .filter { (name, _) -> name == target || name.replace(measure, "") == target }
+        return matches.isNotEmpty() && matches.distinctBy { it.first }.size == 1 &&
+            (expected == null || matches.sumOf { it.second } >= expected)
+    }
+}

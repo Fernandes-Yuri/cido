@@ -77,3 +77,18 @@ class MarketCommandTest {
         assertEquals(BudgetLevel.OVER, BudgetLevel.forTotal(102, 101))
     }
 }
+
+class PlanMatcherTest {
+    @Test fun requiresEnoughItemsAndUnambiguousPackages() {
+        val small = "Azeitonas de 300 g" to 1000L
+        val large = "Azeitonas 500g" to 1000L
+        assertFalse(PlanMatcher.bought("duas azeitonas", listOf(small)))
+        assertTrue(PlanMatcher.bought("duas azeitonas", listOf(small, small)))
+        assertFalse(PlanMatcher.bought("azeitonas", listOf(small, large)))
+        assertTrue(PlanMatcher.bought("azeitonas 500 gramas", listOf(small, large)))
+        assertFalse(PlanMatcher.bought("azeitonas", listOf("Azeitonas pretas" to 1000L)))
+        assertTrue(PlanMatcher.bought("leite das crianças", listOf("Leite integral 1L" to 1000L)) {
+            if (it == "leite das crianças") "Leite integral 1L" else it
+        })
+    }
+}

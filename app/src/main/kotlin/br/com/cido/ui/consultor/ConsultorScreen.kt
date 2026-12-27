@@ -330,7 +330,7 @@ fun ConsultorScreen(
             }
         }
         item {
-            Text("Analisar o mês", style = MaterialTheme.typography.titleMedium)
+            Text("Analisar o mês", style = CidoTextStyles.title)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
                 quickQueries.forEach { (label, intent) ->
                     FilterChip(

@@ -80,6 +80,7 @@ internal fun MarketScreen(
     val limit = session?.budgetCents
     val blocked = question != null || editor != null || nickname != null || budget || confirmCancel || checkout
     val planning = page == Page.PLAN
+    val list = androidx.compose.foundation.lazy.rememberLazyListState()
 
     fun change(action: suspend () -> Unit) {
         if (busy) return
@@ -110,7 +111,7 @@ internal fun MarketScreen(
     fun remove(row: ShoppingSessionItemEntity) = change {
         removed = app.purchaseEditor.remove(row)
         added = null
-        feedback = row.label + " removido"
+        feedback = "Removido · " + row.label
     }
     fun add(item: SpokenItem) = change {
         val product = prefs.resolveName(item.title)
@@ -200,17 +201,18 @@ internal fun MarketScreen(
                 Page.entries.forEach { tab ->
                     FilterChip(page == tab, {
                         tour.advance("")
+                        scope.launch { list.scrollToItem(0) }
                         page = tab
                         draft = ""
                         feedback = ""
                     }, label = { Text(tab.label) })
                 }
             }
-            LazyColumn(Modifier.weight(1f).testTag("market-list"), verticalArrangement = Arrangement.spacedBy(8.dp),
+            LazyColumn(Modifier.weight(1f).testTag("market-list"), state = list, verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 16.dp)) {
                 if (page != Page.MORE) {
                     item(key = "input-" + page.name) {
-                        MarketInput(planning, blocked, busy, draft, { draft = it }, ::submit, { feedback = it })
+                        MarketInput(planning, blocked || list.firstVisibleItemIndex != 0, busy, draft, { draft = it }, ::submit, { feedback = it })
                     }
                 }
                 if (feedback.isNotEmpty() || added != null || removed != null) item {
@@ -265,8 +267,9 @@ internal fun MarketScreen(
                         item { Text("Separe os produtos por vírgulas. O Cido marca nomes iguais aos do cupom. Toque para corrigir.") }
                         items(plan.size) { index ->
                             val row = plan[index]
-                            val key = MarketSpeech.key(prefs.resolveName(row.name))
-                            val auto = cart.any { MarketSpeech.key(it.label) == key }
+                            val auto = remember(cart, row, prefs) {
+                                PlanMatcher.bought(row.name, cart.map { it.label to it.quantityMilli }, prefs::resolveName)
+                            }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(row.checked ?: auto, { checked ->
                                     savePlan(plan.toMutableList().apply { set(index, row.copy(checked = checked)) })
@@ -370,6 +373,7 @@ internal fun MarketScreen(
                     app.cancelShoppingSession(session.id)
                     confirmCancel = false
                     page = Page.CART
+                    list.scrollToItem(0)
                     removed = null
                     added = null
                     feedback = ""
