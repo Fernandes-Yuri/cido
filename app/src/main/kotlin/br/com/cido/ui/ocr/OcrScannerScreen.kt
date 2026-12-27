@@ -1,7 +1,5 @@
 package br.com.cido.ui.ocr
 
-import br.com.cido.ui.cofre.Guide
-import br.com.cido.ui.cofre.FirstVisit
 import br.com.cido.core.domain.price.ProductNameConfidence
 import br.com.cido.core.domain.model.PricingTier
 import android.Manifest
@@ -156,7 +154,8 @@ fun OcrScannerScreen(
     ocrPreference: OcrPricePreference,
     defaultPriceWindow: PriceComparisonWindow = PriceComparisonWindow.LAST_PURCHASE,
     hideBalances: Boolean = false,
-    initialOpenCart: Boolean = false,
+    initialReceipt: Boolean = false,
+    onCart: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -203,7 +202,7 @@ fun OcrScannerScreen(
     }
     var purchase by remember { mutableStateOf(appState.receiptTarget.also { appState.receiptTarget = null }) }
     var scannerMode by remember {
-        mutableStateOf(if (purchase != null) ScannerMode.FULL_RECEIPT else ScannerMode.SHELF_LABEL)
+        mutableStateOf(if (purchase != null || initialReceipt) ScannerMode.FULL_RECEIPT else ScannerMode.SHELF_LABEL)
     }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
@@ -216,7 +215,7 @@ fun OcrScannerScreen(
     var historyContext by remember { mutableStateOf(PriceHistoryContext()) }
     var selectedPriceWindow by remember(defaultPriceWindow) { mutableStateOf(defaultPriceWindow) }
     var showConfirmationSheet by remember { mutableStateOf(false) }
-    var showCartDialog by remember(initialOpenCart) { mutableStateOf(initialOpenCart) }
+    androidx.activity.compose.BackHandler(onBack = onDismiss)
     var localFeedback by remember { mutableStateOf<String?>(null) }
     var parsedFullReceipt by remember { mutableStateOf<ParsedFullReceipt?>(null) }
     var parsedNfceQr by remember { mutableStateOf<ParsedNfceQrCode?>(null) }
@@ -378,8 +377,6 @@ fun OcrScannerScreen(
                 .fillMaxSize()
                 .systemBarsPadding(),
         ) {
-            val profile by appState.profile.collectAsState(initial = null)
-            profile?.let { FirstVisit(appState, it.seenTutorialsJson, Guide.OCR_MARKET) }
             // Top bar
             Row(
                 modifier = Modifier
@@ -398,7 +395,7 @@ fun OcrScannerScreen(
                     Icon(Icons.Filled.Close, contentDescription = "Fechar scanner")
                 }
                 Text(
-                    text = "Scanner de Etiquetas",
+                    text = if (scannerMode == ScannerMode.SHELF_LABEL) "Etiqueta" else "Nota fiscal",
                     style = CidoTextStyles.title,
                     color = CidoTheme.neutrals.textPrimary,
                 )
@@ -642,7 +639,7 @@ fun OcrScannerScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = CidoSpacing.lg, vertical = CidoSpacing.md)
-                        .clickable { showCartDialog = true },
+                        .clickable { onCart() },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -658,7 +655,7 @@ fun OcrScannerScreen(
                         )
                         Column {
                             Text(
-                                text = "${sessionItems.size} ${if (sessionItems.size == 1) "item" else "itens"} na lista (rascunho)",
+                                text = "${sessionItems.size} ${if (sessionItems.size == 1) "item" else "itens"} no cupom",
                                 style = CidoTextStyles.label,
                                 color = CidoTheme.neutrals.textSecondary,
                             )
@@ -671,7 +668,7 @@ fun OcrScannerScreen(
                         }
                     }
                     Button(
-                        onClick = { showCartDialog = true },
+                        onClick = { onCart() },
                         enabled = sessionItems.isNotEmpty(),
                         shape = CidoShapes.control,
                         modifier = Modifier.heightIn(min = CidoSpacing.minTouchTarget),
@@ -721,52 +718,7 @@ fun OcrScannerScreen(
                         nameEdited = shelfDraft?.let { label != it.productName || identity.brandRaw != it.identity.brandRaw } == true,
                     )
                     historyContext = appState.loadPriceHistoryContext()
-                    localFeedback = "\"$label\" adicionado à lista (rascunho). Toque em Revisar para finalizar."
-                }
-            },
-        )
-    }
-
-    if (showCartDialog) {
-        ShoppingCartDialog(
-            initialStoreName = openSession?.storeName.orEmpty(),
-            items = sessionItems,
-            categories = categories,
-            historyContext = historyContext,
-            priceWindow = selectedPriceWindow,
-            hideBalances = hideBalances,
-            onDismiss = { showCartDialog = false },
-            onRemoveItem = { itemId ->
-                val sessionId = openSession?.id ?: return@ShoppingCartDialog
-                scope.launch {
-                    appState.removeShoppingSessionItem(sessionId, itemId)
-                    localFeedback = "Item removido da lista."
-                }
-            },
-            onCancelSession = {
-                val sessionId = openSession?.id ?: run {
-                    showCartDialog = false
-                    return@ShoppingCartDialog
-                }
-                showCartDialog = false
-                scope.launch {
-                    appState.cancelShoppingSession(sessionId)
-                    localFeedback = "Lista de compras cancelada."
-                }
-            },
-            onFinalize = { storeName, categoryId, subcategoryId ->
-                val sessionId = openSession?.id ?: return@ShoppingCartDialog
-                showCartDialog = false
-                scope.launch {
-                    if (storeName.isNotBlank()) {
-                        appState.updateShoppingSessionStoreName(sessionId, storeName)
-                    }
-                    val txId = appState.finalizeShoppingSession(sessionId, categoryId, subcategoryId)
-                    if (txId != null) {
-                        onDismiss()
-                    } else {
-                        localFeedback = "Não foi possível finalizar: adicione ao menos um item."
-                    }
+                    localFeedback = "\"$label\" no cupom. Leia outra etiqueta ou toque em Revisar."
                 }
             },
         )
@@ -1457,7 +1409,7 @@ private fun OcrConfirmationDialog(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun ShoppingCartDialog(
+internal fun ShoppingCartDialog(
     initialStoreName: String,
     items: List<ShoppingSessionItemEntity>,
     categories: List<CategoryEntity>,
@@ -1465,8 +1417,6 @@ private fun ShoppingCartDialog(
     priceWindow: PriceComparisonWindow,
     hideBalances: Boolean,
     onDismiss: () -> Unit,
-    onRemoveItem: (String) -> Unit,
-    onCancelSession: () -> Unit,
     onFinalize: (String, String, String?) -> Unit,
 ) {
     var storeName by remember(initialStoreName) { mutableStateOf(initialStoreName) }
@@ -1491,16 +1441,17 @@ private fun ShoppingCartDialog(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = CidoSpacing.lg)
+                .verticalScroll(rememberScrollState())
                 .padding(bottom = CidoSpacing.xl),
             verticalArrangement = Arrangement.spacedBy(CidoSpacing.md),
         ) {
             Text(
-                text = "Lista em andamento (rascunho)",
+                text = "Conferir compra",
                 style = CidoTextStyles.title,
                 color = CidoTheme.neutrals.textPrimary,
             )
             Text(
-                text = "Ainda não lançada no Extrato. Ao finalizar, o total vira uma despesa confirmada.",
+                text = "Ao finalizar, o total será lançado no Extrato.",
                 style = CidoTextStyles.label,
                 color = CidoTheme.neutrals.textSecondary,
             )
@@ -1515,15 +1466,16 @@ private fun ShoppingCartDialog(
             )
 
             if (expenseCategories.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
-                ) {
+                var expanded by remember { mutableStateOf(false) }
+                val selected = expenseCategories.firstOrNull { it.id == selectedCategoryId }
+                OutlinedButton({ expanded = !expanded }) {
+                    Text("Categoria · " + selected?.name.orEmpty() + if (expanded) " ▴" else " ▾")
+                }
+                if (expanded) FlowRow(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.xs)) {
                     expenseCategories.forEach { cat ->
                         FilterChip(
                             selected = selectedCategoryId == cat.id,
-                            onClick = { selectedCategoryId = cat.id },
+                            onClick = { selectedCategoryId = cat.id; expanded = false },
                             label = { Text(cat.name) },
                         )
                     }
@@ -1618,18 +1570,6 @@ private fun ShoppingCartDialog(
                                 style = CidoTextStyles.moneyRow,
                                 color = CidoTheme.neutrals.textPrimary,
                             )
-                            IconButton(
-                                onClick = { onRemoveItem(item.id) },
-                                modifier = Modifier
-                                    .heightIn(min = CidoSpacing.minTouchTarget)
-                                    .widthIn(min = CidoSpacing.minTouchTarget),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Delete,
-                                    contentDescription = "Remover ${item.label}",
-                                    tint = CidoTheme.semantics.expense,
-                                )
-                            }
                         }
                     }
                 }
@@ -1654,14 +1594,6 @@ private fun ShoppingCartDialog(
                 horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (items.isNotEmpty()) {
-                    TextButton(
-                        onClick = onCancelSession,
-                        modifier = Modifier.heightIn(min = CidoSpacing.minTouchTarget),
-                    ) {
-                        Text("Cancelar", color = CidoTheme.semantics.expense, maxLines = 1)
-                    }
-                }
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.heightIn(min = CidoSpacing.minTouchTarget),
@@ -1688,15 +1620,8 @@ private fun ShoppingCartDialog(
     }
 }
 
-private fun formatQuantityMilli(quantityMilli: Long, isWeight: Boolean): String {
-    return if (!isWeight && quantityMilli % ExactMoneyMath.MILLI_SCALE == 0L) {
-        "${quantityMilli / ExactMoneyMath.MILLI_SCALE} un"
-    } else {
-        val whole = quantityMilli / ExactMoneyMath.MILLI_SCALE
-        val frac = (quantityMilli % ExactMoneyMath.MILLI_SCALE).toString().padStart(3, '0')
-        "$whole,$frac ${if (isWeight) "kg" else "un"}"
-    }
-}
+private fun formatQuantityMilli(quantityMilli: Long, isWeight: Boolean) =
+    br.com.cido.core.domain.price.formatQuantity(quantityMilli, isWeight)
 
 private fun Text.toOcrTextBlocks(imageWidth: Double, imageHeight: Double): List<OcrTextBlock> {
     if (imageWidth <= 0.0 || imageHeight <= 0.0) return emptyList()

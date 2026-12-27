@@ -361,6 +361,16 @@ data class ShoppingHistoryRow(
 
 @Dao
 interface ShoppingSessionDao {
+    @Query("SELECT * FROM shopping_sessions WHERE status = 'CANCELLED' ORDER BY finished_at DESC LIMIT 1")
+    fun lastCancelled(): Flow<ShoppingSessionEntity?>
+
+    @Query("SELECT * FROM shopping_sessions WHERE status = 'OPEN' LIMIT 1")
+    suspend fun current(): ShoppingSessionEntity?
+
+    @Query("SELECT * FROM product_price_observations WHERE session_item_id = :id")
+    suspend fun offersFor(id: String): List<br.com.cido.core.data.local.entity.ProductPriceObservationEntity>
+
+
     @Query("""
         SELECT * FROM shopping_sessions WHERE transaction_id IS NOT NULL AND status = 'COMPLETED'
         ORDER BY finished_at DESC LIMIT 30

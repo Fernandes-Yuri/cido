@@ -28,11 +28,11 @@ class LocalVoiceController(private val context: Context) {
     ) {
         stopDictation()
         runCatching {
-            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            if (android.os.Build.VERSION.SDK_INT < 31 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(context)) {
                 onError("Reconhecimento de voz offline não disponível neste aparelho. Você pode digitar normalmente.")
                 return
             }
-            val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
+            val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
             speechRecognizer = recognizer
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) = onListeningChanged(true)
@@ -41,6 +41,7 @@ class LocalVoiceController(private val context: Context) {
                 override fun onBufferReceived(buffer: ByteArray?) = Unit
                 override fun onEndOfSpeech() = onListeningChanged(false)
                 override fun onError(error: Int) {
+                    if (speechRecognizer !== recognizer) return
                     onListeningChanged(false)
                     stopDictation()
                     val msg = when (error) {
@@ -58,6 +59,7 @@ class LocalVoiceController(private val context: Context) {
                 }
 
                 override fun onResults(results: Bundle?) {
+                    if (speechRecognizer !== recognizer) return
                     onListeningChanged(false)
                     val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
                     stopDictation()
@@ -84,11 +86,10 @@ class LocalVoiceController(private val context: Context) {
     }
 
     fun stopDictation() {
-        runCatching {
-            speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
-        }
+        val active = speechRecognizer ?: return
         speechRecognizer = null
+        runCatching { active.cancel() }
+        runCatching { active.destroy() }
     }
 
     fun speak(

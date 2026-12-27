@@ -424,6 +424,9 @@ class CidoAppState(
     val notificationAllowlist: Flow<List<NotificationAllowlistEntity>> = readyDatabaseGeneration.flatMapLatest {
         container.database.notificationAllowlistDao().observeAll()
     }
+    val cancelledShoppingSession = readyDatabaseGeneration.flatMapLatest {
+        container.database.shoppingSessionDao().lastCancelled()
+    }
     val openShoppingSession: Flow<ShoppingSessionEntity?> = readyDatabaseGeneration.flatMapLatest {
         container.database.shoppingSessionDao().observeCurrentOpen()
     }
@@ -505,8 +508,10 @@ class CidoAppState(
 
     suspend fun updateProfile(transform: (LocalProfileEntity) -> LocalProfileEntity) = withContext(Dispatchers.IO) {
         val db = container.database
-        val current = db.localProfileDao().get() ?: return@withContext
-        db.localProfileDao().upsert(transform(current).copy(updatedAt = System.currentTimeMillis()))
+        db.withTransaction {
+            val current = db.localProfileDao().get() ?: return@withTransaction
+            db.localProfileDao().upsert(transform(current).copy(updatedAt = System.currentTimeMillis()))
+        }
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
@@ -1106,15 +1111,15 @@ class CidoAppState(
         _statusMessage.value = "Aporte registrado na meta."
     }
 
-    suspend fun getOrCreateOpenShoppingSession(storeName: String? = null): String = withContext(Dispatchers.IO) {
+    suspend fun getOrCreateOpenShoppingSession(storeName: String? = null): String = container.database.withTransaction {
         val dao = container.database.shoppingSessionDao()
         val now = System.currentTimeMillis()
-        val existing = dao.observeCurrentOpen().firstOrNull()
+        val existing = dao.current()
         if (existing != null) {
             if (!storeName.isNullOrBlank() && existing.storeName != storeName.trim()) {
                 dao.updateStoreName(existing.id, storeName.trim())
             }
-            return@withContext existing.id
+            return@withTransaction existing.id
         }
         val id = EntityId.newUuidV4()
         dao.upsertSession(
@@ -1151,7 +1156,7 @@ class CidoAppState(
         require(unitPriceCents > 0L) { "unitPriceCents must be positive" }
         require(quantityMilli > 0L) { "quantityMilli must be positive" }
         val dao = container.database.shoppingSessionDao()
-        val session = dao.getById(sessionId) ?: return@withContext
+
         val lineTotalCents = ExactMoneyMath.lineTotalCents(unitPriceCents, quantityMilli)
         val cleanLabel = label.trim().ifEmpty { "Item" }
         val resolvedIdentity = identity ?: ProductIdentityParser.parse(
@@ -1181,6 +1186,8 @@ class CidoAppState(
             createdAt = System.currentTimeMillis(),
         )
         container.database.withTransaction {
+            val session = requireNotNull(dao.current())
+            check(session.id == sessionId)
             val key = item.canonicalProductKey.ifBlank { "manual:" + item.id }
             val product = container.repository.catalogProduct(key) ?: CatalogProductEntity(
                 id = EntityId.newUuidV4(), canonicalKey = key, displayTitle = item.label,
@@ -1219,9 +1226,9 @@ class CidoAppState(
                 )
             }
             container.repository.saveCatalogPrices(updated, prices)
-            dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
+            dao.updateTotal(sessionId, dao.listItems(sessionId).fold(0L) { n, row -> Math.addExact(n, row.lineTotalCents) })
         }
-        _statusMessage.value = "Item adicionado à lista (rascunho)."
+        item.id
     }
 
     suspend fun loadPriceHistoryContext(sinceEpochMs: Long = 0L): PriceHistoryContext = withContext(Dispatchers.IO) {
@@ -1317,24 +1324,12 @@ class CidoAppState(
         }
     }
 
-    suspend fun removeShoppingSessionItem(sessionId: String, itemId: String) = withContext(Dispatchers.IO) {
+    suspend fun cancelShoppingSession(sessionId: String) = container.database.withTransaction {
         val dao = container.database.shoppingSessionDao()
-        dao.deleteItem(itemId)
-        val total = dao.listItems(sessionId).sumOf { it.lineTotalCents }
-        dao.updateTotal(sessionId, total)
-    }
-
-    suspend fun cancelShoppingSession(sessionId: String) = withContext(Dispatchers.IO) {
-        val dao = container.database.shoppingSessionDao()
-        val session = dao.getById(sessionId) ?: return@withContext
-        dao.finalizeSession(
-            id = session.id,
-            totalCents = 0L,
-            status = ShoppingSessionStatus.CANCELLED.name,
-            transactionId = null,
-            finishedAt = System.currentTimeMillis(),
-        )
-        _statusMessage.value = "Sessão de compras cancelada."
+        val session = requireNotNull(dao.current())
+        check(session.id == sessionId)
+        dao.finalizeSession(session.id, session.totalCents, ShoppingSessionStatus.CANCELLED.name,
+            null, System.currentTimeMillis())
     }
 
     suspend fun finalizeShoppingSession(

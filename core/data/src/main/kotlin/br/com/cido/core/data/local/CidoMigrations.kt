@@ -465,6 +465,15 @@ object CidoMigrations {
         override fun migrate(db: SupportSQLiteDatabase) = migrateCatalog(db)
     }
 
+    val MIGRATION_9_10 = object : Migration(9, 10) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("DROP INDEX IF EXISTS idx_tx_sources_source_external_unique")
+            db.execSQL("ALTER TABLE shopping_sessions ADD COLUMN budget_cents INTEGER")
+            db.execSQL("ALTER TABLE shopping_sessions ADD COLUMN planned_items_json TEXT NOT NULL DEFAULT '[]'")
+            db.execSQL("ALTER TABLE local_profile ADD COLUMN market_preferences_json TEXT NOT NULL DEFAULT '{}'")
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -474,6 +483,7 @@ object CidoMigrations {
         MIGRATION_6_7,
         MIGRATION_7_8,
         MIGRATION_8_9,
+        MIGRATION_9_10,
     )
 }
 

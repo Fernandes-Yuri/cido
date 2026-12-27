@@ -1,6 +1,8 @@
 package br.com.cido.ui.resumo
 
 import androidx.compose.animation.AnimatedContent
+import br.com.cido.ui.cofre.guideTarget
+import br.com.cido.ui.cofre.LocalTour
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -114,10 +116,14 @@ internal fun ResumoHeroCard(
 internal fun QuickActionsRow(manual: () -> Unit, scan: () -> Unit, imports: () -> Unit, accounts: () -> Unit) {
     Row(Modifier.fillMaxWidth()) {
         listOf(
-            Triple("Lançar", CidoIcons.Add, manual), Triple("Escanear", CidoIcons.Scan, scan),
+            Triple("Lançar", CidoIcons.Add, manual), Triple("Mercado", CidoIcons.Shopping, scan),
             Triple("Importar", CidoIcons.Import, imports), Triple("Cartões", CidoIcons.Cards, accounts),
         ).forEach { (label, icon, click) ->
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable(onClick = click).padding(vertical = 6.dp),
+            val tour = LocalTour.current
+            Column(Modifier.weight(1f).guideTarget(label).clip(RoundedCornerShape(14.dp)).clickable {
+                tour.advance(label)
+                click()
+            }.padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Icon(icon, null, Modifier.background(MaterialTheme.colorScheme.primaryContainer, CircleShape)
                     .padding(12.dp).size(22.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)

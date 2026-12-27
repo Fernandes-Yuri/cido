@@ -25,9 +25,60 @@ data class PurchaseEdit(
     val kind: String, val program: String?, val perKg: Boolean, val minimum: Long = 1000L,
 )
 
+data class RemovedItem(val item: ShoppingSessionItemEntity, val prices: List<ProductPriceObservationEntity>)
+
 class PurchaseEditor(private val db: CidoDatabase) {
     private val dao = db.shoppingSessionDao()
     private val repo = CidoRepository(db)
+
+    private suspend fun draft(id: String) = requireNotNull(dao.current()).also { check(it.id == id) }
+
+    private suspend fun sum(id: String) = dao.listItems(id).fold(0L) { n, item -> Math.addExact(n, item.lineTotalCents) }
+
+    suspend fun plan(id: String, json: String) = db.withTransaction {
+        dao.upsertSession(draft(id).copy(plannedItemsJson = json))
+    }
+
+    suspend fun budget(id: String, cents: Long?) = db.withTransaction {
+        require(cents == null || cents > 0)
+        dao.upsertSession(draft(id).copy(budgetCents = cents))
+    }
+
+    suspend fun restore(id: String) = db.withTransaction {
+        val session = requireNotNull(dao.getById(id))
+        check(dao.current() == null && session.status == "CANCELLED" && session.transactionId == null)
+        dao.upsertSession(session.copy(status = "OPEN", finishedAt = null, totalCents = sum(id)))
+    }
+
+    suspend fun remove(item: ShoppingSessionItemEntity): RemovedItem = db.withTransaction {
+        val session = draft(item.sessionId)
+        check(item in dao.listItems(session.id))
+        val removed = RemovedItem(item, dao.offersFor(item.id))
+        dao.deleteItem(item.id)
+        dao.updateTotal(session.id, sum(session.id))
+        removed
+    }
+
+    suspend fun undo(removed: RemovedItem) = db.withTransaction {
+        val session = draft(removed.item.sessionId)
+        check(dao.listItems(session.id).none { it.id == removed.item.id })
+        dao.upsertItem(removed.item)
+        db.catalogDao().savePrices(removed.prices)
+        dao.updateTotal(session.id, sum(session.id))
+    }
+
+    suspend fun addDraft(id: String, edit: PurchaseEdit): String = db.withTransaction {
+        val row = save(draft(id), null, edit)
+        dao.updateTotal(id, sum(id))
+        row.id
+    }
+
+    suspend fun editDraft(item: ShoppingSessionItemEntity, edit: PurchaseEdit) = db.withTransaction {
+        val session = draft(item.sessionId)
+        check(item in dao.listItems(session.id))
+        save(session, item, edit)
+        dao.updateTotal(session.id, sum(session.id))
+    }
 
     suspend fun recent() = dao.recentPurchases()
 
@@ -144,7 +195,11 @@ class PurchaseEditor(private val db: CidoDatabase) {
             brandRaw = edit.brand, brandNorm = identity.brandNorm, canonicalProductKey = key,
             massMg = m.massMg, volumeMicroL = m.volumeMicroL, dosageMcg = m.dosageMcg, dosageUnit = m.dosageUnit?.name,
             packCount = m.packCount, isPerKg = edit.perKg, createdAt = old?.createdAt ?: session.finishedAt ?: now,
-            productId = product.id, origin = old?.origin ?: if (fromReceipt) "RECEIPT_SYNC" else "MANUAL_POST",
+            productId = product.id, origin = old?.origin ?: when {
+                fromReceipt -> "RECEIPT_SYNC"
+                session.status == "OPEN" -> "MANUAL_DURING"
+                else -> "MANUAL_POST"
+            },
             programName = edit.program, nameConfidence = confidence.name,
         )
         dao.upsertItem(item)
@@ -155,7 +210,7 @@ class PurchaseEditor(private val db: CidoDatabase) {
             storeRaw = session.storeName, storeNorm = session.storeName?.trim()?.lowercase()?.replace(Regex("\\s+"), " "),
             pricingTier = if (edit.kind in setOf("REGULAR", "PER_KG")) "RETAIL" else edit.kind,
             programName = edit.program, minQtyMilli = edit.minimum, unitPriceCents = edit.price,
-            isPerKg = edit.perKg, wasPurchased = true, source = if (fromReceipt) "RECEIPT_OCR" else "MANUAL",
+            isPerKg = edit.perKg, wasPurchased = session.status == "COMPLETED", source = if (fromReceipt) "RECEIPT_OCR" else "MANUAL",
             observedAt = item.createdAt,
         )))
         return item

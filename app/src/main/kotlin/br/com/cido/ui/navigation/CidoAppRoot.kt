@@ -1,7 +1,9 @@
 package br.com.cido.ui.navigation
 
-import br.com.cido.ui.cofre.Guide
-import br.com.cido.ui.cofre.FirstVisit
+import br.com.cido.ui.cofre.GuidedStart
+import br.com.cido.ui.cofre.guideTarget
+import br.com.cido.ui.consultor.MarketSubTab
+import br.com.cido.ui.market.MarketScreen
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -172,7 +174,6 @@ fun CidoAppRoot(
     var showFabMenu by remember { mutableStateOf(false) }
     var showManualDialog by remember { mutableStateOf(false) }
     var showOcrScanner by remember { mutableStateOf(false) }
-    var openScannerInCart by remember { mutableStateOf(false) }
     var pendingOfxImport by remember { mutableStateOf<PendingOfxImport?>(null) }
     var pendingCsvImport by remember { mutableStateOf<PendingCsvImport?>(null) }
     val allAccounts by appState.allAccounts.collectAsState(initial = emptyList())
@@ -273,7 +274,6 @@ fun CidoAppRoot(
                 LaunchedEffect(shortcutAction) {
                     when (shortcutAction) {
                         "br.com.cido.OPEN_OCR" -> {
-                            openScannerInCart = false
                             showOcrScanner = true
                             onConsumeShortcutAction()
                         }
@@ -305,15 +305,7 @@ fun CidoAppRoot(
                     showManualDialog = showManualDialog,
                     onShowManualDialogChange = { showManualDialog = it },
                     showOcrScanner = showOcrScanner,
-                    onShowOcrScannerChange = { show ->
-                        if (!show) openScannerInCart = false
-                        showOcrScanner = show
-                    },
-                    openScannerInCart = openScannerInCart,
-                    onOpenScannerInCart = {
-                        openScannerInCart = true
-                        showOcrScanner = true
-                    },
+                    onShowOcrScannerChange = { showOcrScanner = it },
                     onLaunchOfx = { ofxLauncher.launch(arrayOf("*/*")) },
                     onLaunchCsv = { csvLauncher.launch(arrayOf("text/*", "*/*")) },
                     onLaunchReceipt = { receiptLauncher.launch(arrayOf("application/pdf", "image/*")) },
@@ -367,8 +359,6 @@ private fun CidoMainScaffold(
     onShowManualDialogChange: (Boolean) -> Unit,
     showOcrScanner: Boolean,
     onShowOcrScannerChange: (Boolean) -> Unit,
-    openScannerInCart: Boolean,
-    onOpenScannerInCart: () -> Unit,
     onLaunchOfx: () -> Unit,
     onLaunchCsv: () -> Unit,
     onLaunchReceipt: () -> Unit,
@@ -400,199 +390,213 @@ private fun CidoMainScaffold(
     val openShoppingSession by appState.openShoppingSession.collectAsState(initial = null)
     val openShoppingItems by appState.openShoppingItems.collectAsState(initial = emptyList())
 
-    Scaffold(
-        containerColor = CidoTheme.neutrals.bgCanvas,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        bottomBar = {
-            NavigationBar(
-                containerColor = CidoTheme.neutrals.bgSurface,
-                contentColor = CidoTheme.neutrals.textPrimary,
-            ) {
-                CidoTab.entries.forEach { tab ->
-                    val icon = when (tab) {
-                        CidoTab.RESUMO -> CidoIcons.Summary
-                        CidoTab.EXTRATO -> CidoIcons.Statement
-                        CidoTab.CONSULTOR -> CidoIcons.Advisor
-                        CidoTab.COFRE -> CidoIcons.Vault
+    var market by rememberSaveable { mutableStateOf(false) }
+    var review by remember { mutableStateOf(false) }
+    var receipt by remember { mutableStateOf(false) }
+    var prices by remember { mutableStateOf<MarketSubTab?>(null) }
+    GuidedStart(appState, activeProfile.seenTutorialsJson, !showOcrScanner && !openBackup,
+        { market = false; onSelectTab(CidoTab.RESUMO) }) {
+        if (market && !showOcrScanner) {
+            MarketScreen(appState, activeProfile, categories,
+                review = review, consumeReview = { review = false },
+                back = { review = false; market = false },
+                scan = { receipt = it; onShowOcrScannerChange(true) },
+                compare = { prices = it; market = false; onSelectTab(CidoTab.CONSULTOR) })
+        } else if (!showOcrScanner) Scaffold(
+            containerColor = CidoTheme.neutrals.bgCanvas,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            bottomBar = {
+                NavigationBar(
+                    containerColor = CidoTheme.neutrals.bgSurface,
+                    contentColor = CidoTheme.neutrals.textPrimary,
+                ) {
+                    CidoTab.entries.forEach { tab ->
+                        val icon = when (tab) {
+                            CidoTab.RESUMO -> CidoIcons.Summary
+                            CidoTab.EXTRATO -> CidoIcons.Statement
+                            CidoTab.CONSULTOR -> CidoIcons.Advisor
+                            CidoTab.COFRE -> CidoIcons.Vault
+                        }
+                        val tour = br.com.cido.ui.cofre.LocalTour.current
+                        NavigationBarItem(
+                            modifier = Modifier.guideTarget(tab.label).testTag("tab-${tab.label}"),
+                            selected = currentTab == tab,
+                            onClick = { tour.advance(tab.label); prices = null; onSelectTab(tab) },
+                            icon = { Icon(icon, contentDescription = tab.label) },
+                            label = {
+                                val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                                Text(tab.label, maxLines = 1, style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = MaterialTheme.typography.labelMedium.fontSize / maxOf(1f, scale / 1.15f)))
+                            },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
                     }
-                    NavigationBarItem(
-                        modifier = Modifier.testTag("tab-${tab.label}"),
-                        selected = currentTab == tab,
-                        onClick = { onSelectTab(tab) },
-                        icon = { Icon(icon, contentDescription = tab.label) },
-                        label = { Text(tab.label, maxLines = 1) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    )
                 }
-            }
-        },
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-        ) {
-            FirstVisit(appState, activeProfile.seenTutorialsJson, when (currentTab) {
-                CidoTab.RESUMO -> Guide.RESUMO
-                CidoTab.EXTRATO -> Guide.EXTRATO_SESSIONS
-                CidoTab.CONSULTOR -> Guide.CONSULTOR_IRPF
-                CidoTab.COFRE -> Guide.COFRE_BACKUP
-            })
-            Crossfade(targetState = currentTab, label = "Navegação") { tab ->
-                when (tab) {
-                    CidoTab.RESUMO -> ResumoScreen(
-                        profile = activeProfile,
-                        onManual = { onShowManualDialogChange(true) },
-                        onScan = { onShowOcrScannerChange(true) },
-                        onImport = { importsOnly = true },
-                        onReview = {
-                            onSelectExtratoFilter(ExtratoFilter.REVIEW)
-                            onSelectTab(CidoTab.EXTRATO)
-                        },
-                        appState = appState,
-                        yearMonth = yearMonth,
-                        hideBalances = activeProfile.hideBalancesDefault,
-                        flagSecureEnabled = activeProfile.flagSecureEnabled,
-                        categories = categories,
-                        transactions = monthWindowTransactions,
-                        budgets = budgets,
-                        goals = goals,
-                        accounts = allAccounts,
-                        installmentPlans = installmentPlans,
-                        installmentEntries = installmentEntries,
-                        recurringBills = recurringBills,
-                        recurringOccurrences = recurringOccurrences,
-                        onNewInstallment = { showInstallmentDialog = true },
-                        onMarkInvoicePaid = { accId, txId ->
-                            scope.launch { appState.markInvoicePaid(accId, yearMonth, txId) }
-                        },
-                        onReconcileInstallment = { entryId, txId ->
-                            scope.launch { appState.reconcileInstallment(entryId, txId) }
-                        },
-                        onEditFutureInstallments = { planId, cents ->
-                            scope.launch { appState.updateFutureInstallments(planId, cents) }
-                        },
-                        onCancelFutureInstallments = { planId ->
-                            scope.launch { appState.cancelFutureInstallments(planId) }
-                        },
-                        onNewRecurringBill = {
-                            editingRecurringBill = null
-                            showRecurringDialog = true
-                        },
-                        onEditRecurringBill = { bill ->
-                            editingRecurringBill = bill
-                            showRecurringDialog = true
-                        },
-                        onTogglePauseRecurringBill = { bill ->
-                            val next = if (bill.status == RecurrenceSeriesStatus.PAUSED.name) {
-                                RecurrenceSeriesStatus.ACTIVE
-                            } else {
-                                RecurrenceSeriesStatus.PAUSED
-                            }
-                            scope.launch { appState.setRecurringBillStatus(bill.id, next) }
-                        },
-                        onEndRecurringBill = { bill ->
-                            scope.launch { appState.setRecurringBillStatus(bill.id, RecurrenceSeriesStatus.ENDED) }
-                        },
-                        onPayRecurringOccurrence = { occId, txId ->
-                            scope.launch { appState.markRecurringOccurrencePaid(occId, txId) }
-                        },
-                        openDuplicatesCount = openDuplicates.size,
-                        openShoppingSession = openShoppingSession,
-                        openShoppingItems = openShoppingItems,
-                        onContinueShoppingList = { onShowOcrScannerChange(true) },
-                        onReviewShoppingList = onOpenScannerInCart,
-                        onPreviousMonth = appState::selectPreviousMonth,
-                        onNextMonth = appState::selectNextMonth,
-                        onToggleHideBalances = { scope.launch { appState.toggleHideBalances() } },
-                        onOpenDuplicates = {
-                            onSelectExtratoFilter(ExtratoFilter.DUPLICATES)
-                            onSelectTab(CidoTab.EXTRATO)
-                        },
-                        onSaveBudget = { catId, limit ->
-                            scope.launch { appState.saveBudget(catId, yearMonth, limit) }
-                        },
-                        onDeleteBudget = { budgetId ->
-                            scope.launch { appState.deleteBudget(budgetId) }
-                        },
-                        onCreateGoal = { name, target ->
-                            scope.launch { appState.createGoal(name, target) }
-                        },
-                        onUpdateGoal = { goal, name, target ->
-                            scope.launch { appState.updateGoal(goal, name, target) }
-                        },
-                        onDeleteGoal = { goalId ->
-                            scope.launch { appState.deleteGoal(goalId) }
-                        },
-                        onContributeGoal = { goal, add ->
-                            scope.launch { appState.contributeToGoal(goal, add) }
-                        },
-                    )
+            },
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                Crossfade(targetState = currentTab, label = "Navegação") { tab ->
+                    when (tab) {
+                        CidoTab.RESUMO -> ResumoScreen(
+                            profile = activeProfile,
+                            onManual = { onShowManualDialogChange(true) },
+                            onScan = { market = true },
+                            onImport = { importsOnly = true },
+                            onReview = {
+                                onSelectExtratoFilter(ExtratoFilter.REVIEW)
+                                onSelectTab(CidoTab.EXTRATO)
+                            },
+                            appState = appState,
+                            yearMonth = yearMonth,
+                            hideBalances = activeProfile.hideBalancesDefault,
+                            flagSecureEnabled = activeProfile.flagSecureEnabled,
+                            categories = categories,
+                            transactions = monthWindowTransactions,
+                            budgets = budgets,
+                            goals = goals,
+                            accounts = allAccounts,
+                            installmentPlans = installmentPlans,
+                            installmentEntries = installmentEntries,
+                            recurringBills = recurringBills,
+                            recurringOccurrences = recurringOccurrences,
+                            onNewInstallment = { showInstallmentDialog = true },
+                            onMarkInvoicePaid = { accId, txId ->
+                                scope.launch { appState.markInvoicePaid(accId, yearMonth, txId) }
+                            },
+                            onReconcileInstallment = { entryId, txId ->
+                                scope.launch { appState.reconcileInstallment(entryId, txId) }
+                            },
+                            onEditFutureInstallments = { planId, cents ->
+                                scope.launch { appState.updateFutureInstallments(planId, cents) }
+                            },
+                            onCancelFutureInstallments = { planId ->
+                                scope.launch { appState.cancelFutureInstallments(planId) }
+                            },
+                            onNewRecurringBill = {
+                                editingRecurringBill = null
+                                showRecurringDialog = true
+                            },
+                            onEditRecurringBill = { bill ->
+                                editingRecurringBill = bill
+                                showRecurringDialog = true
+                            },
+                            onTogglePauseRecurringBill = { bill ->
+                                val next = if (bill.status == RecurrenceSeriesStatus.PAUSED.name) {
+                                    RecurrenceSeriesStatus.ACTIVE
+                                } else {
+                                    RecurrenceSeriesStatus.PAUSED
+                                }
+                                scope.launch { appState.setRecurringBillStatus(bill.id, next) }
+                            },
+                            onEndRecurringBill = { bill ->
+                                scope.launch { appState.setRecurringBillStatus(bill.id, RecurrenceSeriesStatus.ENDED) }
+                            },
+                            onPayRecurringOccurrence = { occId, txId ->
+                                scope.launch { appState.markRecurringOccurrencePaid(occId, txId) }
+                            },
+                            openDuplicatesCount = openDuplicates.size,
+                            openShoppingSession = openShoppingSession,
+                            openShoppingItems = openShoppingItems,
+                            onContinueShoppingList = { market = true },
+                            onReviewShoppingList = { review = true; market = true },
+                            onPreviousMonth = appState::selectPreviousMonth,
+                            onNextMonth = appState::selectNextMonth,
+                            onToggleHideBalances = { scope.launch { appState.toggleHideBalances() } },
+                            onOpenDuplicates = {
+                                onSelectExtratoFilter(ExtratoFilter.DUPLICATES)
+                                onSelectTab(CidoTab.EXTRATO)
+                            },
+                            onSaveBudget = { catId, limit ->
+                                scope.launch { appState.saveBudget(catId, yearMonth, limit) }
+                            },
+                            onDeleteBudget = { budgetId ->
+                                scope.launch { appState.deleteBudget(budgetId) }
+                            },
+                            onCreateGoal = { name, target ->
+                                scope.launch { appState.createGoal(name, target) }
+                            },
+                            onUpdateGoal = { goal, name, target ->
+                                scope.launch { appState.updateGoal(goal, name, target) }
+                            },
+                            onDeleteGoal = { goalId ->
+                                scope.launch { appState.deleteGoal(goalId) }
+                            },
+                            onContributeGoal = { goal, add ->
+                                scope.launch { appState.contributeToGoal(goal, add) }
+                            },
+                        )
 
-                    CidoTab.EXTRATO -> ExtratoScreen(
-                        onAdd = { onShowFabMenuChange(true) },
-                        onScan = { onShowOcrScannerChange(true) },
-                        appState = appState,
-                        yearMonth = yearMonth,
-                        hideBalances = activeProfile.hideBalancesDefault,
-                        accounts = allAccounts,
-                        categories = categories,
-                        openDuplicates = openDuplicates,
-                        openShoppingSession = openShoppingSession,
-                        openShoppingItems = openShoppingItems,
-                        onContinueShoppingList = { onShowOcrScannerChange(true) },
-                        onReviewShoppingList = onOpenScannerInCart,
-                        selectedFilter = extratoFilter,
-                        onSelectFilter = onSelectExtratoFilter,
-                        onMergeDuplicate = { id -> scope.launch { appState.mergeDuplicate(id) } },
-                        onResolveDuplicate = { id, res -> scope.launch { appState.resolveDuplicate(id, res) } },
-                        onUpdateTransaction = { tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule, accId, taxKind, taxId, beneficiary ->
-                            scope.launch {
-                                appState.updateTransaction(
-                                    tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule, accId,
-                                    taxKind, taxId, beneficiary,
-                                )
-                            }
-                        },
-                        onDeleteTransaction = { txId ->
-                            scope.launch { appState.deleteTransaction(txId) }
-                        },
-                    )
+                        CidoTab.EXTRATO -> ExtratoScreen(
+                            onAdd = { onShowFabMenuChange(true) },
+                            onScan = { onShowOcrScannerChange(true) },
+                            appState = appState,
+                            yearMonth = yearMonth,
+                            hideBalances = activeProfile.hideBalancesDefault,
+                            accounts = allAccounts,
+                            categories = categories,
+                            openDuplicates = openDuplicates,
+                            openShoppingSession = openShoppingSession,
+                            openShoppingItems = openShoppingItems,
+                            onContinueShoppingList = { market = true },
+                            onReviewShoppingList = { review = true; market = true },
+                            selectedFilter = extratoFilter,
+                            onSelectFilter = onSelectExtratoFilter,
+                            onMergeDuplicate = { id -> scope.launch { appState.mergeDuplicate(id) } },
+                            onResolveDuplicate = { id, res -> scope.launch { appState.resolveDuplicate(id, res) } },
+                            onUpdateTransaction = { tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule, accId, taxKind, taxId, beneficiary ->
+                                scope.launch {
+                                    appState.updateTransaction(
+                                        tx, cents, dir, occurredMs, cp, cat, sub, notes, saveRule, accId,
+                                        taxKind, taxId, beneficiary,
+                                    )
+                                }
+                            },
+                            onDeleteTransaction = { txId ->
+                                scope.launch { appState.deleteTransaction(txId) }
+                            },
+                        )
 
-                    CidoTab.CONSULTOR -> ConsultorScreen(
-                        transactions = sixMonthTransactions,
-                        appState = appState,
-                        yearMonth = yearMonth,
-                        hideBalances = activeProfile.hideBalancesDefault,
-                        defaultPriceWindow = PriceComparisonWindow.fromStored(activeProfile.priceComparisonWindow),
-                        accounts = allAccounts,
-                        categories = categories,
-                        goals = goals,
-                        pendingRecurringCents = recurringOccurrences
-                            .filter { it.yearMonth == yearMonth && it.status == "PENDING" && it.reconciledTransactionId == null }
-                            .sumOf { it.expectedAmountCents },
-                        pendingInstallmentsCents = installmentEntries
-                            .filter { it.invoiceYearMonth == yearMonth && it.status == "OPEN" && it.reconciledTransactionId == null }
-                            .sumOf { it.amountCents },
-                        openDuplicatesCount = openDuplicates.size,
-                        refreshKey = sixMonthTransactions.size + budgets.size,
-                        assistantResetSignal = assistantResetSignal,
-                    )
+                        CidoTab.CONSULTOR -> ConsultorScreen(
+                            initialMarket = prices,
+                            transactions = sixMonthTransactions,
+                            appState = appState,
+                            yearMonth = yearMonth,
+                            hideBalances = activeProfile.hideBalancesDefault,
+                            defaultPriceWindow = PriceComparisonWindow.fromStored(activeProfile.priceComparisonWindow),
+                            accounts = allAccounts,
+                            categories = categories,
+                            goals = goals,
+                            pendingRecurringCents = recurringOccurrences
+                                .filter { it.yearMonth == yearMonth && it.status == "PENDING" && it.reconciledTransactionId == null }
+                                .sumOf { it.expectedAmountCents },
+                            pendingInstallmentsCents = installmentEntries
+                                .filter { it.invoiceYearMonth == yearMonth && it.status == "OPEN" && it.reconciledTransactionId == null }
+                                .sumOf { it.amountCents },
+                            openDuplicatesCount = openDuplicates.size,
+                            refreshKey = sixMonthTransactions.size + budgets.size,
+                            assistantResetSignal = assistantResetSignal,
+                        )
 
-                    CidoTab.COFRE -> CofreScreen(
-                        openBackup = openBackup, consumeBackup = consumeBackup,
-                        appState = appState,
-                        profile = activeProfile,
-                    )
+                        CidoTab.COFRE -> CofreScreen(
+                            openBackup = openBackup, consumeBackup = consumeBackup,
+                            appState = appState,
+                            profile = activeProfile,
+                        )
+                    }
                 }
             }
         }
+
     }
 
     if (showOcrScanner) {
@@ -605,8 +609,9 @@ private fun CidoMainScaffold(
             ocrPreference = ocrPref,
             defaultPriceWindow = PriceComparisonWindow.fromStored(activeProfile.priceComparisonWindow),
             hideBalances = activeProfile.hideBalancesDefault,
-            initialOpenCart = openScannerInCart,
-            onDismiss = { onShowOcrScannerChange(false) },
+            initialReceipt = receipt,
+            onCart = { receipt = false; market = true; onShowOcrScannerChange(false) },
+            onDismiss = { receipt = false; onShowOcrScannerChange(false) },
         )
     }
 
