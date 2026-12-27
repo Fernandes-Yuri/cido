@@ -346,6 +346,10 @@ data class ShoppingSessionEntity(
     val reconciledAt: Long? = null,
     @ColumnInfo(name = "receipt_access_key")
     val receiptAccessKey: String? = null,
+    @ColumnInfo(name = "budget_cents")
+    val budgetCents: Long? = null,
+    @ColumnInfo(name = "planned_items_json", defaultValue = "'[]'")
+    val plannedItemsJson: String = "[]",
 )
 
 @Entity(

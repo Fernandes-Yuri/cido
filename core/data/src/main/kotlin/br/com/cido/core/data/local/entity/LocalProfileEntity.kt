@@ -53,6 +53,8 @@ data class LocalProfileEntity(
     val experienceMode: String = "ESSENTIAL",
     @ColumnInfo(name = "seen_tutorials_json", defaultValue = "'[]'")
     val seenTutorialsJson: String = "[]",
+    @ColumnInfo(name = "market_preferences_json", defaultValue = "'{}'")
+    val marketPreferencesJson: String = "{}",
 ) {
     companion object {
         const val LOCAL_PROFILE_ID = "local"

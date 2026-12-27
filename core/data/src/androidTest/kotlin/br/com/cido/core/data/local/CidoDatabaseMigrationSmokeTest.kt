@@ -67,14 +67,14 @@ class CidoDatabaseMigrationSmokeTest {
     }
 
     @Test
-    fun allLegacySchemasMigrateToV9WithSqlCipher() {
+    fun allLegacySchemasMigrateToV10WithSqlCipher() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        for (version in 1..8) {
-            val name = "cido-chain-$version-9.db"
+        for (version in 1..9) {
+            val name = "cido-chain-$version-10.db"
             context.deleteDatabase(name)
             try {
                 helper.createDatabase(name, version).close()
-                helper.runMigrationsAndValidate(name, 9, true, *CidoMigrations.ALL).close()
+                helper.runMigrationsAndValidate(name, 10, true, *CidoMigrations.ALL).close()
             } finally {
                 context.deleteDatabase(name)
             }
