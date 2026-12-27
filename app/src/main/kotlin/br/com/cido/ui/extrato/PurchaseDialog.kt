@@ -54,51 +54,8 @@ internal fun PurchaseDialog(
         }
     }
     if (editing) {
-        val item = target
-        var title by remember { mutableStateOf(item?.label.orEmpty()) }
-        var brand by remember { mutableStateOf(item?.brandRaw.orEmpty()) }
-        var qty by remember { mutableStateOf(decimal(item?.quantityMilli ?: 1000L, 3)) }
-        var price by remember { mutableStateOf(item?.let { decimal(it.unitPriceCents, 2) }.orEmpty()) }
-        var kind by remember { mutableStateOf(item?.priceKind?.takeIf { it in modes } ?: "REGULAR") }
-        var kg by remember { mutableStateOf(item?.isPerKg == true) }
-        var program by remember { mutableStateOf(item?.programName.orEmpty()) }
-        var minimum by remember { mutableStateOf(decimal(maxOf(2000L, item?.minQtyMilli ?: 0L), 3)) }
-        var deleting by remember { mutableStateOf(false) }
-        val amount = PtBrNormalizer.parsePositiveMoneyCents(price)
-        val units = milli(qty)
-        val threshold = if (kind == "WHOLESALE") milli(minimum)?.takeIf { it >= 2000L } else 1000L
-        fun cancel() { if (!busy) { editing = false; error = false } }
-        AlertDialog(onDismissRequest = ::cancel, title = { Text(if (item == null) "Adicionar item" else "Editar item") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(title, { title = it }, label = { Text("Produto") })
-                    OutlinedTextField(brand, { brand = it }, label = { Text("Marca") })
-                    OutlinedTextField(qty, { qty = it }, label = { Text("Quantidade") })
-                    Row { Checkbox(kg, { kg = it }); Text("Por kg") }
-                    OutlinedTextField(price, { price = it }, label = { Text("Preço unitário (R$)") })
-                    modes.forEach { (key, name) ->
-                        FilterChip(kind == key, { kind = key }, { Text(name) })
-                    }
-                    if (kind == "WHOLESALE") OutlinedTextField(minimum, { minimum = it }, label = { Text("Mínimo") })
-                    if (kind == "CLUB" || kind == "STORE_CARD") {
-                        OutlinedTextField(program, { program = it }, label = { Text("Programa") })
-                    }
-                    if (session.reconciledAt != null) Text("Ao alterar os itens, confira a nota novamente. O valor será a soma dos itens.")
-                    if (item != null && purchase.items.size > 1) {
-                        TextButton(enabled = !busy, onClick = { if (deleting) change(null) else deleting = true }) {
-                            Text(if (deleting) "Confirmar exclusão" else "Excluir item")
-                        }
-                    }
-                    if (error) Text("Não foi possível salvar. Confira os valores ou reabra a compra.")
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !busy && title.isNotBlank() && amount != null && units != null && threshold != null,
-                    onClick = {
-                        change(PurchaseEdit(title.trim(), brand.trim().ifBlank { null }, units!!, amount!!, kind,
-                            program.takeIf { it.isNotBlank() && kind in listOf("CLUB", "STORE_CARD") }, kg, threshold!!))
-                    }) { Text("Salvar") }
-            }, dismissButton = { TextButton(onClick = ::cancel) { Text("Cancelar") } })
+        ItemEditor(target, busy, error, session.reconciledAt != null, purchase.items.size > 1,
+            { editing = false; error = false }, ::change)
         return
     }
     AlertDialog(onDismissRequest = close, title = { Text(session.storeName ?: "Compra de mercado") },
@@ -121,7 +78,7 @@ internal fun PurchaseDialog(
                     item.brandRaw?.let { Text(it) }
                     if (item.nameConfidence == "LOW_CONFIDENCE") Text("Revisar nome", color = MaterialTheme.colorScheme.error)
                     Text((modes[item.priceKind] ?: "Varejo") + (item.programName?.let { " · $it" } ?: ""))
-                    Text(decimal(item.quantityMilli, 3) + (if (item.isPerKg) " kg" else " un") +
+                    Text(br.com.cido.core.domain.price.formatQuantity(item.quantityMilli, item.isPerKg) +
                         " × " + money(item.unitPriceCents) + " = " + money(item.lineTotalCents))
                     Text(stateLabel(item.reconciliationState))
                     TextButton(onClick = { target = item; editing = true }) { Text("Editar item") }
@@ -155,7 +112,17 @@ internal fun ReconciliationDialog(
                 Text(purchase.session.storeName.orEmpty())
                 Text("Registrado " + money(purchase.session.totalCents))
                 Text("Subtotal " + money(receipt.subtotalCents))
-                Text("Descontos " + money(receipt.itemDiscountsTotalCents + receipt.subtotalDiscountCents))
+                Text("Descontos nos produtos " + money(receipt.itemDiscountsTotalCents))
+                Text("Desconto no subtotal " + money(receipt.subtotalDiscountCents))
+                receipt.payableTotalCents?.let { paid ->
+                    val delta = paid - purchase.session.totalCents
+                    Text(when {
+                        masked -> "Diferença oculta"
+                        delta == 0L -> "Mesmo valor da compra"
+                        delta > 0L -> money(delta) + " a mais no caixa"
+                        else -> money(-delta) + " a menos no caixa"
+                    }, style = MaterialTheme.typography.titleMedium)
+                }
                 Text(receipt.payableTotalCents?.let { "Valor a pagar " + money(it) } ?: "Total ausente. Escaneie novamente.")
                 if (!receipt.isTotalReconciled) Text("A soma dos itens difere do total da nota.")
                 matches.forEachIndexed { index, match ->
@@ -174,11 +141,16 @@ internal fun ReconciliationDialog(
                     }, label = { Text("Produto") })
                     val shelf = purchase.items.firstOrNull { it.id == match.itemId }
                     if (shelf != null) Text("Etiqueta " + money(shelf.lineTotalCents))
-                    Text("Nota " + money(line.lineTotalCents - line.discountCents))
+                    if (line.discountCents > 0) Text("Desconto " + money(line.discountCents))
+                    val net = line.lineTotalCents - line.discountCents
+                    Text("Nota " + money(net))
+                    if (shelf != null && !masked && net != shelf.lineTotalCents) {
+                        Text("Diferença " + money(net - shelf.lineTotalCents))
+                    }
                     Text(stateLabel(match.state))
                 }
                 purchase.items.filter { item -> matches.none { it.itemId == item.id } }.forEach {
-                    Text("Ausente na nota · " + it.label)
+                    Text("Sem correspondência na nota · " + it.label + " · " + money(it.lineTotalCents))
                 }
                 if (error) Text("Não foi possível aplicar a nota. Reabra a compra e tente novamente.")
             }
@@ -200,4 +172,55 @@ internal fun ReconciliationDialog(
                     }
                 }) { Text("Aplicar valor da nota") }
         }, dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("Cancelar") } })
+}
+
+@Composable
+internal fun ItemEditor(
+    item: ShoppingSessionItemEntity?, busy: Boolean, error: Boolean, reconciled: Boolean, deletable: Boolean,
+    close: () -> Unit, change: (PurchaseEdit?) -> Unit,
+) {
+    var title by remember { mutableStateOf(item?.label.orEmpty()) }
+    var brand by remember { mutableStateOf(item?.brandRaw.orEmpty()) }
+    var qty by remember { mutableStateOf(decimal(item?.quantityMilli ?: 1000L, 3)) }
+    var price by remember { mutableStateOf(item?.let { decimal(it.unitPriceCents, 2) }.orEmpty()) }
+    var kind by remember { mutableStateOf(item?.priceKind?.takeIf { it in modes } ?: "REGULAR") }
+    var kg by remember { mutableStateOf(item?.isPerKg == true) }
+    var program by remember { mutableStateOf(item?.programName.orEmpty()) }
+    var minimum by remember { mutableStateOf(decimal(maxOf(2000L, item?.minQtyMilli ?: 0L), 3)) }
+    var deleting by remember { mutableStateOf(false) }
+    val amount = PtBrNormalizer.parsePositiveMoneyCents(price)
+    val units = milli(qty)
+    val threshold = if (kind == "WHOLESALE") milli(minimum)?.takeIf { it >= 2000L } else 1000L
+    fun cancel() { if (!busy) close() }
+    AlertDialog(onDismissRequest = ::cancel, title = { Text(if (item == null) "Adicionar item" else "Editar item") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("Produto") })
+                OutlinedTextField(brand, { brand = it }, label = { Text("Marca") })
+                OutlinedTextField(qty, { qty = it }, label = { Text(if (kg) "Peso em kg" else "Quantidade") })
+                Row { Checkbox(kg, { kg = it }); Text("Por kg") }
+                OutlinedTextField(price, { price = it }, label = { Text(if (kg) "Preço por kg (R$)" else "Preço unitário (R$)") })
+                modes.forEach { (key, name) ->
+                    FilterChip(kind == key, { kind = key }, { Text(name) })
+                }
+                if (kind == "WHOLESALE") OutlinedTextField(minimum, { minimum = it }, label = { Text("Mínimo") })
+                if (kind == "CLUB" || kind == "STORE_CARD") {
+                    OutlinedTextField(program, { program = it }, label = { Text("Programa") })
+                }
+                if (reconciled) Text("Ao alterar os itens, confira a nota novamente. O valor será a soma dos itens.")
+                if (item != null && deletable) {
+                    TextButton(enabled = !busy, onClick = { if (deleting) change(null) else deleting = true }) {
+                        Text(if (deleting) "Confirmar exclusão" else "Excluir item")
+                    }
+                }
+                if (error) Text("Não foi possível salvar. Confira os valores ou reabra a compra.")
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && title.isNotBlank() && amount != null && units != null && threshold != null,
+                onClick = {
+                    change(PurchaseEdit(title.trim(), brand.trim().ifBlank { null }, units!!, amount!!, kind,
+                        program.takeIf { it.isNotBlank() && kind in listOf("CLUB", "STORE_CARD") }, kg, threshold!!))
+                }) { Text("Salvar") }
+        }, dismissButton = { TextButton(onClick = ::cancel) { Text("Cancelar") } })
 }

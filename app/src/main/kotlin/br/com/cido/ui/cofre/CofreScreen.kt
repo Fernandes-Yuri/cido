@@ -95,6 +95,10 @@ private fun VaultHub(appState: CidoAppState, profile: LocalProfileEntity, open: 
         else -> "Captura ativa · $count apps"
     }
     val appearance = profile.appearance()
+    var search by rememberSaveable { mutableStateOf("") }
+    val entries = Section.entries.filter {
+        br.com.cido.core.domain.price.MarketSpeech.key(it.title).contains(br.com.cido.core.domain.price.MarketSpeech.key(search))
+    }
     LazyColumn(
         modifier = Modifier.testTag("cofre-list"),
         contentPadding = PaddingValues(18.dp),
@@ -115,8 +119,15 @@ private fun VaultHub(appState: CidoAppState, profile: LocalProfileEntity, open: 
             }
         }
         item {
+            OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Buscar no Cofre") }, trailingIcon = {
+                    if (search.isNotEmpty()) TextButton({ search = "" }) { Text("Limpar") }
+                })
+        }
+        item {
             CidoSurfaceCard {
-                Section.entries.forEachIndexed { i, entry ->
+                if (entries.isEmpty()) Text("Nenhuma opção encontrada.")
+                entries.forEachIndexed { i, entry ->
                     if (i > 0) HorizontalDivider(color = CidoTheme.neutrals.borderHairline)
                     Row(Modifier.fillMaxWidth().clickable { open(entry) }.heightIn(min = 64.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

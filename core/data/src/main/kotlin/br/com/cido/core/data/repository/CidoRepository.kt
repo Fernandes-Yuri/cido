@@ -339,6 +339,7 @@ class CidoRepository(
         nowEpochMs: Long = System.currentTimeMillis(),
     ): String? = db.withTransaction {
         val session = db.shoppingSessionDao().getById(sessionId) ?: return@withTransaction null
+        if (session.status != ShoppingSessionStatus.OPEN.name) return@withTransaction null
         val items = db.shoppingSessionDao().listItems(sessionId)
         val totalCents = items.sumOf { it.lineTotalCents }
         if (totalCents <= 0L) return@withTransaction null
@@ -352,7 +353,7 @@ class CidoRepository(
                 occurredAtEpochMs = nowEpochMs,
                 zoneOffsetMinutes = zoneOffsetMinutes,
                 counterpartyRaw = storeName,
-                notes = "${items.size} itens escaneados",
+                notes = "${items.size} itens de mercado",
                 sourceType = SourceType.OCR_SESSION,
                 externalId = session.id,
                 payloadHash = sha256Hex("OCR_SESSION|${session.id}|$totalCents|${items.size}"),

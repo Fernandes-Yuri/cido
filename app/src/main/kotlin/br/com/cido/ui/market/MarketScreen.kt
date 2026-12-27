@@ -1,0 +1,393 @@
+package br.com.cido.ui.market
+
+import android.view.HapticFeedbackConstants
+import android.view.SoundEffectConstants
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import br.com.cido.core.data.local.entity.CategoryEntity
+import br.com.cido.core.data.local.entity.LocalProfileEntity
+import br.com.cido.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.cido.core.data.repository.PurchaseEdit
+import br.com.cido.core.data.repository.RemovedItem
+import br.com.cido.core.designsystem.components.CidoIcons
+import br.com.cido.core.designsystem.theme.CidoTheme
+import br.com.cido.core.domain.model.ExactMoneyMath
+import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.price.*
+import br.com.cido.ui.cofre.LocalTour
+import br.com.cido.ui.consultor.MarketSubTab
+import br.com.cido.ui.extrato.ItemEditor
+import br.com.cido.ui.ocr.ShoppingCartDialog
+import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.PriceHistoryContext
+import java.math.BigDecimal
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+private enum class Page(val label: String) { CART("Cupom"), PLAN("Lista"), MORE("Opções") }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun MarketScreen(
+    app: CidoAppState, profile: LocalProfileEntity, categories: List<CategoryEntity>,
+    back: () -> Unit, scan: (Boolean) -> Unit, compare: (MarketSubTab) -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val tour = LocalTour.current
+    fun leave() { tour.advance(""); back() }
+    BackHandler { leave() }
+    val masked = profile.hideBalancesDefault
+    fun money(value: Long) = PtBrNormalizer.formatMoneyCents(value, masked = masked)
+    val current by app.openShoppingSession.collectAsState(null)
+    val cancelled by app.cancelledShoppingSession.collectAsState(null)
+    val rows by app.openShoppingItems.collectAsState(emptyList())
+    val session = current
+    val cart = rows.filter { it.sessionId == session?.id }
+    val prefs = remember(profile.marketPreferencesJson) {
+        runCatching { JSONObject(profile.marketPreferencesJson) }.getOrDefault(JSONObject())
+    }
+    val plan = remember(session?.plannedItemsJson) { parsePlan(session?.plannedItemsJson ?: "[]") }
+    var page by rememberSaveable { mutableStateOf(Page.CART) }
+    var draft by remember { mutableStateOf("") }
+    var feedback by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var question by remember { mutableStateOf<SpokenItem?>(null) }
+    var editor by remember { mutableStateOf<ShoppingSessionItemEntity?>(null) }
+    var editError by remember { mutableStateOf(false) }
+    var nickname by remember { mutableStateOf<ShoppingSessionItemEntity?>(null) }
+    var budget by remember { mutableStateOf(false) }
+    var confirmCancel by remember { mutableStateOf(false) }
+    var checkout by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf(PriceHistoryContext()) }
+    var removed by remember { mutableStateOf<RemovedItem?>(null) }
+    var added by remember { mutableStateOf<String?>(null) }
+    val total = session?.totalCents ?: 0L
+    val limit = session?.budgetCents
+    val blocked = question != null || editor != null || nickname != null || budget || confirmCancel || checkout
+    val planning = page == Page.PLAN
+
+    fun change(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                action()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                editError = true
+                feedback = "Não consegui salvar. Confira a compra e tente novamente."
+            } finally {
+                busy = false
+            }
+        }
+    }
+    fun preferences(update: (JSONObject) -> Unit) = change {
+        app.updateProfile { old ->
+            old.copy(marketPreferencesJson = JSONObject(old.marketPreferencesJson).apply { update(this) }.toString())
+        }
+    }
+    fun savePlan(next: List<Planned>) = change {
+        app.purchaseEditor.plan(session?.id ?: app.getOrCreateOpenShoppingSession(), next.encode())
+        draft = ""
+        feedback = "Lista atualizada"
+    }
+    fun remove(row: ShoppingSessionItemEntity) = change {
+        removed = app.purchaseEditor.remove(row)
+        added = null
+        feedback = row.label + " removido"
+    }
+    fun add(item: SpokenItem) = change {
+        val product = prefs.resolveName(item.title)
+        val line = ExactMoneyMath.lineTotalCents(item.cents, item.quantity)
+        require(line > 0L)
+        added = app.addShoppingSessionItem(
+            sessionId = session?.id ?: app.getOrCreateOpenShoppingSession(), label = product,
+            unitPriceCents = item.cents, quantityMilli = item.quantity, priceKind = item.kind,
+            identity = ProductIdentityParser.parse(product, isPerKgHint = item.perKg),
+        )
+        removed = null
+        draft = ""
+        feedback = product + " · " + formatQuantity(item.quantity, item.perKg) + " · " + money(line)
+        if (prefs.optBoolean("vibrate")) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (prefs.optBoolean("sound")) view.playSoundEffect(SoundEffectConstants.CLICK)
+    }
+    fun submit(text: String): Boolean {
+        if (busy || blocked || text.isBlank()) return false
+        feedback = ""
+        if (planning) {
+            val entries = text.split(Regex("""[,;\n]|\s+e\s+""")).map { it.trim() }.filter { it.isNotBlank() }
+            savePlan((plan + entries.map { Planned(it) }).distinctBy { MarketSpeech.key(it.name) })
+            return true
+        }
+        fun reject(message: String): Boolean { feedback = message; return false }
+        fun matches(title: String, query: String): Boolean {
+            val label = MarketSpeech.key(title)
+            val key = MarketSpeech.key(prefs.resolveName(query))
+            return label == key || label.startsWith("$key ")
+        }
+        val cmd = MarketCommand.parse(text)
+        when (cmd) {
+            is MarketCommand.Add -> {
+                if (cmd.item.basis == PriceBasis.ASK) { question = cmd.item; return false }
+                add(cmd.item.resolved())
+            }
+            MarketCommand.RemoveLast -> remove(cart.lastOrNull() ?: return reject("Cupom vazio."))
+            is MarketCommand.Correct -> {
+                val row = cart.singleOrNull { matches(it.label, cmd.product) }
+                    ?: return reject("Escolha o produto no cupom para evitar corrigir o item errado.")
+                if (row.isPerKg && cmd.quantity != null) return reject("Edite o peso diretamente no cupom.")
+                change {
+                    app.purchaseEditor.editDraft(row, PurchaseEdit(row.label, row.brandRaw,
+                        cmd.quantity ?: row.quantityMilli, cmd.price ?: row.unitPriceCents, row.priceKind,
+                        row.programName, row.isPerKg, row.minQtyMilli))
+                    feedback = row.label + " atualizado"
+                }
+            }
+            MarketCommand.Subtotal -> feedback = "Subtotal " + money(total)
+            is MarketCommand.Remaining -> {
+                val target = cmd.target ?: limit ?: return reject("Defina um limite primeiro.")
+                feedback = if (total <= target) "Faltam " + money(target - total) else "Passou " + money(total - target)
+            }
+            is MarketCommand.History -> change {
+                val last = app.loadPriceHistoryContext().history.filter { it.wasPurchased && matches(it.label, cmd.product) }
+                    .maxByOrNull { it.recordedAtEpochMs }
+                feedback = last?.let { it.label + " · " + it.tierLabel + " · " + money(it.unitPriceCents) }
+                    ?: "Nenhuma compra anterior encontrada."
+            }
+            null -> return reject("Informe um produto e o preço. Para várias unidades, diga “cada” ou “no total”.")
+        }
+        if (cmd !is MarketCommand.Add) draft = ""
+        return true
+    }
+
+    Surface(Modifier.fillMaxSize(), color = CidoTheme.neutrals.bgCanvas) {
+        Column(Modifier.systemBarsPadding().imePadding().padding(horizontal = 16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton({ leave() }) { Text("‹ Voltar") }
+                Text("Mercado", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                TextButton({ budget = true }) { Text("Limite") }
+            }
+            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(if (session == null) "Nova compra" else "Subtotal · " + cart.size + if (cart.size == 1) " item" else " itens")
+                    Text(money(total), style = MaterialTheme.typography.headlineMedium)
+                    if (limit != null && !masked) {
+                        val level = BudgetLevel.forTotal(total, limit)
+                        Text(level.message + " · " + if (limit >= total) "restam " + money(limit - total)
+                            else "excedeu " + money(total - limit),
+                            color = if (level >= BudgetLevel.NINETY) MaterialTheme.colorScheme.error else LocalContentColor.current)
+                        Text("Limite " + money(limit), style = MaterialTheme.typography.labelMedium)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Page.entries.forEach { tab ->
+                    FilterChip(page == tab, {
+                        tour.advance("")
+                        page = tab
+                        draft = ""
+                        feedback = ""
+                    }, label = { Text(tab.label) })
+                }
+            }
+            LazyColumn(Modifier.weight(1f).testTag("market-list"), verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)) {
+                if (page != Page.MORE) {
+                    item(key = "input-" + page.name) {
+                        MarketInput(planning, blocked, busy, draft, { draft = it }, ::submit, { feedback = it })
+                    }
+                }
+                if (feedback.isNotEmpty() || added != null || removed != null) item {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(feedback, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+                        val restore = removed
+                        val last = cart.find { it.id == added }
+                        if (restore != null || last != null) TextButton({
+                            if (restore != null) change {
+                                app.purchaseEditor.undo(restore)
+                                removed = null
+                                feedback = "Item recuperado"
+                            } else if (last != null) remove(last)
+                        }, enabled = !busy) { Text("Desfazer") }
+                    }
+                }
+                when (page) {
+                    Page.CART -> {
+                        if (cart.isEmpty()) item {
+                            Text("Fale ou digite o nome, o tamanho e o preço. O cupom fica salvo até você finalizar.",
+                                style = MaterialTheme.typography.bodyMedium)
+                            if (session == null) cancelled?.let { previous ->
+                                TextButton({ change { app.purchaseEditor.restore(previous.id) } }, enabled = !busy) {
+                                    Text("Recuperar compra cancelada · " + money(previous.totalCents))
+                                }
+                            }
+                        }
+                        items(cart.asReversed(), key = { it.id }) { row ->
+                            Card(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(12.dp)) {
+                                    Text(row.label, style = MaterialTheme.typography.titleMedium)
+                                    Text(formatQuantity(row.quantityMilli, row.isPerKg) + " × " + money(row.unitPriceCents) +
+                                        (if (row.isPerKg) "/kg" else "") + " = " + money(row.lineTotalCents))
+                                    val kind = when (row.priceKind) {
+                                        "CLUB" -> "Clube"
+                                        "STORE_CARD" -> "Cartão"
+                                        "WHOLESALE" -> "Atacado"
+                                        else -> "Varejo"
+                                    }
+                                    Text(listOfNotNull(kind, row.brandRaw, row.programName).joinToString(" · "),
+                                        style = MaterialTheme.typography.labelMedium)
+                                    FlowRow {
+                                        TextButton({ editor = row; editError = false }) { Text("Editar") }
+                                        TextButton({ nickname = row }) { Text("Apelido") }
+                                        TextButton({ remove(row) }, enabled = !busy) { Text("Remover") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Page.PLAN -> {
+                        item { Text("Separe os produtos por vírgulas. O Cido marca nomes iguais aos do cupom. Toque para corrigir.") }
+                        items(plan.size) { index ->
+                            val row = plan[index]
+                            val key = MarketSpeech.key(prefs.resolveName(row.name))
+                            val auto = cart.any { MarketSpeech.key(it.label) == key }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(row.checked ?: auto, { checked ->
+                                    savePlan(plan.toMutableList().apply { set(index, row.copy(checked = checked)) })
+                                })
+                                Text(row.name, Modifier.weight(1f))
+                                TextButton({ savePlan(plan - row) }) { Text("Excluir") }
+                            }
+                        }
+                    }
+                    Page.MORE -> item {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Comparar compras", style = MaterialTheme.typography.titleMedium)
+                            OutlinedButton({ compare(MarketSubTab.HISTORY) }) { Text("Histórico de preços") }
+                            OutlinedButton({ compare(MarketSubTab.CHEAPEST) }) { Text("Onde foi mais barato?") }
+                            if (cart.isEmpty()) OutlinedButton({ scan(true) }) { Text("Ler nota fiscal") }
+                            else Text("Finalize a compra e abra o lançamento no Extrato para conferir a nota sem duplicar a despesa.")
+                            HorizontalDivider()
+                            Text("Ao anotar um item", style = MaterialTheme.typography.titleMedium)
+                            for ((key, label) in listOf("vibrate" to "Vibrar", "sound" to "Tocar som")) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Switch(prefs.optBoolean(key), { checked -> preferences { it.put(key, checked) } })
+                                    Text(label, Modifier.padding(start = 10.dp))
+                                }
+                            }
+                            if (session != null) TextButton({ confirmCancel = true }) { Text("Cancelar compra") }
+                        }
+                    }
+                }
+            }
+            if (page == Page.CART) Row(Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ tour.advance(""); scan(false) }, Modifier.weight(1f), enabled = !busy) {
+                    Icon(CidoIcons.Scan, null)
+                    Text("Etiqueta", Modifier.padding(start = 6.dp))
+                }
+                Button({
+                    tour.advance("")
+                    change { history = app.loadPriceHistoryContext(); checkout = true }
+                }, Modifier.weight(1f), enabled = !busy && cart.isNotEmpty()) { Text("Conferir") }
+            }
+        }
+    }
+
+    question?.let { pending ->
+        AlertDialog(onDismissRequest = { question = null },
+            title = { Text("Preço de cada um ou do lote?") },
+            text = { Text(pending.title + " · " + formatQuantity(pending.quantity, false) + " · " + money(pending.cents)) },
+            confirmButton = { TextButton({ question = null; add(pending.resolved(PriceBasis.EACH)) }) { Text("Cada um") } },
+            dismissButton = { TextButton({ question = null; add(pending.resolved(PriceBasis.LOT)) }) { Text("Total do lote") } })
+    }
+    if (budget) {
+        var amount by remember { mutableStateOf(limit?.let { BigDecimal.valueOf(it, 2).toPlainString().replace('.', ',') }.orEmpty()) }
+        val parsed = MarketSpeech.money(amount)
+        AlertDialog(onDismissRequest = { budget = false }, title = { Text("Limite da compra") },
+            text = { OutlinedTextField(amount, { amount = it }, label = { Text("Quanto quer gastar (R$)?") }) },
+            confirmButton = { TextButton({
+                change {
+                    app.purchaseEditor.budget(session?.id ?: app.getOrCreateOpenShoppingSession(), parsed)
+                    budget = false
+                }
+            }, enabled = !busy && parsed != null) { Text("Salvar limite") } },
+            dismissButton = { TextButton({
+                if (limit != null && session != null) change { app.purchaseEditor.budget(session.id, null) }
+                budget = false
+            }) { Text(if (limit != null) "Remover limite" else "Voltar") } })
+    }
+    editor?.let { row ->
+        ItemEditor(row, busy, editError, false, false, { editor = null }) { edit ->
+            if (edit != null) change {
+                app.purchaseEditor.editDraft(row, edit)
+                editor = null
+                feedback = "Item atualizado"
+                added = null
+            }
+        }
+    }
+    nickname?.let { row ->
+        val aliases = prefs.optJSONObject("aliases")
+        val previous = aliases?.keys()?.asSequence()?.firstOrNull { aliases.optString(it) == row.label }.orEmpty()
+        var name by remember { mutableStateOf(previous) }
+        AlertDialog(onDismissRequest = { nickname = null }, title = { Text("Apelido neste aparelho") },
+            text = { OutlinedTextField(name, { name = it.take(80) }, label = { Text(row.label) }) },
+            confirmButton = { TextButton({
+                preferences {
+                    if (previous.isNotBlank()) it.withNickname(previous, "")
+                    it.withNickname(name, row.label)
+                }
+                nickname = null
+            }, enabled = name.isNotBlank() && !busy) { Text("Salvar") } },
+            dismissButton = { TextButton({
+                if (previous.isNotBlank()) preferences { it.withNickname(previous, "") }
+                nickname = null
+            }) { Text(if (previous.isBlank()) "Voltar" else "Esquecer apelido") } })
+    }
+    if (confirmCancel && session != null) {
+        AlertDialog(onDismissRequest = { confirmCancel = false },
+            title = { Text("Cancelar esta compra?") },
+            text = { Text("Nenhuma despesa será lançada. Você poderá recuperar a última compra cancelada.") },
+            confirmButton = { TextButton({
+                change {
+                    app.cancelShoppingSession(session.id)
+                    confirmCancel = false
+                    page = Page.CART
+                    removed = null
+                    added = null
+                    feedback = ""
+                }
+            }, enabled = !busy) { Text("Cancelar compra") } },
+            dismissButton = { TextButton({ confirmCancel = false }) { Text("Continuar comprando") } })
+    }
+    if (checkout && session != null) {
+        ShoppingCartDialog(session.storeName.orEmpty(), cart, categories, history,
+            PriceComparisonWindow.fromStored(profile.priceComparisonWindow), masked,
+            onDismiss = { checkout = false },
+            onFinalize = { store, category, sub ->
+                checkout = false
+                change {
+                    app.updateShoppingSessionStoreName(session.id, store)
+                    if (app.finalizeShoppingSession(session.id, category, sub) != null) leave()
+                    else feedback = "Não foi possível finalizar a compra."
+                }
+            })
+    }
+}

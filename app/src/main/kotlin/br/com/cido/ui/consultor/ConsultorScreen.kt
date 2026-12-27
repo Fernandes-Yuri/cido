@@ -109,6 +109,7 @@ fun ConsultorScreen(
     openDuplicatesCount: Int,
     refreshKey: Int,
     assistantResetSignal: Int = 0,
+    initialMarket: MarketSubTab? = null,
 ) {
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
@@ -126,7 +127,7 @@ fun ConsultorScreen(
     var snapshot by remember { mutableStateOf<FinancialSnapshot?>(null) }
     var insights by remember { mutableStateOf<List<InsightCard>>(emptyList()) }
     var selectedIntent by remember { mutableStateOf<LocalQueryIntent>(LocalQueryIntent.MonthBalance) }
-    var showPriceHistory by rememberSaveable { mutableStateOf(false) }
+    var showPriceHistory by rememberSaveable { mutableStateOf(initialMarket != null) }
     var showIrpf by rememberSaveable { mutableStateOf(false) }
     var showAssistantChat by rememberSaveable { mutableStateOf(false) }
     var assistantContext by remember { mutableStateOf(AssistantConversationContext()) }
@@ -172,7 +173,7 @@ fun ConsultorScreen(
             assistantInput = ""
         }
     }
-    var marketSubTab by remember { mutableStateOf(MarketSubTab.HISTORY) }
+    var marketSubTab by remember { mutableStateOf(initialMarket ?: MarketSubTab.HISTORY) }
     var marketQuery by remember { mutableStateOf("") }
     var inflationWindowDays by remember { mutableStateOf<Long?>(90L) }
     var selectedPriceWindow by remember(defaultPriceWindow) { mutableStateOf(defaultPriceWindow) }
@@ -290,19 +291,6 @@ fun ConsultorScreen(
                 horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
                 verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
             ) {
-                quickQueries.forEach { (label, intent) ->
-                    FilterChip(
-                        shape = CircleShape,
-                        selected = !showPriceHistory && !showIrpf && !showAssistantChat && selectedIntent == intent,
-                        onClick = {
-                            showPriceHistory = false
-                            showIrpf = false
-                            showAssistantChat = false
-                            selectedIntent = intent
-                        },
-                        label = { Text(label) },
-                    )
-                }
                 FilterChip(
                     shape = CircleShape,
                     selected = showAssistantChat,
@@ -339,6 +327,24 @@ fun ConsultorScreen(
                     onClick = { showExportSheet = true },
                     label = { Text("Relatórios PDF/CSV") },
                 )
+            }
+        }
+        item {
+            Text("Analisar o mês", style = MaterialTheme.typography.titleMedium)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
+                quickQueries.forEach { (label, intent) ->
+                    FilterChip(
+                        shape = CircleShape,
+                        selected = !showPriceHistory && !showIrpf && !showAssistantChat && selectedIntent == intent,
+                        onClick = {
+                            showPriceHistory = false
+                            showIrpf = false
+                            showAssistantChat = false
+                            selectedIntent = intent
+                        },
+                        label = { Text(label) },
+                    )
+                }
             }
         }
 
