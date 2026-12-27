@@ -198,6 +198,10 @@ class FullReceiptItemParserTest {
         assertEquals(50L, receipt.itemDiscountsTotalCents)
         assertEquals(100L, receipt.subtotalDiscountCents)
         val shelf = listOf(ShelfItem("a", "", "ARROZ", 1000L, false, 990L))
+        for ((fixture, state) in listOf("shelf_discrepancy.txt" to "PRICE_DISCREPANCY", "item_discount.txt" to "MATCHED")) {
+            val parsed = FullReceiptItemParser.parse(loadFixture(fixture))
+            assertEquals(state, ShoppingSessionReceiptReconciler.reconcile(shelf, parsed).single().state)
+        }
         val matches = ShoppingSessionReceiptReconciler.reconcile(shelf, receipt)
         assertEquals(listOf("DISCOUNTED_AT_SUBTOTAL", "ADDED_FROM_RECEIPT"), matches.map { it.state })
         val both = shelf + ShelfItem("b", "", "BANANA", 500L, true, 250L)
