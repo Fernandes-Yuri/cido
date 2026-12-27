@@ -108,7 +108,7 @@ jobs:
             :app:assembleDebug \
             :app:compileDebugAndroidTestKotlin \
             :app:bundleRelease \
-            --no-daemon --stacktrace
+            --no-daemon --no-build-cache --stacktrace
 
       - name: Upload Room exported schemas artifact
         if: always()

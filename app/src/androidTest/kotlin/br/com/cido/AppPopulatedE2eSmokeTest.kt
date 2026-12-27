@@ -67,7 +67,10 @@ class AppPopulatedE2eSmokeTest {
         val directory = requireNotNull(context.getExternalFilesDir("audit"))
         val roots = compose.onAllNodes(isRoot())
         val rootCount = roots.fetchSemanticsNodes().size
-        val image = roots[rootCount - 1].captureToImage().asAndroidBitmap()
+        val overlays = compose.onAllNodes(isPopup() or isDialog(), useUnmergedTree = true)
+        val count = overlays.fetchSemanticsNodes().size
+        val target = if (count > 0) overlays[count - 1] else roots[rootCount - 1]
+        val image = target.captureToImage().asAndroidBitmap()
         File(directory, "$name.png").outputStream().use {
             check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
@@ -95,7 +98,7 @@ class AppPopulatedE2eSmokeTest {
                         Triple("Aluguel", "cat_moradia", 132_000L),
                     ).forEachIndexed { index, (merchant, category, amount) ->
                         val date = month.atDay(5 - index / 2).atTime(12 - index, 0).toInstant(ZoneOffset.ofHours(-3)).toEpochMilli()
-                        testContainer.repository.ingestTransaction(
+                        val result = testContainer.repository.ingestTransaction(
                             IngestTransactionRequest(
                                 accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID, amountCents = amount,
                                 direction = if (index == 0) TransactionDirection.INCOME else TransactionDirection.EXPENSE,
@@ -103,6 +106,19 @@ class AppPopulatedE2eSmokeTest {
                                 manualCategoryId = category, payloadHash = CidoRepository.sha256Hex("audit-$month-$index"),
                             ),
                         )
+                        if (offset == 0L && index == 1) {
+                            val tx = result as br.com.cido.core.data.repository.IngestResult.Inserted
+                            val dao = isolated.shoppingSessionDao()
+                            dao.upsertSession(br.com.cido.core.data.local.entity.ShoppingSessionEntity(
+                                id = "audit-session", transactionId = tx.transactionId, storeName = merchant,
+                                status = "COMPLETED", totalCents = amount, startedAt = date, finishedAt = date,
+                            ))
+                            dao.upsertItem(br.com.cido.core.data.local.entity.ShoppingSessionItemEntity(
+                                id = "audit-item", sessionId = "audit-session", label = "LT UHT INT PIRAC",
+                                unitPriceCents = amount, quantityMilli = 1000L, lineTotalCents = amount,
+                                priceKind = "CLUB", nameConfidence = "LOW_CONFIDENCE", createdAt = date,
+                            ))
+                        }
                     }
                 }
             }
@@ -115,6 +131,9 @@ class AppPopulatedE2eSmokeTest {
                 await("Entrar no Cido")
                 record("01-onboarding")
                 tap("Entrar no Cido")
+                tap("Pular")
+                tap("Ver passos")
+                tap("Entendi")
                 await("Saldo do mês")
                 for (dark in listOf(false, true)) {
                     val mode = if (dark) "dark" else "light"
@@ -137,9 +156,16 @@ class AppPopulatedE2eSmokeTest {
                     compose.onNodeWithText("Taxa de poupança").assertIsDisplayed()
                     record("$mode-03-kpis")
                     tab("Extrato")
+                    if (!dark) tap("Entendi")
                     compose.onNodeWithTag("extrato-list").performScrollToNode(hasText("Renda mensal"))
                     record("$mode-04-extrato")
+                    compose.onNodeWithTag("extrato-list").performScrollToNode(hasText("Feira do bairro"))
+                    tap("Feira do bairro")
+                    await("Revisar nome")
+                    record("$mode-04b-compra")
+                    tap("Fechar")
                     tab("Consultor")
+                    if (!dark) tap("Entendi")
                     await("Consultor Local")
                     val list = compose.onNodeWithTag("consultor-list")
                     list.performScrollToIndex(2)
@@ -169,6 +195,7 @@ class AppPopulatedE2eSmokeTest {
                     tap("Saldo do mês")
                     compose.waitForIdle()
                     tab("Cofre")
+                    if (!dark) tap("Entendi")
                     await("Saúde do cofre")
                     record("$mode-09-cofre")
                     tap("Estúdio de Aparência")
@@ -194,6 +221,13 @@ class AppPopulatedE2eSmokeTest {
                     tab("Resumo")
                     await("Saldo do mês")
                 }
+                tab("Cofre")
+                compose.onNodeWithTag("cofre-list").performScrollToNode(hasText("Tutoriais e primeiros passos"))
+                tap("Tutoriais e primeiros passos")
+                tap("Rever dicas de primeiro uso")
+                await("Entendi")
+                tab("Resumo")
+                await("Pular")
                 if (capture) {
                     val sampleInputs = listOf(
                         ReportTransactionInput(

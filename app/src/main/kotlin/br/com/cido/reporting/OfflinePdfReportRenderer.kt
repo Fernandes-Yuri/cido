@@ -113,7 +113,7 @@ object OfflinePdfReportRenderer {
             val writer = PdfPageWriter(doc, header)
 
             writer.drawTitle("Dossiê Fiscal IRPF — ${dossier.calendarYear}")
-            writer.drawSubtitle("Ano-calendário ${dossier.calendarYear} · Exercício ${dossier.exerciseYear} · ${dossier.legalReferencePtBr}")
+            writer.drawSubtitle(dossier.legalReferencePtBr)
             writer.drawSubtitle("Gerado em ${OfflineCsvReportFormatter.formatDatePtBr(dossier.generatedAtEpochMs)} · 100% offline no aparelho")
             writer.advance(8f)
 
