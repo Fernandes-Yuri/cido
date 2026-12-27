@@ -96,7 +96,11 @@ class VaultBackupManagerInstrumentedTest {
             CidoInitialSeeder.seedIfNeeded(sourceDb, nowEpochMs = now)
             sourceDb.taxYearProfileDao().upsert(taxProfile)
             val existingProfile = sourceDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)!!
-            sourceDb.localProfileDao().upsert(existingProfile.copy(displayName = "Cofre Yuri", themePreset = "DEEP_EMERALD"))
+            sourceDb.localProfileDao().upsert(existingProfile.copy(
+                displayName = "Cofre Yuri",
+                themePreset = "DEEP_EMERALD",
+                seenTutorialsJson = """["tour"]""",
+            ))
 
             val repo = CidoRepository(sourceDb)
             repo.ingestTransaction(
@@ -177,6 +181,7 @@ class VaultBackupManagerInstrumentedTest {
         try {
             val profile = restoredDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
             assertEquals("Cofre Yuri", profile?.displayName)
+            assertEquals("""["tour"]""", profile?.seenTutorialsJson)
             assertEquals("DEEP_EMERALD", profile?.themePreset)
             assertEquals(1, restoredDb.transactionDao().listAll().size)
             assertEquals(4_990L, restoredDb.transactionDao().listAll().first().amountCents)
@@ -423,6 +428,7 @@ class VaultBackupManagerInstrumentedTest {
         try {
             val profile = restoredDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
             assertEquals("Usuario Sintetico v3", profile?.displayName)
+            assertEquals("[]", profile?.seenTutorialsJson)
             assertEquals("DAYS_30", profile?.priceComparisonWindow)
 
             val history = restoredDb.shoppingSessionDao().getCompletedHistoryItems(limit = 20)

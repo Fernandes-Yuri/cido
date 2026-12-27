@@ -1,5 +1,6 @@
 package br.com.cido.core.data.local
 
+import br.com.cido.core.data.local.dao.CatalogDao
 import br.com.cido.core.data.local.entity.CatalogProductEntity
 import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
 import androidx.room.Database
@@ -86,6 +87,7 @@ abstract class CidoDatabase : RoomDatabase() {
     abstract fun transactionDao(): TransactionDao
     abstract fun transactionSourceDao(): TransactionSourceDao
     abstract fun duplicateCandidateDao(): DuplicateCandidateDao
+    abstract fun catalogDao(): CatalogDao
     abstract fun shoppingSessionDao(): ShoppingSessionDao
     abstract fun productAliasDao(): ProductAliasDao
     abstract fun merchantRuleDao(): MerchantRuleDao

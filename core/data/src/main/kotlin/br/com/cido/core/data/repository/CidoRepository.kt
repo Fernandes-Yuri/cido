@@ -1,5 +1,7 @@
 package br.com.cido.core.data.repository
 
+import br.com.cido.core.data.local.entity.CatalogProductEntity
+import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
 import androidx.room.withTransaction
 import br.com.cido.core.data.local.CidoDatabase
 import br.com.cido.core.data.local.entity.BackupHistoryEntity
@@ -90,6 +92,20 @@ class CidoRepository(
     private val db: CidoDatabase,
     private val ruleEngine: RuleEngine = DeclarativeKotlinRuleEngine(),
 ) {
+    suspend fun catalogProduct(key: String) = db.catalogDao().product(key)
+
+    suspend fun saveCatalogPrices(product: CatalogProductEntity, prices: List<ProductPriceObservationEntity>) {
+        require(prices.all { it.productId == product.id })
+        db.withTransaction {
+            db.catalogDao().save(product)
+            db.catalogDao().savePrices(prices)
+        }
+    }
+
+    suspend fun priceHistory(productId: String, tier: String, since: Long, storeNorm: String? = null) =
+        if (storeNorm == null) db.catalogDao().history(productId, tier, since)
+        else db.catalogDao().storeHistory(storeNorm, productId, tier, since)
+
     suspend fun ingestTransaction(
         request: IngestTransactionRequest,
         nowEpochMs: Long = System.currentTimeMillis(),

@@ -37,7 +37,7 @@ import org.junit.runner.RunWith
 /**
  * Entrega A (autonomia e recuperação offline): verifies that registering records, querying them
  * through [LocalFinancialAssistant], exporting a local `.vault`, wiping the database, and restoring
- * (including a frozen legacy `v3.vault` migrated to `v8`) preserves bit-exact answers in cents.
+ * (including a frozen legacy `v3.vault` migrated to `v9`) preserves bit-exact answers in cents.
  */
 @RunWith(AndroidJUnit4::class)
 class OfflineAutonomyRecoveryTest {
@@ -186,8 +186,8 @@ class OfflineAutonomyRecoveryTest {
     }
 
     @Test
-    fun legacyV3VaultRestoreToV8_isQueryableWithExactCentsParity() = runBlocking {
-        val dstName = "autonomy-v3-to-v8.db".also(createdDbNames::add)
+    fun legacyV3VaultRestoreToV9_isQueryableWithExactCentsParity() = runBlocking {
+        val dstName = "autonomy-v3-to-v9.db".also(createdDbNames::add)
         val stagingRoot = newTempDir("autonomy_v3_staging")
         val manager = VaultBackupManager(context = context, codec = codec, stagingRootDir = stagingRoot)
         val localDek = newDek()
@@ -212,6 +212,7 @@ class OfflineAutonomyRecoveryTest {
 
         val restoredDb = CidoDatabaseFactory.open(context, localDek.copyOf(), dstName)
         try {
+            assertEquals(9, restoredDb.openHelper.readableDatabase.version)
             val allTxs = restoredDb.transactionDao().listAll()
             val expectedRefMonth = YearMonth.from(
                 java.time.Instant.ofEpochMilli(allTxs.first().occurredAtEpochMs).atOffset(ZoneOffset.ofHours(-3)),
