@@ -51,6 +51,8 @@ data class LocalProfileEntity(
     val dashboardLayoutJson: String? = null,
     @ColumnInfo(name = "experience_mode", defaultValue = "'ESSENTIAL'")
     val experienceMode: String = "ESSENTIAL",
+    @ColumnInfo(name = "seen_tutorials_json", defaultValue = "'[]'")
+    val seenTutorialsJson: String = "[]",
 ) {
     companion object {
         const val LOCAL_PROFILE_ID = "local"
