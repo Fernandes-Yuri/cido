@@ -1,5 +1,6 @@
 package br.com.cido.ui.ocr
 
+import br.com.cido.core.domain.price.ProductNameConfidence
 import br.com.cido.core.domain.model.PricingTier
 import android.Manifest
 import android.content.pm.PackageManager
@@ -677,6 +678,7 @@ fun OcrScannerScreen(
 
     if (showConfirmationSheet && parseResult != null) {
         OcrConfirmationDialog(
+            appState = appState,
             parseResult = parseResult!!,
             shelfDraft = shelfDraft,
             historyContext = historyContext,
@@ -708,6 +710,8 @@ fun OcrScannerScreen(
                         minQtyMilli = minQtyMilli,
                         candidates = parseResult?.candidates.orEmpty(),
                         identity = identity,
+                        originalKey = shelfDraft?.identity?.canonicalProductKey,
+                        nameEdited = shelfDraft?.let { label != it.productName || identity.brandRaw != it.identity.brandRaw } == true,
                     )
                     historyContext = appState.loadPriceHistoryContext()
                     localFeedback = "\"$label\" adicionado à lista (rascunho). Toque em Revisar para finalizar."
@@ -1057,6 +1061,7 @@ private fun CameraPermissionRationale(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun OcrConfirmationDialog(
+    appState: CidoAppState,
     parseResult: OcrPriceParseResult,
     shelfDraft: ShelfLabelDraft?,
     historyContext: PriceHistoryContext,
@@ -1083,6 +1088,16 @@ private fun OcrConfirmationDialog(
     }
     var brandText by remember(parseResult, shelfDraft) {
         mutableStateOf(shelfDraft?.brand.orEmpty())
+    }
+    var confirmed by remember(parseResult) { mutableStateOf(false) }
+    LaunchedEffect(shelfDraft) {
+        val draft = shelfDraft ?: return@LaunchedEffect
+        val learned = appState.learnedProduct(draft.identity.canonicalProductKey) ?: return@LaunchedEffect
+        if (labelText == draft.productName && brandText == draft.brand.orEmpty()) {
+            labelText = learned.displayTitle
+            brandText = learned.brandDisplay.orEmpty()
+            confirmed = true
+        }
     }
     var isWeightMode by remember(parseResult) {
         mutableStateOf(initialCandidate?.priceKind == PriceKind.PER_KG)
@@ -1234,6 +1249,9 @@ private fun OcrConfirmationDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (ProductNameConfidence.evaluate(labelText, brandText, confirmed) == ProductNameConfidence.LOW_CONFIDENCE) {
+                Text("Revisar nome", color = CidoTheme.semantics.warning, style = CidoTextStyles.label)
+            }
             OutlinedTextField(
                 value = labelText,
                 onValueChange = { labelText = it },

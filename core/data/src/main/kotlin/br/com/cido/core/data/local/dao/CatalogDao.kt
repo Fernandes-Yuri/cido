@@ -8,6 +8,14 @@ import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
 
 @Dao
 interface CatalogDao {
+    @Query("""
+        SELECT p.* FROM catalog_products p
+        JOIN product_aliases a ON a.target_key = p.canonical_key
+        WHERE a.source_key = :key AND a.relation = 'SAME_PRODUCT' AND p.confirmed_by_user = 1
+        ORDER BY a.created_at DESC, a.id LIMIT 1
+    """)
+    suspend fun confirmedAlias(key: String): CatalogProductEntity?
+
     @Query("SELECT * FROM catalog_products WHERE canonical_key = :key")
     suspend fun product(key: String): CatalogProductEntity?
 

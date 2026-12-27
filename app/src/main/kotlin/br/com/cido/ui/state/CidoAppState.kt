@@ -1,5 +1,6 @@
 package br.com.cido.ui.state
 
+import br.com.cido.core.domain.price.ProductNameConfidence
 import androidx.room.withTransaction
 import br.com.cido.core.domain.model.PricingTier
 import br.com.cido.core.data.local.entity.CatalogProductEntity
@@ -1120,6 +1121,8 @@ class CidoAppState(
         dao.updateStoreName(sessionId, storeName.trim().takeIf { it.isNotEmpty() })
     }
 
+    suspend fun learnedProduct(key: String) = container.repository.learnedProduct(key)
+
     suspend fun addShoppingSessionItem(
         sessionId: String,
         label: String,
@@ -1129,6 +1132,8 @@ class CidoAppState(
         minQtyMilli: Long = ExactMoneyMath.MILLI_SCALE,
         candidates: List<OcrPriceCandidate> = emptyList(),
         identity: ParsedProductIdentity? = null,
+        originalKey: String? = null,
+        nameEdited: Boolean = false,
     ) = withContext(Dispatchers.IO) {
         require(unitPriceCents > 0L) { "unitPriceCents must be positive" }
         require(quantityMilli > 0L) { "quantityMilli must be positive" }
@@ -1171,12 +1176,18 @@ class CidoAppState(
                 dosageUnit = item.dosageUnit, isPerKg = item.isPerKg, needsNameReview = false,
                 confirmedByUser = false, createdAt = item.createdAt, updatedAt = item.createdAt,
             )
+            val confidence = ProductNameConfidence.evaluate(item.label, item.brandRaw, nameEdited || product.confirmedByUser)
+            val updated = if (nameEdited) product.copy(
+                displayTitle = item.label, brandDisplay = item.brandRaw, brandNorm = item.brandNorm,
+                confirmedByUser = true, needsNameReview = false, updatedAt = item.createdAt,
+            ) else product.copy(needsNameReview = confidence == ProductNameConfidence.LOW_CONFIDENCE)
+            if (nameEdited) container.repository.confirmProduct(originalKey.orEmpty(), updated)
             val offers = candidates.filter { it.priceKind != PriceKind.STRIKETHROUGH_OLD }
             val selected = offers.firstOrNull {
                 it.priceKind == priceKind && it.priceCents == unitPriceCents && it.minQuantityMilli == minQtyMilli
             } ?: OcrPriceCandidate(unitPriceCents, priceKind, "", minQtyMilli)
             dao.upsertItem(item.copy(
-                productId = product.id, programName = selected.programName,
+                productId = product.id, programName = selected.programName, nameConfidence = confidence.name,
                 origin = if (candidates.isEmpty()) "MANUAL_DURING" else "SHELF_OCR",
             ))
             val prices = (listOf(selected) + offers).distinctBy {
@@ -1194,7 +1205,7 @@ class CidoAppState(
                     observedAt = item.createdAt,
                 )
             }
-            container.repository.saveCatalogPrices(product, prices)
+            container.repository.saveCatalogPrices(updated, prices)
             dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
         }
         _statusMessage.value = "Item adicionado à lista (rascunho)."

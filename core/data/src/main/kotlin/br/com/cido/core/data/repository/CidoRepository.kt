@@ -1,5 +1,6 @@
 package br.com.cido.core.data.repository
 
+import br.com.cido.core.data.local.entity.ProductAliasEntity
 import br.com.cido.core.data.local.entity.CatalogProductEntity
 import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
 import androidx.room.withTransaction
@@ -93,6 +94,20 @@ class CidoRepository(
     private val ruleEngine: RuleEngine = DeclarativeKotlinRuleEngine(),
 ) {
     suspend fun catalogProduct(key: String) = db.catalogDao().product(key)
+
+    suspend fun learnedProduct(key: String) =
+        db.catalogDao().confirmedAlias(key) ?: catalogProduct(key)?.takeIf { it.confirmedByUser }
+
+    suspend fun confirmProduct(sourceKey: String, product: CatalogProductEntity) = db.withTransaction {
+        val updated = product.copy(confirmedByUser = true, needsNameReview = false)
+        db.catalogDao().save(updated)
+        if (sourceKey.isNotBlank() && sourceKey != product.canonicalKey) {
+            db.productAliasDao().upsert(ProductAliasEntity(
+                id = EntityId.newUuidV4(), sourceKey = sourceKey, targetKey = product.canonicalKey,
+                relation = "SAME_PRODUCT", knownBrandNorm = product.brandNorm, createdAt = product.updatedAt,
+            ))
+        }
+    }
 
     suspend fun saveCatalogPrices(product: CatalogProductEntity, prices: List<ProductPriceObservationEntity>) {
         require(prices.all { it.productId == product.id })

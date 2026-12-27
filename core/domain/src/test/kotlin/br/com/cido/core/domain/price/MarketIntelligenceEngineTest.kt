@@ -38,6 +38,16 @@ class MarketIntelligenceEngineTest {
     )
 
     @Test
+    fun confirmedNamesTakePriorityOverTruncatedText() {
+        for (title in listOf("LT UHT INT PIRAC", "BISC RECH", "???")) {
+            assertEquals(ProductNameConfidence.LOW_CONFIDENCE, ProductNameConfidence.evaluate(title, null))
+            assertEquals(ProductNameConfidence.USER_VERIFIED, ProductNameConfidence.evaluate(title, null, true))
+        }
+        assertEquals(ProductNameConfidence.HIGH, ProductNameConfidence.evaluate("Arroz integral", "Marca"))
+        assertEquals(ProductNameConfidence.LOW_CONFIDENCE, ProductNameConfidence.evaluate("Leite integral", "Pira..."))
+    }
+
+    @Test
     fun tiersAndWholesaleThresholdsCannotBeComparedAcrossStores() {
         val retail = entry("a", "A", "Arroz", "arroz", 800L, 10L)
         val wholesale = retail.copy(itemId = "b", storeName = "B", unitPriceCents = 600L,

@@ -640,6 +640,9 @@ class CidoDatabaseMigrationSmokeTest {
                 repo.saveCatalogPrices(product, listOf(retail, retail.copy(
                     id = "club", pricingTier = "CLUB", unitPriceCents = 2500L,
                 )))
+                repo.confirmProduct("arr", product)
+                assertEquals("Arroz", CidoRepository(db).learnedProduct("arr")?.displayTitle)
+                assertTrue(CidoRepository(db).learnedProduct("arroz")!!.confirmedByUser)
                 db.catalogDao().markPurchased(sessionId)
                 assertTrue(repo.priceHistory("p", "RETAIL", 0L).single().wasPurchased)
                 assertFalse(repo.priceHistory("p", "CLUB", 0L, "loja").single().wasPurchased)
