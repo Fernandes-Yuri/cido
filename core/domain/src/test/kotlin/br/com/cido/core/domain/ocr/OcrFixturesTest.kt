@@ -69,4 +69,32 @@ class OcrFixturesTest {
         assertFalse(result.requiresUserSelection)
         assertEquals(3_790L, result.suggestedCandidate?.priceCents)
     }
+
+    @Test
+    fun fourTiersAndMultipleQuantityBreaks() {
+        val prices = OcrPriceCandidateParser.parse(loadFixtureBlocks("four_tiers.json"))
+            .candidates.associateBy { it.priceCents }
+        assertEquals(PriceKind.STRIKETHROUGH_OLD, prices.getValue(990L).priceKind)
+        assertEquals(PriceKind.REGULAR, prices.getValue(899L).priceKind)
+        assertEquals(PriceKind.CLUB, prices.getValue(799L).priceKind)
+        assertEquals("Meu Carrefour", prices.getValue(799L).programName)
+        assertEquals(PriceKind.STORE_CARD, prices.getValue(699L).priceKind)
+        assertEquals("Cartão Carrefour", prices.getValue(699L).programName)
+        assertEquals(PriceKind.WHOLESALE, prices.getValue(650L).priceKind)
+        assertEquals(3000L, prices.getValue(650L).minQuantityMilli)
+        assertEquals(6000L, prices.getValue(599L).minQuantityMilli)
+    }
+
+    @Test
+    fun recognizesProgramsWithoutTurningOpenDiscountsIntoClubs() {
+        for (name in listOf("Pão de Açúcar Mais", "Amigo Giassi", "Guanaclube", "Cliente +", "Com CPF")) {
+            assertEquals(PriceKind.CLUB, BrazilianStorePrograms.detect(name.uppercase())?.kind)
+        }
+        for (name in listOf("Passaí", "Vuon Card", "Tauste Pay", "Cartão Sam's")) {
+            assertEquals(PriceKind.STORE_CARD, BrazilianStorePrograms.detect(name)?.kind)
+        }
+        for (text in listOf("Economize", "Desconto", "Oferta", "Meu produto", "Primeira compra")) {
+            assertNull(BrazilianStorePrograms.detect(text))
+        }
+    }
 }

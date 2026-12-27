@@ -285,6 +285,7 @@ fun PriceCandidateChip(
     val label = when (candidate.priceKind) {
         PriceKind.REGULAR -> candidate.packUnits?.let { "Fardo/Caixa ($it un)" } ?: "Varejo"
         PriceKind.CLUB -> "Clube/App"
+        PriceKind.STORE_CARD -> "Cartão da loja"
         PriceKind.WHOLESALE -> {
             val minUnits = (candidate.minQuantityMilli / ExactMoneyMath.MILLI_SCALE).coerceAtLeast(2L)
             "Atacado (≥$minUnits un)"
