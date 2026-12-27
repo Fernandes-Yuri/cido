@@ -510,6 +510,15 @@ class CidoAppState(
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
+    suspend fun markTutorial(id: String?) = container.database.withTransaction {
+        val dao = container.database.localProfileDao()
+        val profile = dao.get() ?: return@withTransaction
+        val values = runCatching { org.json.JSONArray(profile.seenTutorialsJson) }.getOrDefault(org.json.JSONArray())
+        if (id != null && (0 until values.length()).none { values.optString(it) == id }) values.put(id)
+        dao.upsert(profile.copy(seenTutorialsJson = if (id == null) "[]" else values.toString(),
+            updatedAt = System.currentTimeMillis()))
+    }
+
     suspend fun toggleHideBalances() = updateProfile { it.copy(hideBalancesDefault = !it.hideBalancesDefault) }
 
     suspend fun saveAccount(

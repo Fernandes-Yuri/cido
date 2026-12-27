@@ -30,6 +30,7 @@ private enum class Section(val title: String, val icon: ImageVector) {
     CATEGORIES_RULES("Categorias e regras", CidoIcons.Statement),
     BACKUP("Backup e Google Drive", CidoIcons.Vault),
     BANKS("Bancos e notificações", CidoIcons.Cards),
+    TUTORIALS("Tutoriais e primeiros passos", CidoIcons.Advisor),
     SECURITY("Segurança, OCR e privacidade", CidoIcons.Secure),
 }
 
@@ -50,6 +51,7 @@ fun CofreScreen(
     val back = { section = null }
     BackHandler(enabled = section != null, onBack = back)
     when (section) {
+        Section.TUTORIALS -> TutorialCenter(appState, back)
         Section.STYLE -> AppearanceStudioScreen(appState, profile, back)
         Section.CATEGORIES_RULES -> CategoriesAndRulesScreen(appState, back)
         Section.BACKUP -> BackupScreen(appState, back)
@@ -122,6 +124,7 @@ private fun VaultHub(appState: CidoAppState, profile: LocalProfileEntity, open: 
                         Column(Modifier.weight(1f)) {
                             Text(entry.title, style = CidoTextStyles.body)
                             val subtitle = when (entry) {
+                                Section.TUTORIALS -> "Ver guias e rever dicas"
                                 Section.STYLE -> "${appearance.fixedAtmosphere?.label ?: "Sistema"} · ${appearance.experience.label}"
                                 Section.CATEGORIES_RULES -> "Taxonomia própria e regras aprendidas"
                                 Section.BACKUP -> drive

@@ -1,5 +1,7 @@
 package br.com.cido.ui.ocr
 
+import br.com.cido.ui.cofre.Guide
+import br.com.cido.ui.cofre.FirstVisit
 import br.com.cido.core.domain.price.ProductNameConfidence
 import br.com.cido.core.domain.model.PricingTier
 import android.Manifest
@@ -376,6 +378,8 @@ fun OcrScannerScreen(
                 .fillMaxSize()
                 .systemBarsPadding(),
         ) {
+            val profile by appState.profile.collectAsState(initial = null)
+            profile?.let { FirstVisit(appState, it.seenTutorialsJson, Guide.OCR_MARKET) }
             // Top bar
             Row(
                 modifier = Modifier
