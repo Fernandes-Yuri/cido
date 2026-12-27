@@ -1544,6 +1544,7 @@ class CidoAppState(
         totalCents: Long,
         categoryId: String,
         subcategoryId: String?,
+        receipt: br.com.cido.core.domain.receipt.ParsedFullReceipt? = null,
         nfceAccessKey: String? = null,
         occurredAtEpochMs: Long? = null,
     ): Boolean = withContext(Dispatchers.IO) {
@@ -1559,77 +1560,56 @@ class CidoAppState(
             "NFCE|${cleanKey ?: ""}|$cleanStore|$totalCents|${items.joinToString(",") { "${it.rawDescription}:${it.lineTotalCents}" }}",
         )
 
-        if (cleanKey != null) {
-            val existingByKey = container.database.transactionSourceDao()
-                .findByExternalId(SourceType.RECEIPT_OCR.name, cleanKey)
-            if (existingByKey != null) {
-                _statusMessage.value = "Este cupom NFC-e já foi importado."
-                return@withContext false
+        val imported = container.database.withTransaction {
+            if (cleanKey != null) {
+                val existingByKey = container.database.transactionSourceDao()
+                    .findByExternalId(SourceType.RECEIPT_OCR.name, cleanKey)
+                if (existingByKey != null || container.database.shoppingSessionDao().sessionForReceipt(cleanKey) != null) {
+                    _statusMessage.value = "Este cupom NFC-e já foi importado."
+                    return@withTransaction false
+                }
             }
-        }
 
-        val ingestResult = container.repository.ingestTransaction(
-            IngestTransactionRequest(
-                accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
-                amountCents = totalCents,
-                direction = TransactionDirection.EXPENSE,
-                occurredAtEpochMs = effectiveTime,
-                counterpartyRaw = cleanStore,
-                notes = "${items.size} ${if (items.size == 1) "item" else "itens"} (NFC-e / Cupom)",
-                sourceType = SourceType.RECEIPT_OCR,
-                externalId = cleanKey,
-                payloadHash = payloadHash,
-                manualCategoryId = categoryId,
-                manualSubcategoryId = subcategoryId,
-            ),
-            nowEpochMs = now,
-        )
-
-        if (ingestResult is IngestResult.DiscardedExactDuplicate) {
-            _statusMessage.value = "Este cupom já foi importado anteriormente."
-            return@withContext false
-        }
-
-        val txId = (ingestResult as IngestResult.Inserted).transactionId
-        val sessionId = EntityId.newUuidV4()
-        val sessionDao = container.database.shoppingSessionDao()
-        sessionDao.upsertSession(
-            ShoppingSessionEntity(
-                id = sessionId,
-                transactionId = txId,
-                storeName = cleanStore,
-                status = ShoppingSessionStatus.COMPLETED.name,
-                totalCents = totalCents,
-                startedAt = effectiveTime,
-                finishedAt = effectiveTime,
-            ),
-        )
-        items.forEach { item ->
-            val id = item.identity
-            val sig = id.measureSignature
-            sessionDao.upsertItem(
-                ShoppingSessionItemEntity(
-                    id = EntityId.newUuidV4(),
-                    sessionId = sessionId,
-                    label = item.rawDescription,
-                    unitPriceCents = item.unitPriceCents,
-                    quantityMilli = item.quantityMilli,
-                    lineTotalCents = item.lineTotalCents,
-                    priceKind = if (item.isPerKg) PriceKind.PER_KG.name else PriceKind.REGULAR.name,
-                    minQtyMilli = ExactMoneyMath.MILLI_SCALE,
-                    brandRaw = id.brandRaw,
-                    brandNorm = id.brandNorm,
-                    canonicalProductKey = id.canonicalProductKey,
-                    dosageMcg = sig.dosageMcg,
-                    dosageUnit = sig.dosageUnit?.name,
-                    massMg = sig.massMg,
-                    volumeMicroL = sig.volumeMicroL,
-                    packCount = sig.packCount,
-                    isPerKg = sig.isPerKg,
-                    createdAt = effectiveTime,
+            val ingestResult = container.repository.ingestTransaction(
+                IngestTransactionRequest(
+                    accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    amountCents = totalCents,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = effectiveTime,
+                    counterpartyRaw = cleanStore,
+                    notes = "${items.size} ${if (items.size == 1) "item" else "itens"} (NFC-e / Cupom)",
+                    sourceType = SourceType.RECEIPT_OCR,
+                    externalId = cleanKey,
+                    payloadHash = payloadHash,
+                    manualCategoryId = categoryId,
+                    manualSubcategoryId = subcategoryId,
                 ),
+                nowEpochMs = now,
             )
+
+            if (ingestResult is IngestResult.DiscardedExactDuplicate) {
+                _statusMessage.value = "Este cupom já foi importado anteriormente."
+                return@withTransaction false
+            }
+
+            val txId = (ingestResult as IngestResult.Inserted).transactionId
+            val sessionId = EntityId.newUuidV4()
+            val session = ShoppingSessionEntity(
+                id = sessionId, transactionId = txId, storeName = cleanStore,
+                status = ShoppingSessionStatus.COMPLETED.name, totalCents = totalCents,
+                startedAt = effectiveTime, finishedAt = effectiveTime,
+                subtotalCents = receipt?.subtotalCents ?: items.sumOf { it.lineTotalCents },
+                paidTotalCents = totalCents, receiptAccessKey = cleanKey,
+                totalDiscountCents = (receipt?.subtotalDiscountCents ?: 0L) + items.sumOf { it.discountCents },
+                reconciliationStatus = if (receipt?.isTotalReconciled == false) "DISCREPANCY" else "MATCHED",
+                reconciledAt = now,
+            )
+            container.database.shoppingSessionDao().upsertSession(session)
+            val editor = purchaseEditor
+            items.forEach { editor.importLine(session, it) }
+            true
         }
+        if (!imported) return@withContext false
         _statusMessage.value = "Cupom importado: ${items.size} itens adicionados ao histórico."
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
         true

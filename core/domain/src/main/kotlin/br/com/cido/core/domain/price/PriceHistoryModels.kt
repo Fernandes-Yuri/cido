@@ -222,4 +222,6 @@ data class ProductPriceSummary(
     val latestPriceCents: Long,
     val latestRecordedAtEpochMs: Long,
     val comparison: PriceComparisonResult,
+    val modality: String = "Varejo",
+    val purchased: Boolean = true,
 )

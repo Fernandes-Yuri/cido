@@ -361,6 +361,25 @@ data class ShoppingHistoryRow(
 
 @Dao
 interface ShoppingSessionDao {
+    @Query("""
+        SELECT * FROM shopping_sessions WHERE transaction_id IS NOT NULL AND status = 'COMPLETED'
+        ORDER BY finished_at DESC LIMIT 30
+    """)
+    suspend fun recentPurchases(): List<ShoppingSessionEntity>
+
+    @Query("SELECT id FROM shopping_sessions WHERE receipt_access_key = :key LIMIT 1")
+    suspend fun sessionForReceipt(key: String): String?
+
+    @Query("UPDATE product_price_observations SET product_id = :product WHERE session_item_id = :item")
+    suspend fun reassignPrices(item: String, product: String)
+
+    @Query("""
+        UPDATE shopping_session_items SET reconciliation_state = 'UNCHECKED',
+            receipt_gross_unit_cents = NULL, receipt_discount_cents = NULL WHERE session_id = :session
+    """)
+    suspend fun resetReconciliation(session: String)
+
+
     @Query("SELECT * FROM shopping_sessions WHERE transaction_id = :tx AND status = 'COMPLETED' LIMIT 1")
     suspend fun completedFor(tx: String): ShoppingSessionEntity?
 

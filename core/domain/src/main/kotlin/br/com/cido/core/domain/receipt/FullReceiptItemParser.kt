@@ -22,6 +22,7 @@ data class ParsedReceiptLineItem(
     val isPerKg: Boolean,
     val identity: ParsedProductIdentity,
     val discountCents: Long = 0L,
+    val originalKey: String? = null,
 )
 
 data class ParsedFullReceipt(
@@ -100,6 +101,7 @@ object FullReceiptItemParser {
         var subtotal: Long? = null
         var payable: Long? = null
         var closingDiscount = 0L
+        var closingStarted = false
         val amount = Regex("""\d+(?:\.\d{3})*[,.]\d{2}\s*-?$""")
 
         val items = mutableListOf<ParsedReceiptLineItem>()
@@ -112,11 +114,13 @@ object FullReceiptItemParser {
             if (listOf("troco", "tribut", "lei 12.741").any { normLower.contains(it) }) continue
             val value = amount.find(normLower)?.value?.trimEnd('-', ' ')?.let(::parseLineTotalCents)
             if (value != null) {
+                if (normLower.startsWith("subtotal") || normLower.startsWith("sub total") ||
+                    normLower.startsWith("valor total")) closingStarted = true
                 when {
                     normLower.startsWith("subtotal") || normLower.startsWith("sub total") -> subtotal = value
                     normLower.startsWith("valor a pagar") || normLower.startsWith("total a pagar") -> payable = value
                     normLower.startsWith("desc") && !normLower.startsWith("descricao") -> {
-                        if (subtotal == null && items.isNotEmpty() &&
+                        if (!closingStarted && items.isNotEmpty() &&
                             (normLower.contains("item") || normLower.startsWith("desc(-)"))) {
                             val last = items.last()
                             items[items.lastIndex] = last.copy(discountCents = last.discountCents + value)

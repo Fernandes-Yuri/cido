@@ -201,7 +201,7 @@ fun OcrScannerScreen(
                 .build(),
         )
     }
-    val purchase = remember { appState.receiptTarget.also { appState.receiptTarget = null } }
+    var purchase by remember { mutableStateOf(appState.receiptTarget.also { appState.receiptTarget = null }) }
     var scannerMode by remember {
         mutableStateOf(if (purchase != null) ScannerMode.FULL_RECEIPT else ScannerMode.SHELF_LABEL)
     }
@@ -773,12 +773,15 @@ fun OcrScannerScreen(
     }
 
     if (showReceiptReviewSheet && parsedFullReceipt != null) {
-        if (purchase != null) {
+        val target = purchase
+        if (target != null) {
             br.com.cido.ui.extrato.ReconciliationDialog(
-                appState, purchase, parsedFullReceipt!!, parsedNfceQr?.accessKey, hideBalances,
+                appState, target, parsedFullReceipt!!, parsedNfceQr?.accessKey, hideBalances,
                 close = { showReceiptReviewSheet = false }, applied = onDismiss,
             )
         } else FullReceiptReviewSheet(
+            appState = appState,
+            choose = { purchase = it },
             receipt = parsedFullReceipt!!,
             qrCode = parsedNfceQr,
             categories = categories,
@@ -795,6 +798,7 @@ fun OcrScannerScreen(
                         totalCents = totalCents,
                         categoryId = catId,
                         subcategoryId = subId,
+                        receipt = parsedFullReceipt?.takeIf { it.items == items },
                         nfceAccessKey = parsedNfceQr?.accessKey,
                         occurredAtEpochMs = parsedFullReceipt?.occurredAtEpochMs,
                     )
@@ -811,6 +815,8 @@ fun OcrScannerScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun FullReceiptReviewSheet(
+    appState: CidoAppState,
+    choose: (br.com.cido.core.data.repository.Purchase) -> Unit,
     receipt: ParsedFullReceipt,
     qrCode: ParsedNfceQrCode?,
     categories: List<CategoryEntity>,
@@ -851,6 +857,34 @@ private fun FullReceiptReviewSheet(
         ) {
             Text("Revisar Cupom / NFC-e", style = CidoTextStyles.title, color = CidoTheme.neutrals.textPrimary)
 
+            var choosing by remember { mutableStateOf(false) }
+            if (receipt.items.isNotEmpty()) {
+                TextButton(onClick = { choosing = true }) { Text("Conferir compra existente") }
+            }
+            if (choosing) {
+                val scope = rememberCoroutineScope()
+                var sessions by remember { mutableStateOf<List<br.com.cido.core.data.local.entity.ShoppingSessionEntity>>(emptyList()) }
+                LaunchedEffect(Unit) { sessions = appState.purchaseEditor.recent() }
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { choosing = false },
+                    title = { Text("Compras recentes") },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            if (sessions.isEmpty()) Text("Nenhuma compra encontrada.")
+                            sessions.forEach { session ->
+                                TextButton(onClick = {
+                                    scope.launch { session.transactionId?.let { appState.purchaseEditor.load(it) }?.let(choose) }
+                                }) {
+                                    Text(CidoAppState.formatShortDatePtBr(session.startedAt) + " · " +
+                                        session.storeName.orEmpty() + " · " +
+                                        PtBrNormalizer.formatMoneyCents(session.totalCents, masked = hideBalances))
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { choosing = false }) { Text("Voltar") } },
+                )
+            }
             if (qrCode != null) {
                 Surface(
                     shape = CidoShapes.control,

@@ -725,6 +725,10 @@ class CidoDatabaseMigrationSmokeTest {
                 editor.applyReceipt(editor.load(txId)!!, receipt, null)
                 assertEquals(2690L, db.transactionDao().getById(txId)?.amountCents)
                 assertEquals(2690L, editor.load(txId)!!.session.paidTotalCents)
+                // A stale editor cannot overwrite a more recent reconciliation.
+                assertTrue(runCatching { editor.change(original, null, edit) }.isFailure)
+                assertEquals(2690L, db.transactionDao().getById(txId)?.amountCents)
+                assertEquals(1, editor.load(txId)!!.items.size)
             } finally {
                 db.close()
             }

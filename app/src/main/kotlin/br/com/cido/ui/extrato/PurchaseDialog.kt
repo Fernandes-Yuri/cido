@@ -153,6 +153,7 @@ internal fun ReconciliationDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(purchase.session.storeName.orEmpty())
+                Text("Registrado " + money(purchase.session.totalCents))
                 Text("Subtotal " + money(receipt.subtotalCents))
                 Text("Descontos " + money(receipt.itemDiscountsTotalCents + receipt.subtotalDiscountCents))
                 Text(receipt.payableTotalCents?.let { "Valor a pagar " + money(it) } ?: "Total ausente. Escaneie novamente.")
@@ -165,10 +166,15 @@ internal fun ReconciliationDialog(
                     }
                     OutlinedTextField(line.rawDescription, { title ->
                         val items = receipt.items.toMutableList()
-                        items[index] = line.copy(rawDescription = title, identity = ProductIdentityParser.parse(title, isPerKgHint = line.isPerKg))
+                        items[index] = line.copy(
+                            rawDescription = title, originalKey = line.originalKey ?: line.identity.canonicalProductKey,
+                            identity = ProductIdentityParser.parse(title, isPerKgHint = line.isPerKg),
+                        )
                         receipt = receipt.copy(items = items)
                     }, label = { Text("Produto") })
-                    Text(money(line.lineTotalCents - line.discountCents))
+                    val shelf = purchase.items.firstOrNull { it.id == match.itemId }
+                    if (shelf != null) Text("Etiqueta " + money(shelf.lineTotalCents))
+                    Text("Nota " + money(line.lineTotalCents - line.discountCents))
                     Text(stateLabel(match.state))
                 }
                 purchase.items.filter { item -> matches.none { it.itemId == item.id } }.forEach {

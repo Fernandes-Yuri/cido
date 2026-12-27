@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
@@ -112,8 +113,19 @@ internal fun LazyListScope.marketIntelligenceItems(
                     EmptyMarketCard("Nenhum item de compra encontrado. Use o scanner de etiquetas para montar seu histórico local.")
                 }
             } else {
-                items(filtered, key = { it.canonicalProductKey + it.latestRecordedAtEpochMs }) { summary ->
-                    PriceHistorySummaryCard(summary, hideBalances)
+                val groups = filtered.groupBy { it.canonicalProductKey }.values.toList()
+                items(groups, key = { it.first().canonicalProductKey }) { offers ->
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                        verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
+                    ) {
+                        offers.forEach { offer ->
+                            Column(Modifier.widthIn(min = 150.dp).weight(1f)) {
+                                PriceHistorySummaryCard(offer, hideBalances)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -136,7 +148,7 @@ internal fun LazyListScope.marketIntelligenceItems(
                 if (leaderboard.isNotEmpty()) {
                     item { StoreLeaderboardCard(leaderboard, hideBalances) }
                 }
-                items(filteredRankings, key = { "rank-${it.canonicalProductKey}" }) { ranking ->
+                items(filteredRankings) { ranking ->
                     ProductStoreRankingCard(ranking, hideBalances)
                 }
             }
@@ -176,13 +188,13 @@ internal fun LazyListScope.marketIntelligenceItems(
                 val drops = inflationReport.topDrops.filter { matchesQuery(it, normalizedQuery) }
                 if (risers.isNotEmpty()) {
                     item { Text("Maiores altas", style = CidoTextStyles.title, color = CidoTheme.neutrals.textPrimary) }
-                    items(risers, key = { "rise-${it.canonicalProductKey}-${it.brandRaw.orEmpty()}" }) { item ->
+                    items(risers) { item ->
                         InflationItemCard(item, hideBalances, isRise = true)
                     }
                 }
                 if (drops.isNotEmpty()) {
                     item { Text("Maiores quedas", style = CidoTextStyles.title, color = CidoTheme.neutrals.textPrimary) }
-                    items(drops, key = { "drop-${it.canonicalProductKey}-${it.brandRaw.orEmpty()}" }) { item ->
+                    items(drops) { item ->
                         InflationItemCard(item, hideBalances, isRise = false)
                     }
                 }
@@ -218,23 +230,14 @@ private fun PriceHistorySummaryCard(summary: ProductPriceSummary, hideBalances: 
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(summary.displayLabel, style = CidoTextStyles.title, color = neutrals.textPrimary)
-                    val subParts = buildList {
-                        summary.brandRaw?.takeIf { it.isNotBlank() }?.let { add(it) }
-                        if (summary.measureSummary.isNotBlank()) add(summary.measureSummary)
-                        summary.storeName?.takeIf { it.isNotBlank() }?.let { add(it) }
-                    }
-                    if (subParts.isNotEmpty()) {
-                        Text(subParts.joinToString(" · "), style = CidoTextStyles.label, color = neutrals.textSecondary)
-                    }
-                }
-                MoneyText(summary.latestPriceCents, hideBalances, style = CidoTextStyles.moneyRow, color = neutrals.textPrimary)
+            Text(summary.displayLabel, style = CidoTextStyles.title, color = neutrals.textPrimary)
+            Text(summary.modality + if (summary.purchased) " · Comprado" else " · Observado",
+                style = CidoTextStyles.label, color = neutrals.textSecondary)
+            MoneyText(summary.latestPriceCents, hideBalances, style = CidoTextStyles.moneyRow, color = neutrals.textPrimary)
+            val details = listOfNotNull(summary.brandRaw, summary.measureSummary, summary.storeName)
+                .filter { it.isNotBlank() }
+            if (details.isNotEmpty()) {
+                Text(details.joinToString(" · "), style = CidoTextStyles.label, color = neutrals.textSecondary)
             }
             val comparison = summary.comparison
             comparison.referencePriceCents?.let { reference ->

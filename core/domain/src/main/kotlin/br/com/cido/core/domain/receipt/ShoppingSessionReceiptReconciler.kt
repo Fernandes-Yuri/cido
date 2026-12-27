@@ -17,7 +17,7 @@ object ShoppingSessionReceiptReconciler {
             val title = PtBrNormalizer.normalizeCounterparty(line.rawDescription)
             val match = available.filter {
                 it.perKg == line.isPerKg && it.quantityMilli == line.quantityMilli &&
-                    ((it.key.isNotBlank() && it.key == line.identity.canonicalProductKey) ||
+                    ((it.key.isNotBlank() && (it.key == line.identity.canonicalProductKey || it.key == line.originalKey)) ||
                         PtBrNormalizer.normalizeCounterparty(it.title) == title)
             }.minByOrNull { kotlin.math.abs(it.totalCents - (line.lineTotalCents - line.discountCents)) }
             if (match == null) return@map ReceiptMatch(null, line, "ADDED_FROM_RECEIPT")

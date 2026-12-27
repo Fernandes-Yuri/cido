@@ -143,7 +143,9 @@ object ProductPriceHistoryMatcher {
                 )
                 ProductPriceSummary(
                     canonicalProductKey = canonicalKey,
-                    displayLabel = "${latest.label} · ${latest.tierLabel}",
+                    displayLabel = latest.label,
+                    modality = latest.tierLabel,
+                    purchased = latest.wasPurchased,
                     brandRaw = latest.brandRaw,
                     measureSummary = latest.measureSignature.formatCompactPtBr(),
                     storeName = latest.storeName,

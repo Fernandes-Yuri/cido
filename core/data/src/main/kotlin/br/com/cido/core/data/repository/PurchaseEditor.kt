@@ -29,6 +29,8 @@ class PurchaseEditor(private val db: CidoDatabase) {
     private val dao = db.shoppingSessionDao()
     private val repo = CidoRepository(db)
 
+    suspend fun recent() = dao.recentPurchases()
+
     suspend fun load(tx: String): Purchase? = db.withTransaction {
         dao.completedFor(tx)?.let { Purchase(it, dao.listItems(it.id)) }
     }
@@ -43,6 +45,7 @@ class PurchaseEditor(private val db: CidoDatabase) {
         } else {
             save(session, old, edit)
         }
+        if (session.reconciledAt != null) dao.resetReconciliation(session.id)
         val total = dao.listItems(session.id).fold(0L) { sum, item -> Math.addExact(sum, item.lineTotalCents) }
         require(total > 0)
         dao.upsertSession(session.copy(totalCents = total, subtotalCents = total, totalDiscountCents = 0L,
@@ -54,13 +57,26 @@ class PurchaseEditor(private val db: CidoDatabase) {
         val session = before.session
         val tx = requireNotNull(session.transactionId)
         check(load(tx) == before)
+        if (accessKey != null) {
+            val linked = dao.sessionForReceipt(accessKey)
+            require(linked == null || linked == session.id)
+        }
         val payable = requireNotNull(receipt.payableTotalCents)
         require(payable > 0 && receipt.items.isNotEmpty())
         val matches = before.preview(receipt)
         for (match in matches) {
             val line = match.line
             val old = before.items.firstOrNull { it.id == match.itemId }
-            val item = old ?: save(session, null, PurchaseEdit(
+            val item = if (line.originalKey != null) {
+                val corrected = save(session, old, PurchaseEdit(
+                    line.rawDescription, line.identity.brandRaw, line.quantityMilli, old?.unitPriceCents ?: line.unitPriceCents,
+                    old?.priceKind ?: "REGULAR", old?.programName, line.isPerKg, old?.minQtyMilli ?: 1000L,
+                ))
+                repo.catalogProduct(corrected.canonicalProductKey)?.let { product ->
+                    repo.confirmProduct(line.originalKey.orEmpty(), product)
+                }
+                corrected.copy(origin = old?.origin ?: "RECEIPT_SYNC", nameConfidence = "USER_VERIFIED")
+            } else old ?: save(session, null, PurchaseEdit(
                 line.rawDescription, line.identity.brandRaw, line.quantityMilli, line.unitPriceCents,
                 "REGULAR", null, line.isPerKg,
             ), fromReceipt = true)
@@ -86,6 +102,17 @@ class PurchaseEditor(private val db: CidoDatabase) {
             reconciledAt = now, receiptAccessKey = accessKey,
         ))
         check(dao.setAmount(tx, payable, now) == 1)
+    }
+
+    suspend fun importLine(session: ShoppingSessionEntity, line: br.com.cido.core.domain.receipt.ParsedReceiptLineItem) {
+        val saved = save(session, null, PurchaseEdit(
+            line.rawDescription, line.identity.brandRaw, line.quantityMilli, line.unitPriceCents,
+            "REGULAR", null, line.isPerKg,
+        ), fromReceipt = true)
+        dao.upsertItem(saved.copy(
+            receiptGrossUnitCents = line.unitPriceCents, receiptDiscountCents = line.discountCents,
+            reconciliationState = "MATCHED", lineTotalCents = line.lineTotalCents,
+        ))
     }
 
     private suspend fun save(
@@ -121,6 +148,7 @@ class PurchaseEditor(private val db: CidoDatabase) {
             programName = edit.program, nameConfidence = confidence.name,
         )
         dao.upsertItem(item)
+        dao.reassignPrices(id, product.id)
         dao.removePurchased(id)
         db.catalogDao().savePrices(listOf(ProductPriceObservationEntity(
             id = "$id:selected", productId = product.id, sessionId = session.id, sessionItemId = id,

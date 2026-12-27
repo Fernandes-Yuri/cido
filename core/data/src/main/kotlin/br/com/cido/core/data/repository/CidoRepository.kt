@@ -372,6 +372,8 @@ class CidoRepository(
             transactionId = txId,
             finishedAt = nowEpochMs,
         )
+        db.catalogDao().setStore(session.id, session.storeName,
+            session.storeName?.trim()?.lowercase()?.replace(Regex("\\s+"), " "))
         db.catalogDao().markPurchased(session.id)
         txId
     }

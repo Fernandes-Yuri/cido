@@ -16,6 +16,12 @@ interface CatalogDao {
     """)
     suspend fun confirmedAlias(key: String): CatalogProductEntity?
 
+    @Query("""
+        UPDATE product_price_observations SET store_raw = :store, store_norm = :normalized
+        WHERE session_id = :sessionId
+    """)
+    suspend fun setStore(sessionId: String, store: String?, normalized: String?)
+
     @Query("SELECT * FROM catalog_products WHERE canonical_key = :key")
     suspend fun product(key: String): CatalogProductEntity?
 
