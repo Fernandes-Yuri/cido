@@ -80,7 +80,10 @@ enum class RuleMatchType {
     REGEX,
 }
 
+enum class PricingTier { RETAIL, WHOLESALE, CLUB, STORE_CARD }
+
 enum class PriceKind {
+    STORE_CARD,
     REGULAR,
     CLUB,
     WHOLESALE,
@@ -144,7 +147,17 @@ data class OcrPriceCandidate(
     val confidenceMilli: Int = 1_000,
     val bounds: NormalizedBounds? = null,
     val packUnits: Long? = null,
+    val programName: String? = null,
 ) {
+    val pricingTier: PricingTier
+        get() = when (priceKind) {
+            PriceKind.CLUB -> PricingTier.CLUB
+            PriceKind.STORE_CARD -> PricingTier.STORE_CARD
+            PriceKind.WHOLESALE -> PricingTier.WHOLESALE
+            else -> PricingTier.RETAIL
+        }
+
+
     init {
         require(priceCents > 0L) { "priceCents must be positive" }
         require(minQuantityMilli > 0L) { "minQuantityMilli must be positive" }

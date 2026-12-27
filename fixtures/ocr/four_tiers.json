@@ -1,0 +1,9 @@
+{
+  "name": "four_tiers",
+  "blocks": [
+    {"text": "De R$ 9,90 por R$ 8,99 Economize", "left": 0.05, "top": 0.05, "right": 0.95, "bottom": 0.12},
+    {"text": "Meu Carrefour R$ 7,99", "left": 0.05, "top": 0.25, "right": 0.95, "bottom": 0.32},
+    {"text": "Cartão Carrefour R$ 6,99", "left": 0.05, "top": 0.45, "right": 0.95, "bottom": 0.52},
+    {"text": "Comprando 3 un R$ 6,50 A partir de 6 un R$ 5,99", "left": 0.05, "top": 0.65, "right": 0.95, "bottom": 0.72}
+  ]
+}

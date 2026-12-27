@@ -36,9 +36,6 @@ object OcrPriceCandidateParser {
     private val OCR_RS_PREFIX_REGEX = Regex("\\b(?:r\\s*\\$|rs)\\s+(?=\\d)", RegexOption.IGNORE_CASE)
     private val OCR_DECIMAL_SPACE_REGEX = Regex("(\\d)\\s*([.,])\\s*(\\d{2})(?!\\d)")
 
-    private val CLUB_KEYWORDS = listOf(
-        "clube", "app", "fidelidade", "meu ", "economize", "desconto",
-    )
     private val WHOLESALE_KEYWORDS = listOf(
         "atacado", "a partir", "cx c/", "caixa c/",
     )
@@ -51,7 +48,7 @@ object OcrPriceCandidateParser {
         RegexOption.IGNORE_CASE,
     )
     private val WHOLESALE_QTY_REGEX = Regex(
-        "(?:a\\s+partir\\s+(?:de\\s+)?|leve\\s+|min(?:imo)?\\s*:?\\s*|cx\\s*(?:c/|com)?\\s*)(\\d{1,3})\\s*(?:un|und|unid|unidades|pecas|pcs|pct|garrafas|latas)?",
+        "(?:a\\s+partir\\s+(?:de\\s+)?|acima\\s+de\\s+|comprando\\s+|(?:caixa(?:\\s+fechada)?|fardo|pack)\\s+c/\\s*|leve\\s+|min(?:imo)?\\s*:?\\s*|cx\\s*(?:c/|com)?\\s*)(\\d{1,3})\\s*(?:un|und|unid|unidades|pecas|pcs|pct|garrafas|latas)?",
         RegexOption.IGNORE_CASE,
     )
     private val UN_QTY_REGEX = Regex("(\\d{1,3})\\s*(?:un|und|unid|unidades)\\b", RegexOption.IGNORE_CASE)
@@ -235,18 +232,21 @@ object OcrPriceCandidateParser {
             else -> localWindow.ifBlank { lineNorm }.ifBlank { nearbyNorm }
         }
 
+        // A block can contain several tiers. Only use the prefix since the preceding price.
+        val multiple = DECIMAL_PRICE_REGEX.findAll(lineNorm).take(2).count() > 1
+        val context = if (multiple) DECIMAL_PRICE_REGEX.split(localPrefix).last() else lineNorm
+        val program = BrazilianStorePrograms.detect(context)
         val kind = when {
             isOldDePor -> PriceKind.STRIKETHROUGH_OLD
-            CLUB_KEYWORDS.any { localWindow.contains(it) || lineNorm.contains(it) } -> PriceKind.CLUB
-            isWholesaleContext(localWindow, lineNorm) -> PriceKind.WHOLESALE
-            PER_KG_REGEX.containsMatchIn(localWindow) || PER_KG_REGEX.containsMatchIn(lineNorm) -> PriceKind.PER_KG
-            CLUB_KEYWORDS.any { nearbyNorm.contains(it) } && isOnlyModifierNear(nearbyNorm, CLUB_KEYWORDS) -> PriceKind.CLUB
+            program != null -> program.kind
+            isWholesaleContext(context, context) -> PriceKind.WHOLESALE
+            PER_KG_REGEX.containsMatchIn(context) -> PriceKind.PER_KG
             PER_KG_REGEX.containsMatchIn(nearbyNorm) && localWindow.contains("kg") -> PriceKind.PER_KG
             else -> PriceKind.REGULAR
         }
 
         val minQtyMilli = if (kind == PriceKind.WHOLESALE) {
-            extractMinQuantityMilli(localWindow, lineNorm, contextForKind, nearbyNorm)
+            extractMinQuantityMilli(context, contextForKind, nearbyNorm)
         } else {
             ExactMoneyMath.MILLI_SCALE
         }
@@ -254,6 +254,7 @@ object OcrPriceCandidateParser {
         return OcrPriceCandidate(
             priceCents = priceCents,
             priceKind = kind,
+            programName = program?.name.takeUnless { isOldDePor },
             rawText = rawText,
             minQuantityMilli = minQtyMilli,
             contextSnippet = contextSnippet,
@@ -269,17 +270,12 @@ object OcrPriceCandidateParser {
     }
 
     private fun isWholesaleContext(localWindow: String, lineNorm: String): Boolean {
+        if (WHOLESALE_QTY_REGEX.containsMatchIn(lineNorm) && !lineNorm.contains("leve")) return true
         if (WHOLESALE_KEYWORDS.any { localWindow.contains(it) || lineNorm.contains(it) }) return true
         if (WHOLESALE_LEVE_REGEX.containsMatchIn(localWindow) || WHOLESALE_LEVE_REGEX.containsMatchIn(lineNorm)) return true
         val qtyMatch = UN_QTY_REGEX.find(lineNorm)
         val qty = qtyMatch?.groupValues?.get(1)?.toIntOrNull()
         return qty != null && qty >= 2
-    }
-
-    private fun isOnlyModifierNear(nearbyNorm: String, keywords: List<String>): Boolean {
-        val hasClub = keywords.any { nearbyNorm.contains(it) }
-        val hasWholesale = WHOLESALE_KEYWORDS.any { nearbyNorm.contains(it) }
-        return hasClub && !hasWholesale && !nearbyNorm.contains("regular") && !nearbyNorm.contains("de:")
     }
 
     private fun extractMinQuantityMilli(vararg texts: String): Long {

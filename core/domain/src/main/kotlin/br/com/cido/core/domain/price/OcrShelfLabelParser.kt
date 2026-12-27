@@ -1,5 +1,6 @@
 package br.com.cido.core.domain.price
 
+import br.com.cido.core.domain.ocr.BrazilianStorePrograms
 import br.com.cido.core.domain.model.NormalizedBounds
 import br.com.cido.core.domain.model.OcrTextBlock
 import br.com.cido.core.domain.model.PriceKind
@@ -153,6 +154,7 @@ object OcrShelfLabelParser {
     private fun isCandidateProductLine(line: String): Boolean {
         if (line.length < 3) return false
         val norm = PtBrNormalizer.stripAccents(line).lowercase(Locale.ROOT)
+        if (BrazilianStorePrograms.detect(norm) != null) return false
         if (NOISE_LINE_REGEX.containsMatchIn(norm)) return false
         val letters = line.count(Char::isLetter)
         if (letters < 3) return false
@@ -164,6 +166,7 @@ object OcrShelfLabelParser {
     private fun isMeasureCompanionLine(line: String): Boolean {
         if (line.length < 2) return false
         val norm = PtBrNormalizer.stripAccents(line).lowercase(Locale.ROOT)
+        if (BrazilianStorePrograms.detect(norm) != null) return false
         if (NOISE_LINE_REGEX.containsMatchIn(norm)) return false
         if (line.contains("r$", ignoreCase = true)) return false
         return ProductIdentityParser.parse(line).measureSignature.hasExplicitMeasure
