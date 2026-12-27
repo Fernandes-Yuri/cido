@@ -190,4 +190,18 @@ class FullReceiptItemParserTest {
         assertEquals(2_250L, receipt.items.first().lineTotalCents)
         assertEquals(1_000_000L, receipt.items.first().identity.measureSignature.massMg)
     }
+
+    @Test
+    fun closingDiscountIsConsumedOnlyOnceAndTaxesAreIgnored() {
+        val receipt = FullReceiptItemParser.parse(loadFixture("club_discount.txt"))
+        assertEquals(1240L, receipt.payableTotalCents)
+        assertEquals(50L, receipt.itemDiscountsTotalCents)
+        assertEquals(100L, receipt.subtotalDiscountCents)
+        val shelf = listOf(ShelfItem("a", "", "ARROZ", 1000L, false, 990L))
+        val matches = ShoppingSessionReceiptReconciler.reconcile(shelf, receipt)
+        assertEquals(listOf("DISCOUNTED_AT_SUBTOTAL", "ADDED_FROM_RECEIPT"), matches.map { it.state })
+        val both = shelf + ShelfItem("b", "", "BANANA", 500L, true, 250L)
+        val without = ShoppingSessionReceiptReconciler.reconcile(both, receipt.copy(subtotalDiscountCents = 0L))
+        assertEquals(listOf("PRICE_DISCREPANCY", "MATCHED"), without.map { it.state })
+    }
 }

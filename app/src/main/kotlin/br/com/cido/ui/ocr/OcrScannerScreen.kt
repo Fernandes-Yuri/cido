@@ -199,7 +199,10 @@ fun OcrScannerScreen(
                 .build(),
         )
     }
-    var scannerMode by remember { mutableStateOf(ScannerMode.SHELF_LABEL) }
+    val purchase = remember { appState.receiptTarget.also { appState.receiptTarget = null } }
+    var scannerMode by remember {
+        mutableStateOf(if (purchase != null) ScannerMode.FULL_RECEIPT else ScannerMode.SHELF_LABEL)
+    }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
     var isZoom2x by remember { mutableStateOf(false) }
@@ -766,7 +769,12 @@ fun OcrScannerScreen(
     }
 
     if (showReceiptReviewSheet && parsedFullReceipt != null) {
-        FullReceiptReviewSheet(
+        if (purchase != null) {
+            br.com.cido.ui.extrato.ReconciliationDialog(
+                appState, purchase, parsedFullReceipt!!, parsedNfceQr?.accessKey, hideBalances,
+                close = { showReceiptReviewSheet = false }, applied = onDismiss,
+            )
+        } else FullReceiptReviewSheet(
             receipt = parsedFullReceipt!!,
             qrCode = parsedNfceQr,
             categories = categories,
@@ -820,7 +828,9 @@ private fun FullReceiptReviewSheet(
     }
     var selectedCategoryId by remember(defaultCatId) { mutableStateOf(defaultCatId) }
     val computedTotal = remember(editableItems) { editableItems.sumOf { it.lineTotalCents } }
-    val effectiveTotal = if (computedTotal > 0L) computedTotal else (receipt.declaredTotalCents ?: qrCode?.totalValueCents ?: 0L)
+    val effectiveTotal = if (editableItems == receipt.items) {
+        receipt.payableTotalCents ?: qrCode?.totalValueCents ?: computedTotal
+    } else computedTotal
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(

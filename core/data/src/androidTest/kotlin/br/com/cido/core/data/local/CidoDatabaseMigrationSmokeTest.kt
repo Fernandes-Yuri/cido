@@ -1,5 +1,8 @@
 package br.com.cido.core.data.local
 
+import br.com.cido.core.data.repository.PurchaseEditor
+import br.com.cido.core.data.repository.PurchaseEdit
+import br.com.cido.core.domain.receipt.FullReceiptItemParser
 import br.com.cido.core.data.local.entity.CatalogProductEntity
 import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
 import android.database.sqlite.SQLiteConstraintException
@@ -701,6 +704,27 @@ class CidoDatabaseMigrationSmokeTest {
                 assertEquals(2_790L, tx?.amountCents)
                 assertEquals(TransactionStatus.CONFIRMED.name, tx?.status)
                 assertEquals("Mercado Bairro", tx?.counterpartyRaw)
+                val editor = PurchaseEditor(db)
+                val original = editor.load(txId)!!
+                val edit = PurchaseEdit("Banana", null, 500L, 600L, "REGULAR", null, true)
+                editor.change(original, null, edit)
+                val added = editor.load(txId)!!
+                assertEquals(3090L, added.session.totalCents)
+                val manual = added.items.single { it.origin == "MANUAL_POST" }
+                editor.change(added, manual.id, edit.copy(price = 800L))
+                assertEquals(3190L, db.transactionDao().getById(txId)?.amountCents)
+                assertEquals(800L, repo.priceHistory(manual.productId!!, "RETAIL", 0L).single().unitPriceCents)
+                editor.change(editor.load(txId)!!, manual.id, null)
+                assertEquals(2790L, db.transactionDao().getById(txId)?.amountCents)
+                assertTrue(repo.priceHistory(manual.productId!!, "RETAIL", 0L).isEmpty())
+                val receipt = FullReceiptItemParser.parse("""
+                    001 Arroz Branco 5kg 1 UN X 27,90 27,90
+                    Subtotal 27,90
+                    Valor a Pagar 26,90
+                """.trimIndent())
+                editor.applyReceipt(editor.load(txId)!!, receipt, null)
+                assertEquals(2690L, db.transactionDao().getById(txId)?.amountCents)
+                assertEquals(2690L, editor.load(txId)!!.session.paidTotalCents)
             } finally {
                 db.close()
             }

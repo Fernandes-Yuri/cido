@@ -151,6 +151,10 @@ data class PriceHistoryContext(
 class CidoAppState(
     private val container: AppContainer,
 ) {
+    val purchaseEditor get() = br.com.cido.core.data.repository.PurchaseEditor(container.database)
+    var receiptTarget: br.com.cido.core.data.repository.Purchase? = null
+    fun refreshPurchaseWidget() = CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+
     private val _selectedYearMonth = MutableStateFlow(currentYearMonthIso())
     val selectedYearMonth: StateFlow<String> = _selectedYearMonth.asStateFlow()
 

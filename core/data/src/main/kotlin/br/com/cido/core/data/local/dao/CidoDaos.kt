@@ -361,6 +361,15 @@ data class ShoppingHistoryRow(
 
 @Dao
 interface ShoppingSessionDao {
+    @Query("SELECT * FROM shopping_sessions WHERE transaction_id = :tx AND status = 'COMPLETED' LIMIT 1")
+    suspend fun completedFor(tx: String): ShoppingSessionEntity?
+
+    @Query("UPDATE transactions SET amount_cents = :amount, updated_at = :now WHERE id = :tx")
+    suspend fun setAmount(tx: String, amount: Long, now: Long): Int
+
+    @Query("DELETE FROM product_price_observations WHERE session_item_id = :item AND was_purchased = 1")
+    suspend fun removePurchased(item: String)
+
     @Query("SELECT * FROM shopping_sessions WHERE status = 'OPEN' ORDER BY started_at DESC LIMIT 1")
     fun observeCurrentOpen(): Flow<ShoppingSessionEntity?>
 

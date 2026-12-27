@@ -49,14 +49,14 @@ class MarketIntelligenceEngineTest {
 
     @Test
     fun tiersAndWholesaleThresholdsCannotBeComparedAcrossStores() {
-        val retail = entry("a", "A", "Arroz", "arroz", 800L, 10L)
+        val retail = entry("a", "A", "Arroz 1kg", "arroz", 800L, 10L, massMg = 1000000L)
         val wholesale = retail.copy(itemId = "b", storeName = "B", unitPriceCents = 600L,
             tier = PricingTier.WHOLESALE, minQtyMilli = 3000L, wasPurchased = false)
         val other = wholesale.copy(itemId = "c", storeName = "C", minQtyMilli = 6000L)
         val history = listOf(retail, wholesale, other)
         assertTrue(MarketIntelligenceEngine.compareStoresByProduct(history).isEmpty())
         assertNull(ProductPriceHistoryMatcher.compare(
-            current = ProductIdentityParser.parse("Arroz"),
+            current = ProductIdentityParser.parse("Arroz 1kg"),
             currentPriceCents = 800L,
             currentTimestampMs = 20L,
             history = listOf(wholesale),
