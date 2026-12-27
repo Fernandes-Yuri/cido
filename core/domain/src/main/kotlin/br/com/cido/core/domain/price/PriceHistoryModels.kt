@@ -1,5 +1,6 @@
 package br.com.cido.core.domain.price
 
+import br.com.cido.core.domain.model.PricingTier
 /**
  * User-configurable baseline window for comparing a product's current unit price against local
  * purchase history.
@@ -170,7 +171,19 @@ data class HistoricalProductPrice(
     val measureSignature: ProductMeasureSignature,
     val unitPriceCents: Long,
     val recordedAtEpochMs: Long,
-)
+    val tier: PricingTier = PricingTier.RETAIL,
+    val minQtyMilli: Long = 1000L,
+    val wasPurchased: Boolean = true,
+) {
+    val tierLabel: String
+        get() = when (tier) {
+            PricingTier.RETAIL -> "Varejo"
+            PricingTier.CLUB -> "Clube"
+            PricingTier.STORE_CARD -> "Cartão da loja"
+            PricingTier.WHOLESALE -> "Atacado ≥ " + java.math.BigDecimal.valueOf(minQtyMilli, 3)
+                .stripTrailingZeros().toPlainString().replace('.', ',')
+        }
+}
 
 data class ProductAliasRule(
     val sourceKey: String,

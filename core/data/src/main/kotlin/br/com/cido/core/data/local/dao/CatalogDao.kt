@@ -11,6 +11,12 @@ interface CatalogDao {
     @Query("SELECT * FROM catalog_products WHERE canonical_key = :key")
     suspend fun product(key: String): CatalogProductEntity?
 
+    @Query("""
+        UPDATE product_price_observations SET was_purchased = 1
+        WHERE session_id = :sessionId AND id = session_item_id || ':selected'
+    """)
+    suspend fun markPurchased(sessionId: String)
+
     @Upsert
     suspend fun save(product: CatalogProductEntity)
 

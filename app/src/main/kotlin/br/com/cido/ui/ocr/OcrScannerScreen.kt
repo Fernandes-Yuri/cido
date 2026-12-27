@@ -1,5 +1,6 @@
 package br.com.cido.ui.ocr
 
+import br.com.cido.core.domain.model.PricingTier
 import android.Manifest
 import android.content.pm.PackageManager
 import android.view.MotionEvent
@@ -1108,6 +1109,7 @@ private fun OcrConfirmationDialog(
     }
     val measureSummary = currentIdentity.measureSignature.formatCompactPtBr()
     val priceComparison = remember(
+        selectedCandidate,
         currentIdentity,
         parsedPriceCents,
         selectedWindow,
@@ -1118,6 +1120,8 @@ private fun OcrConfirmationDialog(
         } else {
             ProductPriceHistoryMatcher.compare(
                 current = currentIdentity,
+                tier = selectedCandidate?.pricingTier ?: PricingTier.RETAIL,
+                minQtyMilli = effectiveMinQty,
                 currentPriceCents = parsedPriceCents,
                 currentTimestampMs = System.currentTimeMillis(),
                 history = historyContext.history,
@@ -1168,23 +1172,45 @@ private fun OcrConfirmationDialog(
                     verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
                 ) {
                     parseResult.candidates.forEach { candidate ->
-                        PriceCandidateChip(
-                            candidate = candidate,
-                            selected = selectedCandidate == candidate,
-                            onClick = {
-                                selectedCandidate = candidate
-                                priceText = PtBrNormalizer.formatMoneyCents(
-                                    candidate.priceCents,
-                                    includeSymbol = false,
-                                )
-                                isWeightMode = candidate.priceKind == PriceKind.PER_KG
-                                quantityMilli = if (candidate.priceKind == PriceKind.WHOLESALE) {
-                                    candidate.minQuantityMilli
-                                } else {
-                                    ExactMoneyMath.MILLI_SCALE
+                        Column {
+                            PriceCandidateChip(
+                                candidate = candidate,
+                                selected = selectedCandidate == candidate,
+                                onClick = {
+                                    selectedCandidate = candidate
+                                    priceText = PtBrNormalizer.formatMoneyCents(
+                                        candidate.priceCents,
+                                        includeSymbol = false,
+                                    )
+                                    isWeightMode = candidate.priceKind == PriceKind.PER_KG
+                                    quantityMilli = if (candidate.priceKind == PriceKind.WHOLESALE) {
+                                        candidate.minQuantityMilli
+                                    } else {
+                                        ExactMoneyMath.MILLI_SCALE
+                                    }
+                                },
+                            )
+                            if (candidate.priceKind != PriceKind.STRIKETHROUGH_OLD && labelText.isNotBlank()) {
+                                val reference = remember(candidate, currentIdentity, historyContext, selectedWindow) {
+                                    ProductPriceHistoryMatcher.compare(
+                                        current = currentIdentity,
+                                        currentPriceCents = candidate.priceCents,
+                                        currentTimestampMs = System.currentTimeMillis(),
+                                        history = historyContext.history,
+                                        window = selectedWindow,
+                                        aliases = historyContext.aliases,
+                                        knownUserBrands = historyContext.knownUserBrands,
+                                        tier = candidate.pricingTier,
+                                        minQtyMilli = candidate.minQuantityMilli,
+                                    ).referencePriceCents
                                 }
-                            },
-                        )
+                                candidate.programName?.let { Text(it, style = CidoTextStyles.label) }
+                                reference?.let {
+                                    Text("Referência " + PtBrNormalizer.formatMoneyCents(it, masked = hideBalances),
+                                        style = CidoTextStyles.label)
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -1478,6 +1504,8 @@ private fun ShoppingCartDialog(
                             }
                             ProductPriceHistoryMatcher.compare(
                                 current = storedIdentity,
+                                tier = PricingTier.entries.firstOrNull { it.name == item.priceKind } ?: PricingTier.RETAIL,
+                                minQtyMilli = item.minQtyMilli,
                                 currentPriceCents = item.unitPriceCents,
                                 currentTimestampMs = item.createdAt,
                                 history = historyContext.history,

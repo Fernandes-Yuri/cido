@@ -1,5 +1,9 @@
 package br.com.cido.ui.state
 
+import androidx.room.withTransaction
+import br.com.cido.core.domain.model.PricingTier
+import br.com.cido.core.data.local.entity.CatalogProductEntity
+import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
 import android.net.Uri
 import br.com.cido.BuildConfig
 import br.com.cido.core.data.importing.CsvImportMapping
@@ -1158,9 +1162,41 @@ class CidoAppState(
             isPerKg = measure.isPerKg,
             createdAt = System.currentTimeMillis(),
         )
-        dao.upsertItem(item)
-        val total = dao.listItems(sessionId).sumOf { it.lineTotalCents }
-        dao.updateTotal(sessionId, total)
+        container.database.withTransaction {
+            val key = item.canonicalProductKey.ifBlank { "manual:" + item.id }
+            val product = container.repository.catalogProduct(key) ?: CatalogProductEntity(
+                id = EntityId.newUuidV4(), canonicalKey = key, displayTitle = item.label,
+                brandDisplay = item.brandRaw, brandNorm = item.brandNorm, massMg = item.massMg,
+                volumeMicroL = item.volumeMicroL, packCount = item.packCount, dosageMcg = item.dosageMcg,
+                dosageUnit = item.dosageUnit, isPerKg = item.isPerKg, needsNameReview = false,
+                confirmedByUser = false, createdAt = item.createdAt, updatedAt = item.createdAt,
+            )
+            val offers = candidates.filter { it.priceKind != PriceKind.STRIKETHROUGH_OLD }
+            val selected = offers.firstOrNull {
+                it.priceKind == priceKind && it.priceCents == unitPriceCents && it.minQuantityMilli == minQtyMilli
+            } ?: OcrPriceCandidate(unitPriceCents, priceKind, "", minQtyMilli)
+            dao.upsertItem(item.copy(
+                productId = product.id, programName = selected.programName,
+                origin = if (candidates.isEmpty()) "MANUAL_DURING" else "SHELF_OCR",
+            ))
+            val prices = (listOf(selected) + offers).distinctBy {
+                Triple(it.pricingTier, it.priceCents, it.minQuantityMilli)
+            }.mapIndexed { index, offer ->
+                ProductPriceObservationEntity(
+                    id = item.id + if (index == 0) ":selected" else ":offer:$index",
+                    productId = product.id, sessionId = sessionId, sessionItemId = item.id,
+                    storeRaw = session.storeName,
+                    storeNorm = session.storeName?.trim()?.lowercase()?.replace(Regex("\\s+"), " "),
+                    pricingTier = offer.pricingTier.name, programName = offer.programName,
+                    minQtyMilli = offer.minQuantityMilli, unitPriceCents = offer.priceCents,
+                    isPerKg = item.isPerKg || offer.priceKind == PriceKind.PER_KG,
+                    wasPurchased = false, source = if (offer in offers) "SHELF_OCR" else "MANUAL",
+                    observedAt = item.createdAt,
+                )
+            }
+            container.repository.saveCatalogPrices(product, prices)
+            dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
+        }
         _statusMessage.value = "Item adicionado à lista (rascunho)."
     }
 
@@ -1217,6 +1253,9 @@ class CidoAppState(
                 measureSignature = effectiveSig,
                 unitPriceCents = row.unitPriceCents,
                 recordedAtEpochMs = row.createdAt,
+                tier = PricingTier.valueOf(row.pricingTier),
+                minQtyMilli = row.minQtyMilli,
+                wasPurchased = row.wasPurchased,
             )
         }
         PriceHistoryContext(

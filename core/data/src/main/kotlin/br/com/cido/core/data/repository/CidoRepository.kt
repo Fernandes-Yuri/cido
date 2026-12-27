@@ -357,6 +357,7 @@ class CidoRepository(
             transactionId = txId,
             finishedAt = nowEpochMs,
         )
+        db.catalogDao().markPurchased(session.id)
         txId
     }
 
