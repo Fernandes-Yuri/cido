@@ -67,6 +67,12 @@ class PurchaseEditor(private val db: CidoDatabase) {
         dao.updateTotal(session.id, sum(session.id))
     }
 
+    suspend fun addDraft(id: String, edit: PurchaseEdit): String = db.withTransaction {
+        val row = save(draft(id), null, edit)
+        dao.updateTotal(id, sum(id))
+        row.id
+    }
+
     suspend fun editDraft(item: ShoppingSessionItemEntity, edit: PurchaseEdit) = db.withTransaction {
         val session = draft(item.sessionId)
         check(item in dao.listItems(session.id))
@@ -189,7 +195,11 @@ class PurchaseEditor(private val db: CidoDatabase) {
             brandRaw = edit.brand, brandNorm = identity.brandNorm, canonicalProductKey = key,
             massMg = m.massMg, volumeMicroL = m.volumeMicroL, dosageMcg = m.dosageMcg, dosageUnit = m.dosageUnit?.name,
             packCount = m.packCount, isPerKg = edit.perKg, createdAt = old?.createdAt ?: session.finishedAt ?: now,
-            productId = product.id, origin = old?.origin ?: if (fromReceipt) "RECEIPT_SYNC" else "MANUAL_POST",
+            productId = product.id, origin = old?.origin ?: when {
+                fromReceipt -> "RECEIPT_SYNC"
+                session.status == "OPEN" -> "MANUAL_DURING"
+                else -> "MANUAL_POST"
+            },
             programName = edit.program, nameConfidence = confidence.name,
         )
         dao.upsertItem(item)

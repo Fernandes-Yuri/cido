@@ -508,8 +508,10 @@ class CidoAppState(
 
     suspend fun updateProfile(transform: (LocalProfileEntity) -> LocalProfileEntity) = withContext(Dispatchers.IO) {
         val db = container.database
-        val current = db.localProfileDao().get() ?: return@withContext
-        db.localProfileDao().upsert(transform(current).copy(updatedAt = System.currentTimeMillis()))
+        db.withTransaction {
+            val current = db.localProfileDao().get() ?: return@withTransaction
+            db.localProfileDao().upsert(transform(current).copy(updatedAt = System.currentTimeMillis()))
+        }
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 

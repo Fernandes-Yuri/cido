@@ -4,6 +4,10 @@ import android.view.HapticFeedbackConstants
 import android.view.SoundEffectConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Brush
+import br.com.cido.core.designsystem.theme.LocalCidoVisualStyle
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -44,7 +48,7 @@ private enum class Page(val label: String) { CART("Cupom"), PLAN("Lista"), MORE(
 @Composable
 internal fun MarketScreen(
     app: CidoAppState, profile: LocalProfileEntity, categories: List<CategoryEntity>,
-    back: () -> Unit, scan: (Boolean) -> Unit, compare: (MarketSubTab) -> Unit,
+    review: Boolean, consumeReview: () -> Unit, back: () -> Unit, scan: (Boolean) -> Unit, compare: (MarketSubTab) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
@@ -68,6 +72,7 @@ internal fun MarketScreen(
     var busy by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<SpokenItem?>(null) }
     var editor by remember { mutableStateOf<ShoppingSessionItemEntity?>(null) }
+    var manual by remember { mutableStateOf(false) }
     var editError by remember { mutableStateOf(false) }
     var nickname by remember { mutableStateOf<ShoppingSessionItemEntity?>(null) }
     var budget by remember { mutableStateOf(false) }
@@ -77,8 +82,14 @@ internal fun MarketScreen(
     var removed by remember { mutableStateOf<RemovedItem?>(null) }
     var added by remember { mutableStateOf<String?>(null) }
     val total = session?.totalCents ?: 0L
+    val units = cart.filterNot { it.isPerKg }.sumOf { it.quantityMilli }
+    val weight = cart.filter { it.isPerKg }.sumOf { it.quantityMilli }
+    val contents = listOfNotNull(
+        if (units > 0) formatQuantity(units, false) else null,
+        if (weight > 0) formatQuantity(weight, true) else null,
+    ).joinToString(" · ")
     val limit = session?.budgetCents
-    val blocked = question != null || editor != null || nickname != null || budget || confirmCancel || checkout
+    val blocked = manual || question != null || editor != null || nickname != null || budget || confirmCancel || checkout
     val planning = page == Page.PLAN
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
 
@@ -124,7 +135,7 @@ internal fun MarketScreen(
         )
         removed = null
         draft = ""
-        feedback = product + " · " + formatQuantity(item.quantity, item.perKg) + " · " + money(line)
+        feedback = "Anotado no cupom"
         if (prefs.optBoolean("vibrate")) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         if (prefs.optBoolean("sound")) view.playSoundEffect(SoundEffectConstants.CLICK)
     }
@@ -177,6 +188,15 @@ internal fun MarketScreen(
         return true
     }
 
+    LaunchedEffect(review, cart.isNotEmpty()) {
+        if (review && cart.isNotEmpty()) {
+            history = app.loadPriceHistoryContext()
+            checkout = true
+            consumeReview()
+        }
+    }
+    val style = LocalCidoVisualStyle.current
+    val ink = style.heroOnContent
     Surface(Modifier.fillMaxSize(), color = CidoTheme.neutrals.bgCanvas) {
         Column(Modifier.systemBarsPadding().imePadding().padding(horizontal = 16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -184,17 +204,16 @@ internal fun MarketScreen(
                 Text("Mercado", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 TextButton({ budget = true }) { Text("Limite") }
             }
-            Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                    Text(if (session == null) "Nova compra" else "Subtotal · " + cart.size + if (cart.size == 1) " item" else " itens")
-                    Text(money(total), style = MaterialTheme.typography.headlineMedium)
-                    if (limit != null && !masked) {
-                        val level = BudgetLevel.forTotal(total, limit)
-                        Text(level.message + " · " + if (limit >= total) "restam " + money(limit - total)
-                            else "excedeu " + money(total - limit),
-                            color = if (level >= BudgetLevel.NINETY) MaterialTheme.colorScheme.error else LocalContentColor.current)
-                        Text("Limite " + money(limit), style = MaterialTheme.typography.labelMedium)
-                    }
+            Column(Modifier.fillMaxWidth().background(Brush.linearGradient(style.heroColors), RoundedCornerShape(20.dp))
+                .padding(horizontal = 18.dp, vertical = 12.dp)) {
+                Text(if (contents.isEmpty()) "Nova compra" else "Subtotal · $contents",
+                    color = ink, style = MaterialTheme.typography.labelLarge)
+                Text(money(total), color = ink, style = MaterialTheme.typography.headlineMedium)
+                if (limit != null && !masked) {
+                    val level = BudgetLevel.forTotal(total, limit)
+                    Text(level.message + " · " + if (limit >= total) "restam " + money(limit - total)
+                        else "excedeu " + money(total - limit), color = ink)
+                    Text("Limite " + money(limit), color = ink, style = MaterialTheme.typography.labelMedium)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -212,15 +231,16 @@ internal fun MarketScreen(
                 contentPadding = PaddingValues(bottom = 16.dp)) {
                 if (page != Page.MORE) {
                     item(key = "input-" + page.name) {
-                        MarketInput(planning, blocked || list.firstVisibleItemIndex != 0, busy, draft, { draft = it }, ::submit, { feedback = it })
+                        MarketInput(planning, blocked || list.firstVisibleItemIndex != 0, busy, draft,
+                            { draft = it }, ::submit, { feedback = it }, { manual = true; editError = false })
                     }
                 }
-                if (feedback.isNotEmpty() || added != null || removed != null) item {
+                if (feedback.isNotEmpty() || (page == Page.CART && (added != null || removed != null))) item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(feedback, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
                         val restore = removed
                         val last = cart.find { it.id == added }
-                        if (restore != null || last != null) TextButton({
+                        if (page == Page.CART && (restore != null || last != null)) TextButton({
                             if (restore != null) change {
                                 app.purchaseEditor.undo(restore)
                                 removed = null
@@ -232,11 +252,13 @@ internal fun MarketScreen(
                 when (page) {
                     Page.CART -> {
                         if (cart.isEmpty()) item {
-                            Text("Fale ou digite o nome, o tamanho e o preço. O cupom fica salvo até você finalizar.",
-                                style = MaterialTheme.typography.bodyMedium)
-                            if (session == null) cancelled?.let { previous ->
-                                TextButton({ change { app.purchaseEditor.restore(previous.id) } }, enabled = !busy) {
-                                    Text("Recuperar compra cancelada · " + money(previous.totalCents))
+                            Column {
+                                Text("Fale ou digite o produto e o preço. Se levar mais de um, diga “cada” ou “no total”.",
+                                    style = MaterialTheme.typography.bodyMedium)
+                                if (session == null) cancelled?.let { previous ->
+                                    TextButton({ change { app.purchaseEditor.restore(previous.id) } }, enabled = !busy) {
+                                        Text("Recuperar compra cancelada · " + money(previous.totalCents))
+                                    }
                                 }
                             }
                         }
@@ -287,6 +309,10 @@ internal fun MarketScreen(
                             if (cart.isEmpty()) OutlinedButton({ scan(true) }) { Text("Ler nota fiscal") }
                             else Text("Finalize a compra e abra o lançamento no Extrato para conferir a nota sem duplicar a despesa.")
                             HorizontalDivider()
+                            Text("Comandos de voz e texto", style = MaterialTheme.typography.titleMedium)
+                            Text("Diga o produto e o preço. Use “cada” ou “no total” para várias unidades. Para produtos a granel, informe o peso e o preço por quilo.")
+                            Text("“Quanto está dando a compra?”\n“Quanto falta?”\n“Tira o último item.”")
+                            HorizontalDivider()
                             Text("Ao anotar um item", style = MaterialTheme.typography.titleMedium)
                             for ((key, label) in listOf("vibrate" to "Vibrar", "sound" to "Tocar som")) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -335,6 +361,18 @@ internal fun MarketScreen(
                 if (limit != null && session != null) change { app.purchaseEditor.budget(session.id, null) }
                 budget = false
             }) { Text(if (limit != null) "Remover limite" else "Voltar") } })
+    }
+    if (manual) {
+        ItemEditor(null, busy, editError, false, false, { manual = false }) { edit ->
+            if (edit != null) change {
+                added = app.purchaseEditor.addDraft(session?.id ?: app.getOrCreateOpenShoppingSession(), edit)
+                manual = false
+                draft = ""
+                removed = null
+                feedback = "Anotado no cupom"
+                list.scrollToItem(0)
+            }
+        }
     }
     editor?.let { row ->
         ItemEditor(row, busy, editError, false, false, { editor = null }) { edit ->

@@ -196,9 +196,9 @@ internal fun ItemEditor(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("Produto") })
-                OutlinedTextField(brand, { brand = it }, label = { Text("Marca") })
+                OutlinedTextField(brand, { brand = it }, label = { Text("Marca (opcional)") })
                 OutlinedTextField(qty, { qty = it }, label = { Text(if (kg) "Peso em kg" else "Quantidade") })
-                Row { Checkbox(kg, { kg = it }); Text("Por kg") }
+                Row { Checkbox(kg, { kg = it }); Text("Preço por quilo", Modifier.padding(top = 12.dp)) }
                 OutlinedTextField(price, { price = it }, label = { Text(if (kg) "Preço por kg (R$)" else "Preço unitário (R$)") })
                 modes.forEach { (key, name) ->
                     FilterChip(kind == key, { kind = key }, { Text(name) })

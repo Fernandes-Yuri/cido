@@ -391,13 +391,15 @@ private fun CidoMainScaffold(
     val openShoppingItems by appState.openShoppingItems.collectAsState(initial = emptyList())
 
     var market by rememberSaveable { mutableStateOf(false) }
+    var review by remember { mutableStateOf(false) }
     var receipt by remember { mutableStateOf(false) }
     var prices by remember { mutableStateOf<MarketSubTab?>(null) }
     GuidedStart(appState, activeProfile.seenTutorialsJson, !showOcrScanner && !openBackup,
         { market = false; onSelectTab(CidoTab.RESUMO) }) {
         if (market && !showOcrScanner) {
             MarketScreen(appState, activeProfile, categories,
-                back = { market = false },
+                review = review, consumeReview = { review = false },
+                back = { review = false; market = false },
                 scan = { receipt = it; onShowOcrScannerChange(true) },
                 compare = { prices = it; market = false; onSelectTab(CidoTab.CONSULTOR) })
         } else if (!showOcrScanner) Scaffold(
@@ -506,7 +508,7 @@ private fun CidoMainScaffold(
                             openShoppingSession = openShoppingSession,
                             openShoppingItems = openShoppingItems,
                             onContinueShoppingList = { market = true },
-                            onReviewShoppingList = { market = true },
+                            onReviewShoppingList = { review = true; market = true },
                             onPreviousMonth = appState::selectPreviousMonth,
                             onNextMonth = appState::selectNextMonth,
                             onToggleHideBalances = { scope.launch { appState.toggleHideBalances() } },
@@ -546,7 +548,7 @@ private fun CidoMainScaffold(
                             openShoppingSession = openShoppingSession,
                             openShoppingItems = openShoppingItems,
                             onContinueShoppingList = { market = true },
-                            onReviewShoppingList = { market = true },
+                            onReviewShoppingList = { review = true; market = true },
                             selectedFilter = extratoFilter,
                             onSelectFilter = onSelectExtratoFilter,
                             onMergeDuplicate = { id -> scope.launch { appState.mergeDuplicate(id) } },

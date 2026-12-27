@@ -35,6 +35,7 @@ object CidoIcons {
     val Transport = icon("Transporte", "M3 17V12L6 5H18L21 12V17ZM3 12H21M6 17V20M18 17V20M6 14.5H8M16 14.5H18")
     val Health = icon("Saúde", "M12 21L4 13C-2 6 7 0 12 7C17 0 26 6 20 13ZM9 12H15M12 9V15")
     val Leisure = icon("Lazer", "M12 2L15 9L22 10L17 15L18 22L12 18L6 22L7 15L2 10L9 9Z")
+    val Mic = icon("Ditar", "M9 6A3 3 0 0 1 15 6V12A3 3 0 0 1 9 12ZM5 11A7 7 0 0 0 19 11M12 18V21M9 21H15")
     val Shopping = icon("Compras", "M5 8H19L21 21H3ZM8 10V7A4 4 0 0 1 16 7V10")
     val Study = icon("Educação", "M2 8L12 3L22 8L12 13ZM6 11V17Q12 21 18 17V11M22 8V16")
     val Transfer = icon("Transferências", "M3 8H20L16 4M21 16H4L8 20")

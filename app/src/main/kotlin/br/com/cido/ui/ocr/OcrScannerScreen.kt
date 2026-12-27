@@ -395,7 +395,7 @@ fun OcrScannerScreen(
                     Icon(Icons.Filled.Close, contentDescription = "Fechar scanner")
                 }
                 Text(
-                    text = "Scanner de Etiquetas",
+                    text = if (scannerMode == ScannerMode.SHELF_LABEL) "Etiqueta" else "Nota fiscal",
                     style = CidoTextStyles.title,
                     color = CidoTheme.neutrals.textPrimary,
                 )
@@ -718,7 +718,7 @@ fun OcrScannerScreen(
                         nameEdited = shelfDraft?.let { label != it.productName || identity.brandRaw != it.identity.brandRaw } == true,
                     )
                     historyContext = appState.loadPriceHistoryContext()
-                    localFeedback = "\"$label\" adicionado à lista (rascunho). Toque em Revisar para finalizar."
+                    localFeedback = "\"$label\" no cupom. Leia outra etiqueta ou toque em Revisar."
                 }
             },
         )

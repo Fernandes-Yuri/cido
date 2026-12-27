@@ -18,6 +18,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import br.com.cido.assistant.LocalVoiceController
+import br.com.cido.core.designsystem.components.CidoIcons
 import br.com.cido.ui.cofre.LocalTour
 import br.com.cido.ui.cofre.guideTarget
 import kotlinx.coroutines.delay
@@ -26,7 +27,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun MarketInput(
     planning: Boolean, blocked: Boolean, busy: Boolean, draft: String,
-    write: (String) -> Unit, submit: (String) -> Boolean, feedback: (String) -> Unit,
+    write: (String) -> Unit, submit: (String) -> Boolean, feedback: (String) -> Unit, manual: () -> Unit,
 ) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
@@ -80,8 +81,12 @@ internal fun MarketInput(
     Column(Modifier.guideTarget("Entrada"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedTextField(draft, { tour.advance("Entrada"); write(it.take(400)) },
             Modifier.fillMaxWidth().testTag("market-input"), enabled = !active && !busy,
-            label = { Text(if (planning) "O que levar?" else "Produto e preço ou comando") },
-            minLines = 1, maxLines = 3)
+            label = { Text(if (planning) "O que levar?" else "Produto e preço") },
+            trailingIcon = {
+                if (!planning) IconButton({ tour.advance("Entrada"); focus.clearFocus(); manual() }, enabled = !active && !busy) {
+                    Icon(CidoIcons.Add, "Preencher item manualmente")
+                }
+            }, minLines = 1, maxLines = 3)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({
                 tour.advance("Entrada")
@@ -90,7 +95,11 @@ internal fun MarketInput(
                 else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
                     PackageManager.PERMISSION_GRANTED) active = true
                 else mic.launch(Manifest.permission.RECORD_AUDIO)
-            }, Modifier.weight(1f), enabled = active || !busy) { Text(if (active) "Parar" else "Ditar") }
+            }, Modifier.weight(1f), enabled = active || !busy) {
+                Icon(CidoIcons.Mic, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(if (active) "Parar" else "Ditar")
+            }
             Button({
                 tour.advance("Entrada")
                 focus.clearFocus()

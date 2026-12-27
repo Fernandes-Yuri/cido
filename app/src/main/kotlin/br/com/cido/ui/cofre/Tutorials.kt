@@ -14,7 +14,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -90,7 +94,7 @@ internal fun GuidedStart(
                 title = { Text("O que você gostaria de fazer primeiro?") },
                 text = {
                     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Vou te mostrar onde tocar. Você pode rever o guia no Cofre.")
+                        Text("Escolha um objetivo ou pule para explorar sozinho. Você pode rever o guia no Cofre.")
                         @Composable fun option(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, action: () -> Unit) {
                             OutlinedButton(action, Modifier.fillMaxWidth()) {
                                 Icon(icon, null)
@@ -115,17 +119,17 @@ internal fun GuidedStart(
                         }
                     }
                 },
-                confirmButton = { TextButton({ choose() }) { Text("Explorar sozinho") } },
-                dismissButton = { TextButton({ choose() }) { Text("Pular") } })
+                confirmButton = { TextButton({ choose() }) { Text("Pular") } })
         }
         val step = tour.steps.firstOrNull()
         if (enabled && step != null) {
             BackHandler { tour.advance("") }
             val rect = tour.bounds
             if (rect != null) Canvas(Modifier.fillMaxSize()) {
-                clipRect(rect.left, rect.top, rect.right, rect.bottom, ClipOp.Difference) {
-                    drawRect(Color.Black.copy(alpha = .55f))
-                }
+                val radius = 16.dp.toPx()
+                val path = Path().apply { addRoundRect(RoundRect(rect.inflate(4.dp.toPx()), CornerRadius(radius))) }
+                clipPath(path, ClipOp.Difference) { drawRect(Color.Black.copy(alpha = .58f)) }
+                drawPath(path, Color.White, style = Stroke(2.dp.toPx()))
             }
             val above = rect != null && rect.center.y > with(LocalDensity.current) { maxHeight.toPx() } / 2
             Card(Modifier.align(if (above) Alignment.TopCenter else Alignment.BottomCenter)

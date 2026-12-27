@@ -888,15 +888,15 @@ internal fun OpenShoppingListCard(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = if (storeLabel != null) {
-                            "Lista em andamento · $storeLabel"
+                            "Compra · $storeLabel"
                         } else {
-                            "Lista de compras em andamento"
+                            "Compra em andamento"
                         },
                         style = CidoTextStyles.title,
                         color = neutrals.textPrimary,
                     )
                     Text(
-                        text = "${items.size} ${if (items.size == 1) "item" else "itens"} · rascunho não contabilizado no saldo até finalizar",
+                        text = "O saldo só muda após finalizar.",
                         style = CidoTextStyles.label,
                         color = neutrals.textSecondary,
                     )

@@ -302,7 +302,7 @@ fun ConsultorScreen(
                     label = { Text("Conversar") },
                 )
                 FilterChip(
-                        shape = CircleShape,
+                    shape = CircleShape,
                     selected = showPriceHistory,
                     onClick = {
                         showPriceHistory = true
@@ -329,12 +329,18 @@ fun ConsultorScreen(
                 )
             }
         }
-        item {
+        if (showPriceHistory || showAssistantChat || showIrpf) item {
+            TextButton({
+                showPriceHistory = false
+                showAssistantChat = false
+                showIrpf = false
+            }) { Text("Analisar o mês") }
+        } else item {
             Text("Analisar o mês", style = CidoTextStyles.title)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
                 quickQueries.forEach { (label, intent) ->
                     FilterChip(
-                        shape = CircleShape,
+                    shape = CircleShape,
                         selected = !showPriceHistory && !showIrpf && !showAssistantChat && selectedIntent == intent,
                         onClick = {
                             showPriceHistory = false
