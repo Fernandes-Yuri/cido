@@ -10,6 +10,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,6 +57,7 @@ internal fun ResumoHeading(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ResumoHeroCard(
     balance: Long, income: Long, expense: Long, free: FreeBalanceBreakdown, hidden: Boolean,
@@ -68,15 +70,20 @@ internal fun ResumoHeroCard(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Saldo do mês", style = CidoTextStyles.label, color = ink)
-        if (hidden) MoneyText(balance, true, style = CidoTextStyles.moneyHero, color = ink)
+        if (hidden) MoneyText(balance, true, style = CidoTextStyles.moneyHero, color = ink, allowWrap = true)
         else AnimatedContent(targetState = balance, label = "Saldo do mês") { amount ->
-            MoneyText(amount, false, style = CidoTextStyles.moneyHero, color = ink)
+            MoneyText(amount, false, style = CidoTextStyles.moneyHero, color = ink, allowWrap = true)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.1f) 1 else 2,
+        ) {
             listOf("Receitas" to income, "Despesas" to expense).forEach { (label, amount) ->
                 Column(Modifier.weight(1f).background((if (style.atmosphere.dark) Color.White else Color.Black).copy(alpha = 0.14f), RoundedCornerShape(16.dp)).padding(10.dp)) {
                     Text(label, style = CidoTextStyles.label, color = ink)
-                    MoneyText(amount, hidden, color = ink, style = CidoTextStyles.moneyRow.copy(fontSize = 14.sp))
+                    MoneyText(amount, hidden, color = ink, style = CidoTextStyles.moneyRow.copy(fontSize = 14.sp), allowWrap = true)
                 }
             }
         }

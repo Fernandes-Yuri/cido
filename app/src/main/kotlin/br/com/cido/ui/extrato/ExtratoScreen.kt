@@ -389,7 +389,16 @@ fun ExtratoScreen(
     }
 
     detailTarget?.let { tx ->
-        TransactionDetailDialog(
+        var loaded by remember(tx.id) { mutableStateOf(false) }
+        var purchase by remember(tx.id) { mutableStateOf<br.com.cido.core.data.repository.Purchase?>(null) }
+        LaunchedEffect(tx.id) {
+            purchase = appState.purchaseEditor.load(tx.id)
+            loaded = true
+        }
+        val linked = purchase
+        if (linked != null) {
+            PurchaseDialog(appState, linked, hideBalances, { detailTarget = null }, onScan)
+        } else if (loaded) TransactionDetailDialog(
             appState = appState,
             transaction = tx,
             accounts = accounts,

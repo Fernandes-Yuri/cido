@@ -1,5 +1,6 @@
 package br.com.cido.core.domain.price
 
+import br.com.cido.core.domain.model.PricingTier
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -35,6 +36,40 @@ class MarketIntelligenceEngineTest {
         unitPriceCents = priceCents,
         recordedAtEpochMs = tsMs,
     )
+
+    @Test
+    fun confirmedNamesTakePriorityOverTruncatedText() {
+        for (title in listOf("LT UHT INT PIRAC", "BISC RECH", "???")) {
+            assertEquals(ProductNameConfidence.LOW_CONFIDENCE, ProductNameConfidence.evaluate(title, null))
+            assertEquals(ProductNameConfidence.USER_VERIFIED, ProductNameConfidence.evaluate(title, null, true))
+        }
+        assertEquals(ProductNameConfidence.HIGH, ProductNameConfidence.evaluate("Arroz integral", "Marca"))
+        assertEquals(ProductNameConfidence.LOW_CONFIDENCE, ProductNameConfidence.evaluate("Leite integral", "Pira..."))
+    }
+
+    @Test
+    fun tiersAndWholesaleThresholdsCannotBeComparedAcrossStores() {
+        val retail = entry("a", "A", "Arroz 1kg", "arroz", 800L, 10L, massMg = 1000000L)
+        val wholesale = retail.copy(itemId = "b", storeName = "B", unitPriceCents = 600L,
+            tier = PricingTier.WHOLESALE, minQtyMilli = 3000L, wasPurchased = false)
+        val other = wholesale.copy(itemId = "c", storeName = "C", minQtyMilli = 6000L)
+        val history = listOf(retail, wholesale, other)
+        assertTrue(MarketIntelligenceEngine.compareStoresByProduct(history).isEmpty())
+        val cards = ProductPriceHistoryMatcher.buildRecentSummaries(history, PriceComparisonWindow.LAST_PURCHASE)
+        assertEquals(3, cards.size)
+        assertEquals(listOf("Varejo"), cards.filter { it.purchased }.map { it.modality })
+        assertEquals(setOf("Atacado ≥ 3", "Atacado ≥ 6"), cards.filterNot { it.purchased }.map { it.modality }.toSet())
+        assertNull(ProductPriceHistoryMatcher.compare(
+            current = ProductIdentityParser.parse("Arroz 1kg"),
+            currentPriceCents = 800L,
+            currentTimestampMs = 20L,
+            history = listOf(wholesale),
+            window = PriceComparisonWindow.LAST_PURCHASE,
+        ).referencePriceCents)
+        assertEquals(1, MarketIntelligenceEngine.compareStoresByProduct(
+            history + other.copy(itemId = "d", minQtyMilli = 3000L),
+        ).size)
+    }
 
     @Test
     fun `compareStoresByProduct ranks stores strictly by measure and respects aliases`() {

@@ -1,5 +1,9 @@
 package br.com.cido.ui.ocr
 
+import br.com.cido.ui.cofre.Guide
+import br.com.cido.ui.cofre.FirstVisit
+import br.com.cido.core.domain.price.ProductNameConfidence
+import br.com.cido.core.domain.model.PricingTier
 import android.Manifest
 import android.content.pm.PackageManager
 import android.view.MotionEvent
@@ -197,7 +201,10 @@ fun OcrScannerScreen(
                 .build(),
         )
     }
-    var scannerMode by remember { mutableStateOf(ScannerMode.SHELF_LABEL) }
+    var purchase by remember { mutableStateOf(appState.receiptTarget.also { appState.receiptTarget = null }) }
+    var scannerMode by remember {
+        mutableStateOf(if (purchase != null) ScannerMode.FULL_RECEIPT else ScannerMode.SHELF_LABEL)
+    }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
     var isZoom2x by remember { mutableStateOf(false) }
@@ -371,6 +378,8 @@ fun OcrScannerScreen(
                 .fillMaxSize()
                 .systemBarsPadding(),
         ) {
+            val profile by appState.profile.collectAsState(initial = null)
+            profile?.let { FirstVisit(appState, it.seenTutorialsJson, Guide.OCR_MARKET) }
             // Top bar
             Row(
                 modifier = Modifier
@@ -676,6 +685,7 @@ fun OcrScannerScreen(
 
     if (showConfirmationSheet && parseResult != null) {
         OcrConfirmationDialog(
+            appState = appState,
             parseResult = parseResult!!,
             shelfDraft = shelfDraft,
             historyContext = historyContext,
@@ -707,6 +717,8 @@ fun OcrScannerScreen(
                         minQtyMilli = minQtyMilli,
                         candidates = parseResult?.candidates.orEmpty(),
                         identity = identity,
+                        originalKey = shelfDraft?.identity?.canonicalProductKey,
+                        nameEdited = shelfDraft?.let { label != it.productName || identity.brandRaw != it.identity.brandRaw } == true,
                     )
                     historyContext = appState.loadPriceHistoryContext()
                     localFeedback = "\"$label\" adicionado à lista (rascunho). Toque em Revisar para finalizar."
@@ -761,7 +773,15 @@ fun OcrScannerScreen(
     }
 
     if (showReceiptReviewSheet && parsedFullReceipt != null) {
-        FullReceiptReviewSheet(
+        val target = purchase
+        if (target != null) {
+            br.com.cido.ui.extrato.ReconciliationDialog(
+                appState, target, parsedFullReceipt!!, parsedNfceQr?.accessKey, hideBalances,
+                close = { showReceiptReviewSheet = false }, applied = onDismiss,
+            )
+        } else FullReceiptReviewSheet(
+            appState = appState,
+            choose = { purchase = it },
             receipt = parsedFullReceipt!!,
             qrCode = parsedNfceQr,
             categories = categories,
@@ -778,6 +798,7 @@ fun OcrScannerScreen(
                         totalCents = totalCents,
                         categoryId = catId,
                         subcategoryId = subId,
+                        receipt = parsedFullReceipt?.takeIf { it.items == items },
                         nfceAccessKey = parsedNfceQr?.accessKey,
                         occurredAtEpochMs = parsedFullReceipt?.occurredAtEpochMs,
                     )
@@ -794,6 +815,8 @@ fun OcrScannerScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun FullReceiptReviewSheet(
+    appState: CidoAppState,
+    choose: (br.com.cido.core.data.repository.Purchase) -> Unit,
     receipt: ParsedFullReceipt,
     qrCode: ParsedNfceQrCode?,
     categories: List<CategoryEntity>,
@@ -815,7 +838,9 @@ private fun FullReceiptReviewSheet(
     }
     var selectedCategoryId by remember(defaultCatId) { mutableStateOf(defaultCatId) }
     val computedTotal = remember(editableItems) { editableItems.sumOf { it.lineTotalCents } }
-    val effectiveTotal = if (computedTotal > 0L) computedTotal else (receipt.declaredTotalCents ?: qrCode?.totalValueCents ?: 0L)
+    val effectiveTotal = if (editableItems == receipt.items) {
+        receipt.payableTotalCents ?: qrCode?.totalValueCents ?: computedTotal
+    } else computedTotal
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -832,6 +857,34 @@ private fun FullReceiptReviewSheet(
         ) {
             Text("Revisar Cupom / NFC-e", style = CidoTextStyles.title, color = CidoTheme.neutrals.textPrimary)
 
+            var choosing by remember { mutableStateOf(false) }
+            if (receipt.items.isNotEmpty()) {
+                TextButton(onClick = { choosing = true }) { Text("Conferir compra existente") }
+            }
+            if (choosing) {
+                val scope = rememberCoroutineScope()
+                var sessions by remember { mutableStateOf<List<br.com.cido.core.data.local.entity.ShoppingSessionEntity>>(emptyList()) }
+                LaunchedEffect(Unit) { sessions = appState.purchaseEditor.recent() }
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { choosing = false },
+                    title = { Text("Compras recentes") },
+                    text = {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            if (sessions.isEmpty()) Text("Nenhuma compra encontrada.")
+                            sessions.forEach { session ->
+                                TextButton(onClick = {
+                                    scope.launch { session.transactionId?.let { appState.purchaseEditor.load(it) }?.let(choose) }
+                                }) {
+                                    Text(CidoAppState.formatShortDatePtBr(session.startedAt) + " · " +
+                                        session.storeName.orEmpty() + " · " +
+                                        PtBrNormalizer.formatMoneyCents(session.totalCents, masked = hideBalances))
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = { TextButton(onClick = { choosing = false }) { Text("Voltar") } },
+                )
+            }
             if (qrCode != null) {
                 Surface(
                     shape = CidoShapes.control,
@@ -1056,6 +1109,7 @@ private fun CameraPermissionRationale(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun OcrConfirmationDialog(
+    appState: CidoAppState,
     parseResult: OcrPriceParseResult,
     shelfDraft: ShelfLabelDraft?,
     historyContext: PriceHistoryContext,
@@ -1083,6 +1137,16 @@ private fun OcrConfirmationDialog(
     var brandText by remember(parseResult, shelfDraft) {
         mutableStateOf(shelfDraft?.brand.orEmpty())
     }
+    var confirmed by remember(parseResult) { mutableStateOf(false) }
+    LaunchedEffect(shelfDraft) {
+        val draft = shelfDraft ?: return@LaunchedEffect
+        val learned = appState.learnedProduct(draft.identity.canonicalProductKey) ?: return@LaunchedEffect
+        if (labelText == draft.productName && brandText == draft.brand.orEmpty()) {
+            labelText = learned.displayTitle
+            brandText = learned.brandDisplay.orEmpty()
+            confirmed = true
+        }
+    }
     var isWeightMode by remember(parseResult) {
         mutableStateOf(initialCandidate?.priceKind == PriceKind.PER_KG)
     }
@@ -1108,6 +1172,7 @@ private fun OcrConfirmationDialog(
     }
     val measureSummary = currentIdentity.measureSignature.formatCompactPtBr()
     val priceComparison = remember(
+        selectedCandidate,
         currentIdentity,
         parsedPriceCents,
         selectedWindow,
@@ -1118,6 +1183,8 @@ private fun OcrConfirmationDialog(
         } else {
             ProductPriceHistoryMatcher.compare(
                 current = currentIdentity,
+                tier = selectedCandidate?.pricingTier ?: PricingTier.RETAIL,
+                minQtyMilli = effectiveMinQty,
                 currentPriceCents = parsedPriceCents,
                 currentTimestampMs = System.currentTimeMillis(),
                 history = historyContext.history,
@@ -1168,23 +1235,45 @@ private fun OcrConfirmationDialog(
                     verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
                 ) {
                     parseResult.candidates.forEach { candidate ->
-                        PriceCandidateChip(
-                            candidate = candidate,
-                            selected = selectedCandidate == candidate,
-                            onClick = {
-                                selectedCandidate = candidate
-                                priceText = PtBrNormalizer.formatMoneyCents(
-                                    candidate.priceCents,
-                                    includeSymbol = false,
-                                )
-                                isWeightMode = candidate.priceKind == PriceKind.PER_KG
-                                quantityMilli = if (candidate.priceKind == PriceKind.WHOLESALE) {
-                                    candidate.minQuantityMilli
-                                } else {
-                                    ExactMoneyMath.MILLI_SCALE
+                        Column {
+                            PriceCandidateChip(
+                                candidate = candidate,
+                                selected = selectedCandidate == candidate,
+                                onClick = {
+                                    selectedCandidate = candidate
+                                    priceText = PtBrNormalizer.formatMoneyCents(
+                                        candidate.priceCents,
+                                        includeSymbol = false,
+                                    )
+                                    isWeightMode = candidate.priceKind == PriceKind.PER_KG
+                                    quantityMilli = if (candidate.priceKind == PriceKind.WHOLESALE) {
+                                        candidate.minQuantityMilli
+                                    } else {
+                                        ExactMoneyMath.MILLI_SCALE
+                                    }
+                                },
+                            )
+                            if (candidate.priceKind != PriceKind.STRIKETHROUGH_OLD && labelText.isNotBlank()) {
+                                val reference = remember(candidate, currentIdentity, historyContext, selectedWindow) {
+                                    ProductPriceHistoryMatcher.compare(
+                                        current = currentIdentity,
+                                        currentPriceCents = candidate.priceCents,
+                                        currentTimestampMs = System.currentTimeMillis(),
+                                        history = historyContext.history,
+                                        window = selectedWindow,
+                                        aliases = historyContext.aliases,
+                                        knownUserBrands = historyContext.knownUserBrands,
+                                        tier = candidate.pricingTier,
+                                        minQtyMilli = candidate.minQuantityMilli,
+                                    ).referencePriceCents
                                 }
-                            },
-                        )
+                                candidate.programName?.let { Text(it, style = CidoTextStyles.label) }
+                                reference?.let {
+                                    Text("Referência " + PtBrNormalizer.formatMoneyCents(it, masked = hideBalances),
+                                        style = CidoTextStyles.label)
+                                }
+                            }
+                        }
                     }
                 }
             } else {
@@ -1208,6 +1297,9 @@ private fun OcrConfirmationDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (ProductNameConfidence.evaluate(labelText, brandText, confirmed) == ProductNameConfidence.LOW_CONFIDENCE) {
+                Text("Revisar nome", color = CidoTheme.semantics.warning, style = CidoTextStyles.label)
+            }
             OutlinedTextField(
                 value = labelText,
                 onValueChange = { labelText = it },
@@ -1478,6 +1570,8 @@ private fun ShoppingCartDialog(
                             }
                             ProductPriceHistoryMatcher.compare(
                                 current = storedIdentity,
+                                tier = PricingTier.entries.firstOrNull { it.name == item.priceKind } ?: PricingTier.RETAIL,
+                                minQtyMilli = item.minQtyMilli,
                                 currentPriceCents = item.unitPriceCents,
                                 currentTimestampMs = item.createdAt,
                                 history = historyContext.history,

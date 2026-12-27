@@ -1,5 +1,6 @@
 package br.com.cido.core.domain.price
 
+import br.com.cido.core.domain.model.PricingTier
 import java.math.BigDecimal
 import java.math.RoundingMode
 import kotlin.math.abs
@@ -24,6 +25,8 @@ object ProductPriceHistoryMatcher {
         window: PriceComparisonWindow,
         aliases: List<ProductAliasRule> = emptyList(),
         knownUserBrands: Set<String> = emptySet(),
+        tier: PricingTier = PricingTier.RETAIL,
+        minQtyMilli: Long = 1000L,
     ): PriceComparisonResult {
         if (currentPriceCents <= 0L || history.isEmpty()) {
             return noHistory(currentPriceCents, window)
@@ -31,6 +34,7 @@ object ProductPriceHistoryMatcher {
 
         val candidates = mutableListOf<Pair<HistoricalProductPrice, MatchConfidence>>()
         for (entry in history) {
+            if (entry.tier != tier || (tier == PricingTier.WHOLESALE && entry.minQtyMilli != minQtyMilli)) continue
             if (entry.recordedAtEpochMs >= currentTimestampMs) continue
             if (entry.unitPriceCents <= 0L) continue
 
@@ -113,10 +117,11 @@ object ProductPriceHistoryMatcher {
         val sortedDesc = history.sortedByDescending { it.recordedAtEpochMs }
         val grouped = sortedDesc
             .filter { it.canonicalProductKey.isNotBlank() }
-            .groupBy { it.canonicalProductKey }
+            .groupBy { Triple(it.canonicalProductKey, it.tier, it.minQtyMilli) }
 
         return grouped.entries
-            .map { (canonicalKey, items) ->
+            .map { (key, items) ->
+                val canonicalKey = key.first
                 val latest = items.first()
                 val earlier = items.drop(1) + sortedDesc.filter { it.canonicalProductKey != canonicalKey }
                 val latestIdentity = ProductIdentityParser.parse(
@@ -127,6 +132,8 @@ object ProductPriceHistoryMatcher {
                 )
                 val comparison = compare(
                     current = latestIdentity,
+                    tier = latest.tier,
+                    minQtyMilli = latest.minQtyMilli,
                     currentPriceCents = latest.unitPriceCents,
                     currentTimestampMs = latest.recordedAtEpochMs,
                     history = earlier,
@@ -137,6 +144,8 @@ object ProductPriceHistoryMatcher {
                 ProductPriceSummary(
                     canonicalProductKey = canonicalKey,
                     displayLabel = latest.label,
+                    modality = latest.tierLabel,
+                    purchased = latest.wasPurchased,
                     brandRaw = latest.brandRaw,
                     measureSummary = latest.measureSignature.formatCompactPtBr(),
                     storeName = latest.storeName,

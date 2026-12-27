@@ -1,0 +1,203 @@
+package br.com.cido.ui.extrato
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import br.com.cido.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.cido.core.data.repository.Purchase
+import br.com.cido.core.data.repository.PurchaseEdit
+import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.price.ProductIdentityParser
+import br.com.cido.core.domain.price.ProductNameConfidence
+import br.com.cido.core.domain.receipt.ParsedFullReceipt
+import br.com.cido.ui.state.CidoAppState
+import java.math.BigDecimal
+import kotlinx.coroutines.launch
+
+private val modes = mapOf("REGULAR" to "Varejo", "WHOLESALE" to "Atacado", "CLUB" to "Clube", "STORE_CARD" to "Cartão")
+private fun decimal(value: Long, scale: Int) = BigDecimal.valueOf(value, scale).toPlainString().replace('.', ',')
+private fun milli(text: String) = runCatching {
+    BigDecimal(text.replace(',', '.')).movePointRight(3).longValueExact()
+}.getOrNull()?.takeIf { it in 1L..999999999L }
+
+@Composable
+internal fun PurchaseDialog(
+    app: CidoAppState, initial: Purchase, masked: Boolean, close: () -> Unit, scan: () -> Unit,
+) {
+    var purchase by remember(initial) { mutableStateOf(initial) }
+    val session = purchase.session
+    val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf(false) }
+    var target by remember { mutableStateOf<ShoppingSessionItemEntity?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    fun money(n: Long) = PtBrNormalizer.formatMoneyCents(n, masked = masked)
+    fun change(edit: PurchaseEdit?) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                app.purchaseEditor.change(purchase, target?.id, edit)
+                app.refreshPurchaseWidget()
+                purchase = requireNotNull(app.purchaseEditor.load(requireNotNull(session.transactionId)))
+                editing = false
+                error = false
+            } catch (_: Exception) {
+                error = true
+            } finally {
+                busy = false
+            }
+        }
+    }
+    if (editing) {
+        val item = target
+        var title by remember { mutableStateOf(item?.label.orEmpty()) }
+        var brand by remember { mutableStateOf(item?.brandRaw.orEmpty()) }
+        var qty by remember { mutableStateOf(decimal(item?.quantityMilli ?: 1000L, 3)) }
+        var price by remember { mutableStateOf(item?.let { decimal(it.unitPriceCents, 2) }.orEmpty()) }
+        var kind by remember { mutableStateOf(item?.priceKind?.takeIf { it in modes } ?: "REGULAR") }
+        var kg by remember { mutableStateOf(item?.isPerKg == true) }
+        var program by remember { mutableStateOf(item?.programName.orEmpty()) }
+        var minimum by remember { mutableStateOf(decimal(maxOf(2000L, item?.minQtyMilli ?: 0L), 3)) }
+        var deleting by remember { mutableStateOf(false) }
+        val amount = PtBrNormalizer.parsePositiveMoneyCents(price)
+        val units = milli(qty)
+        val threshold = if (kind == "WHOLESALE") milli(minimum)?.takeIf { it >= 2000L } else 1000L
+        fun cancel() { if (!busy) { editing = false; error = false } }
+        AlertDialog(onDismissRequest = ::cancel, title = { Text(if (item == null) "Adicionar item" else "Editar item") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(title, { title = it }, label = { Text("Produto") })
+                    OutlinedTextField(brand, { brand = it }, label = { Text("Marca") })
+                    OutlinedTextField(qty, { qty = it }, label = { Text("Quantidade") })
+                    Row { Checkbox(kg, { kg = it }); Text("Por kg") }
+                    OutlinedTextField(price, { price = it }, label = { Text("Preço unitário (R$)") })
+                    modes.forEach { (key, name) ->
+                        FilterChip(kind == key, { kind = key }, { Text(name) })
+                    }
+                    if (kind == "WHOLESALE") OutlinedTextField(minimum, { minimum = it }, label = { Text("Mínimo") })
+                    if (kind == "CLUB" || kind == "STORE_CARD") {
+                        OutlinedTextField(program, { program = it }, label = { Text("Programa") })
+                    }
+                    if (session.reconciledAt != null) Text("Ao alterar os itens, confira a nota novamente. O valor será a soma dos itens.")
+                    if (item != null && purchase.items.size > 1) {
+                        TextButton(enabled = !busy, onClick = { if (deleting) change(null) else deleting = true }) {
+                            Text(if (deleting) "Confirmar exclusão" else "Excluir item")
+                        }
+                    }
+                    if (error) Text("Não foi possível salvar. Confira os valores ou reabra a compra.")
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && title.isNotBlank() && amount != null && units != null && threshold != null,
+                    onClick = {
+                        change(PurchaseEdit(title.trim(), brand.trim().ifBlank { null }, units!!, amount!!, kind,
+                            program.takeIf { it.isNotBlank() && kind in listOf("CLUB", "STORE_CARD") }, kg, threshold!!))
+                    }) { Text("Salvar") }
+            }, dismissButton = { TextButton(onClick = ::cancel) { Text("Cancelar") } })
+        return
+    }
+    AlertDialog(onDismissRequest = close, title = { Text(session.storeName ?: "Compra de mercado") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Subtotal " + money(session.subtotalCents ?: session.totalCents))
+                Text("Descontos " + money(session.totalDiscountCents))
+                Text("Valor pago " + money(session.paidTotalCents ?: session.totalCents), style = MaterialTheme.typography.titleMedium)
+                Text(when (session.reconciliationStatus) {
+                    "MATCHED" -> "Conferida"
+                    "ADJUSTED" -> "Ajustada pela nota"
+                    "DISCREPANCY" -> "Divergência na nota"
+                    else -> "Sem conciliação"
+                })
+                Button(onClick = { app.receiptTarget = purchase; close(); scan() }) { Text("Sincronizar com nota fiscal") }
+                TextButton(onClick = { target = null; editing = true }) { Text("Adicionar item manualmente") }
+                purchase.items.forEach { item ->
+                    HorizontalDivider()
+                    Text(item.label, style = MaterialTheme.typography.titleSmall)
+                    item.brandRaw?.let { Text(it) }
+                    if (item.nameConfidence == "LOW_CONFIDENCE") Text("Revisar nome", color = MaterialTheme.colorScheme.error)
+                    Text((modes[item.priceKind] ?: "Varejo") + (item.programName?.let { " · $it" } ?: ""))
+                    Text(decimal(item.quantityMilli, 3) + (if (item.isPerKg) " kg" else " un") +
+                        " × " + money(item.unitPriceCents) + " = " + money(item.lineTotalCents))
+                    Text(stateLabel(item.reconciliationState))
+                    TextButton(onClick = { target = item; editing = true }) { Text("Editar item") }
+                }
+            }
+        }, confirmButton = { TextButton(onClick = close) { Text("Fechar") } })
+}
+
+private fun stateLabel(state: String) = when (state) {
+    "MATCHED" -> "Preço conferido"
+    "ADDED_FROM_RECEIPT" -> "Adicionado pela nota"
+    "DISCOUNTED_AT_SUBTOTAL" -> "Desconto no subtotal"
+    "PRICE_DISCREPANCY" -> "Preço maior no caixa. Confira a etiqueta e a ativação do CPF ou app."
+    else -> "Não conferido"
+}
+
+@Composable
+internal fun ReconciliationDialog(
+    app: CidoAppState, purchase: Purchase, original: ParsedFullReceipt, key: String?, masked: Boolean,
+    close: () -> Unit, applied: () -> Unit,
+) {
+    var receipt by remember(original) { mutableStateOf(original) }
+    val matches = remember(receipt) { purchase.preview(receipt) }
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    fun money(n: Long) = PtBrNormalizer.formatMoneyCents(n, masked = masked)
+    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("Conferir nota fiscal") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(purchase.session.storeName.orEmpty())
+                Text("Registrado " + money(purchase.session.totalCents))
+                Text("Subtotal " + money(receipt.subtotalCents))
+                Text("Descontos " + money(receipt.itemDiscountsTotalCents + receipt.subtotalDiscountCents))
+                Text(receipt.payableTotalCents?.let { "Valor a pagar " + money(it) } ?: "Total ausente. Escaneie novamente.")
+                if (!receipt.isTotalReconciled) Text("A soma dos itens difere do total da nota.")
+                matches.forEachIndexed { index, match ->
+                    val line = match.line
+                    HorizontalDivider()
+                    if (ProductNameConfidence.evaluate(line.rawDescription, line.identity.brandRaw) == ProductNameConfidence.LOW_CONFIDENCE) {
+                        Text("Revisar nome")
+                    }
+                    OutlinedTextField(line.rawDescription, { title ->
+                        val items = receipt.items.toMutableList()
+                        items[index] = line.copy(
+                            rawDescription = title, originalKey = line.originalKey ?: line.identity.canonicalProductKey,
+                            identity = ProductIdentityParser.parse(title, isPerKgHint = line.isPerKg),
+                        )
+                        receipt = receipt.copy(items = items)
+                    }, label = { Text("Produto") })
+                    val shelf = purchase.items.firstOrNull { it.id == match.itemId }
+                    if (shelf != null) Text("Etiqueta " + money(shelf.lineTotalCents))
+                    Text("Nota " + money(line.lineTotalCents - line.discountCents))
+                    Text(stateLabel(match.state))
+                }
+                purchase.items.filter { item -> matches.none { it.itemId == item.id } }.forEach {
+                    Text("Ausente na nota · " + it.label)
+                }
+                if (error) Text("Não foi possível aplicar a nota. Reabra a compra e tente novamente.")
+            }
+        }, confirmButton = {
+            TextButton(enabled = !busy && (receipt.payableTotalCents ?: 0L) > 0L &&
+                receipt.items.isNotEmpty() && receipt.items.none { it.rawDescription.isBlank() },
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        try {
+                            app.purchaseEditor.applyReceipt(purchase, receipt, key)
+                            app.refreshPurchaseWidget()
+                            applied()
+                        } catch (_: Exception) {
+                            error = true
+                        } finally {
+                            busy = false
+                        }
+                    }
+                }) { Text("Aplicar valor da nota") }
+        }, dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("Cancelar") } })
+}

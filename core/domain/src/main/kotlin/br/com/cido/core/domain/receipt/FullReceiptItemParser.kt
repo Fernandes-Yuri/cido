@@ -21,6 +21,8 @@ data class ParsedReceiptLineItem(
     val lineTotalCents: Long,
     val isPerKg: Boolean,
     val identity: ParsedProductIdentity,
+    val discountCents: Long = 0L,
+    val originalKey: String? = null,
 )
 
 data class ParsedFullReceipt(
@@ -31,6 +33,10 @@ data class ParsedFullReceipt(
     val computedTotalCents: Long,
     val totalDeltaCents: Long?,
     val occurredAtEpochMs: Long?,
+    val subtotalCents: Long = computedTotalCents,
+    val itemDiscountsTotalCents: Long = 0L,
+    val subtotalDiscountCents: Long = 0L,
+    val payableTotalCents: Long? = declaredTotalCents,
 ) {
     val isTotalReconciled: Boolean
         get() = totalDeltaCents != null && kotlin.math.abs(totalDeltaCents) <= 2L
@@ -92,7 +98,11 @@ object FullReceiptItemParser {
         val storeName = extractStoreName(lines)
         val cnpj = lines.firstNotNullOfOrNull { CNPJ_REGEX.find(it)?.groupValues?.get(1) }
         val occurredAt = extractDate(lines, defaultZoneOffsetMinutes)
-        val declaredTotal = extractDeclaredTotal(lines)
+        var subtotal: Long? = null
+        var payable: Long? = null
+        var closingDiscount = 0L
+        var closingStarted = false
+        val amount = Regex("""\d+(?:\.\d{3})*[,.]\d{2}\s*-?$""")
 
         val items = mutableListOf<ParsedReceiptLineItem>()
         var pendingDescription: String? = null
@@ -101,6 +111,24 @@ object FullReceiptItemParser {
 
         for (line in lines) {
             val normLower = PtBrNormalizer.stripAccents(line).lowercase()
+            if (listOf("troco", "tribut", "lei 12.741").any { normLower.contains(it) }) continue
+            val value = amount.find(normLower)?.value?.trimEnd('-', ' ')?.let(::parseLineTotalCents)
+            if (value != null) {
+                if (normLower.startsWith("subtotal") || normLower.startsWith("sub total") ||
+                    normLower.startsWith("valor total")) closingStarted = true
+                when {
+                    normLower.startsWith("subtotal") || normLower.startsWith("sub total") -> subtotal = value
+                    normLower.startsWith("valor a pagar") || normLower.startsWith("total a pagar") -> payable = value
+                    normLower.startsWith("desc") && !normLower.startsWith("descricao") -> {
+                        if (!closingStarted && items.isNotEmpty() &&
+                            (normLower.contains("item") || normLower.startsWith("desc(-)"))) {
+                            val last = items.last()
+                            items[items.lastIndex] = last.copy(discountCents = last.discountCents + value)
+                        } else closingDiscount += value
+                        continue
+                    }
+                }
+            }
             if (isFooterLine(normLower)) {
                 pendingDescription = null
                 pendingIndex = null
@@ -186,7 +214,16 @@ object FullReceiptItemParser {
             }
         }
 
-        val computedTotal = items.sumOf { it.lineTotalCents }
+        val gross = items.sumOf { it.lineTotalCents }
+        val discounts = items.sumOf { it.discountCents }
+        val declaredTotal = payable ?: extractDeclaredTotal(lines.filterNot {
+            it.contains("troco", true) || it.contains("tribut", true) || it.contains("12.741")
+        })
+        val inferred = if (subtotal != null && payable != null) {
+            (minOf(subtotal, gross - discounts) - payable).coerceAtLeast(0L)
+        } else 0L
+        val closing = maxOf(inferred, closingDiscount)
+        val computedTotal = gross - discounts - closing
         val delta = declaredTotal?.let { it - computedTotal }
 
         return ParsedFullReceipt(
@@ -197,6 +234,9 @@ object FullReceiptItemParser {
             computedTotalCents = computedTotal,
             totalDeltaCents = delta,
             occurredAtEpochMs = occurredAt,
+            subtotalCents = subtotal ?: gross,
+            itemDiscountsTotalCents = discounts,
+            subtotalDiscountCents = closing,
         )
     }
 

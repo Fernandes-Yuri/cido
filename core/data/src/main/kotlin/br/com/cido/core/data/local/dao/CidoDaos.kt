@@ -354,10 +354,41 @@ data class ShoppingHistoryRow(
     val isPerKg: Boolean,
     val unitPriceCents: Long,
     val createdAt: Long,
+    val pricingTier: String,
+    val minQtyMilli: Long,
+    val wasPurchased: Boolean,
 )
 
 @Dao
 interface ShoppingSessionDao {
+    @Query("""
+        SELECT * FROM shopping_sessions WHERE transaction_id IS NOT NULL AND status = 'COMPLETED'
+        ORDER BY finished_at DESC LIMIT 30
+    """)
+    suspend fun recentPurchases(): List<ShoppingSessionEntity>
+
+    @Query("SELECT id FROM shopping_sessions WHERE receipt_access_key = :key LIMIT 1")
+    suspend fun sessionForReceipt(key: String): String?
+
+    @Query("UPDATE product_price_observations SET product_id = :product WHERE session_item_id = :item")
+    suspend fun reassignPrices(item: String, product: String)
+
+    @Query("""
+        UPDATE shopping_session_items SET reconciliation_state = 'UNCHECKED',
+            receipt_gross_unit_cents = NULL, receipt_discount_cents = NULL WHERE session_id = :session
+    """)
+    suspend fun resetReconciliation(session: String)
+
+
+    @Query("SELECT * FROM shopping_sessions WHERE transaction_id = :tx AND status = 'COMPLETED' LIMIT 1")
+    suspend fun completedFor(tx: String): ShoppingSessionEntity?
+
+    @Query("UPDATE transactions SET amount_cents = :amount, updated_at = :now WHERE id = :tx")
+    suspend fun setAmount(tx: String, amount: Long, now: Long): Int
+
+    @Query("DELETE FROM product_price_observations WHERE session_item_id = :item AND was_purchased = 1")
+    suspend fun removePurchased(item: String)
+
     @Query("SELECT * FROM shopping_sessions WHERE status = 'OPEN' ORDER BY started_at DESC LIMIT 1")
     fun observeCurrentOpen(): Flow<ShoppingSessionEntity?>
 
@@ -385,10 +416,15 @@ interface ShoppingSessionDao {
             i.mass_mg AS massMg,
             i.volume_micro_l AS volumeMicroL,
             i.pack_count AS packCount,
-            i.is_per_kg AS isPerKg,
-            i.unit_price_cents AS unitPriceCents,
+            coalesce(o.is_per_kg, i.is_per_kg) AS isPerKg,
+            coalesce(o.unit_price_cents, i.unit_price_cents) AS unitPriceCents,
+            coalesce(o.pricing_tier, CASE WHEN i.price_kind IN ('WHOLESALE','CLUB','STORE_CARD')
+                THEN i.price_kind ELSE 'RETAIL' END) AS pricingTier,
+            coalesce(o.min_qty_milli, i.min_qty_milli) AS minQtyMilli,
+            coalesce(o.was_purchased, 1) AS wasPurchased,
             i.created_at AS createdAt
         FROM shopping_session_items i
+        LEFT JOIN product_price_observations o ON o.session_item_id = i.id
         INNER JOIN shopping_sessions s ON s.id = i.session_id
         WHERE s.status = 'COMPLETED'
         ORDER BY i.created_at DESC
@@ -412,10 +448,15 @@ interface ShoppingSessionDao {
             i.mass_mg AS massMg,
             i.volume_micro_l AS volumeMicroL,
             i.pack_count AS packCount,
-            i.is_per_kg AS isPerKg,
-            i.unit_price_cents AS unitPriceCents,
+            coalesce(o.is_per_kg, i.is_per_kg) AS isPerKg,
+            coalesce(o.unit_price_cents, i.unit_price_cents) AS unitPriceCents,
+            coalesce(o.pricing_tier, CASE WHEN i.price_kind IN ('WHOLESALE','CLUB','STORE_CARD')
+                THEN i.price_kind ELSE 'RETAIL' END) AS pricingTier,
+            coalesce(o.min_qty_milli, i.min_qty_milli) AS minQtyMilli,
+            coalesce(o.was_purchased, 1) AS wasPurchased,
             i.created_at AS createdAt
         FROM shopping_session_items i
+        LEFT JOIN product_price_observations o ON o.session_item_id = i.id
         INNER JOIN shopping_sessions s ON s.id = i.session_id
         WHERE s.status = 'COMPLETED' AND i.created_at >= :sinceEpochMs
         ORDER BY i.created_at DESC

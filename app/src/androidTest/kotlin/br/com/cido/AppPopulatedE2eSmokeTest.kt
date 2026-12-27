@@ -7,6 +7,10 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import android.view.WindowManager
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
@@ -67,7 +71,10 @@ class AppPopulatedE2eSmokeTest {
         val directory = requireNotNull(context.getExternalFilesDir("audit"))
         val roots = compose.onAllNodes(isRoot())
         val rootCount = roots.fetchSemanticsNodes().size
-        val image = roots[rootCount - 1].captureToImage().asAndroidBitmap()
+        val overlays = compose.onAllNodes(isPopup() or isDialog(), useUnmergedTree = true)
+        val count = overlays.fetchSemanticsNodes().size
+        val target = if (count > 0) overlays[count - 1] else roots[rootCount - 1]
+        val image = target.captureToImage().asAndroidBitmap()
         File(directory, "$name.png").outputStream().use {
             check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
@@ -95,7 +102,7 @@ class AppPopulatedE2eSmokeTest {
                         Triple("Aluguel", "cat_moradia", 132_000L),
                     ).forEachIndexed { index, (merchant, category, amount) ->
                         val date = month.atDay(5 - index / 2).atTime(12 - index, 0).toInstant(ZoneOffset.ofHours(-3)).toEpochMilli()
-                        testContainer.repository.ingestTransaction(
+                        val result = testContainer.repository.ingestTransaction(
                             IngestTransactionRequest(
                                 accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID, amountCents = amount,
                                 direction = if (index == 0) TransactionDirection.INCOME else TransactionDirection.EXPENSE,
@@ -103,18 +110,44 @@ class AppPopulatedE2eSmokeTest {
                                 manualCategoryId = category, payloadHash = CidoRepository.sha256Hex("audit-$month-$index"),
                             ),
                         )
+                        if (offset == 0L && index == 1) {
+                            val tx = result as br.com.cido.core.data.repository.IngestResult.Inserted
+                            val dao = isolated.shoppingSessionDao()
+                            dao.upsertSession(br.com.cido.core.data.local.entity.ShoppingSessionEntity(
+                                id = "audit-session", transactionId = tx.transactionId, storeName = merchant,
+                                status = "COMPLETED", totalCents = amount, startedAt = date, finishedAt = date,
+                            ))
+                            dao.upsertItem(br.com.cido.core.data.local.entity.ShoppingSessionItemEntity(
+                                id = "audit-item", sessionId = "audit-session", label = "LT UHT INT PIRAC",
+                                unitPriceCents = amount, quantityMilli = 1000L, lineTotalCents = amount,
+                                priceKind = "CLUB", nameConfidence = "LOW_CONFIDENCE", createdAt = date,
+                            ))
+                        }
                     }
                 }
             }
+            val fontScale = mutableFloatStateOf(1f)
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 scenario.onActivity { activity ->
                     val secure = activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
                     assertEquals(!capture, secure)
-                    activity.setContent { CidoAppRoot(testContainer, activity) {} }
+                    activity.setContent {
+                        val density = LocalDensity.current
+                        CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale.floatValue)) {
+                            CidoAppRoot(testContainer, activity) {}
+                        }
+                    }
                 }
                 await("Entrar no Cido")
                 record("01-onboarding")
                 tap("Entrar no Cido")
+                await("Pular")
+                compose.onNodeWithText("Pular").assertHasClickAction().assertIsDisplayed()
+                record("01b-tour")
+                tap("Pular")
+                tap("Ver passos")
+                record("01c-passos")
+                tap("Entendi")
                 await("Saldo do mês")
                 for (dark in listOf(false, true)) {
                     val mode = if (dark) "dark" else "light"
@@ -137,9 +170,16 @@ class AppPopulatedE2eSmokeTest {
                     compose.onNodeWithText("Taxa de poupança").assertIsDisplayed()
                     record("$mode-03-kpis")
                     tab("Extrato")
+                    if (!dark) tap("Entendi")
                     compose.onNodeWithTag("extrato-list").performScrollToNode(hasText("Renda mensal"))
                     record("$mode-04-extrato")
+                    compose.onNodeWithTag("extrato-list").performScrollToNode(hasText("Feira do bairro"))
+                    tap("Feira do bairro")
+                    await("Revisar nome")
+                    record("$mode-04b-compra")
+                    tap("Fechar")
                     tab("Consultor")
+                    if (!dark) tap("Entendi")
                     await("Consultor Local")
                     val list = compose.onNodeWithTag("consultor-list")
                     list.performScrollToIndex(2)
@@ -169,6 +209,7 @@ class AppPopulatedE2eSmokeTest {
                     tap("Saldo do mês")
                     compose.waitForIdle()
                     tab("Cofre")
+                    if (!dark) tap("Entendi")
                     await("Saúde do cofre")
                     record("$mode-09-cofre")
                     tap("Estúdio de Aparência")
@@ -194,6 +235,38 @@ class AppPopulatedE2eSmokeTest {
                     tab("Resumo")
                     await("Saldo do mês")
                 }
+                tab("Cofre")
+                compose.onNodeWithTag("cofre-list").performScrollToNode(hasText("Tutoriais e primeiros passos"))
+                tap("Tutoriais e primeiros passos")
+                tap("Rever dicas de primeiro uso")
+                await("Entendi")
+                tab("Resumo")
+                await("Pular")
+                compose.runOnIdle { fontScale.floatValue = 1.5f }
+                compose.waitForIdle()
+                compose.onNodeWithText("Pular").assertIsDisplayed()
+                record("14-tour-ampliado")
+                val longTitle = "Arroz integral orgânico tipo 1 de grãos longos selecionados pacote econômico 5 kg"
+                runBlocking {
+                    val dao = isolated.shoppingSessionDao()
+                    val item = dao.listItems("audit-session").single()
+                    val session = requireNotNull(dao.getById("audit-session"))
+                    val editor = br.com.cido.core.data.repository.PurchaseEditor(isolated)
+                    val purchase = requireNotNull(editor.load(requireNotNull(session.transactionId)))
+                    editor.change(purchase, item.id, br.com.cido.core.data.repository.PurchaseEdit(
+                        longTitle, "Marca de demonstração", 1000L, 123456789L, "CLUB", "Cliente Mais", false,
+                    ))
+                }
+                tab("Extrato")
+                tap("Entendi")
+                compose.onNodeWithTag("extrato-list").performScrollToNode(hasText("Feira do bairro"))
+                tap("Feira do bairro")
+                await(longTitle)
+                compose.onNodeWithText(longTitle).performScrollTo().assertIsDisplayed()
+                record("15-nome-ampliado")
+                compose.onNodeWithText("Editar item").performScrollTo().assertHasClickAction().assertIsDisplayed()
+                record("16-valor-ampliado")
+                tap("Fechar")
                 if (capture) {
                     val sampleInputs = listOf(
                         ReportTransactionInput(

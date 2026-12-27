@@ -1,0 +1,4 @@
+MERCADO TESTE
+001 ARROZ 1 UN X 10,90 10,90
+Subtotal 10,90
+Valor a Pagar 10,90

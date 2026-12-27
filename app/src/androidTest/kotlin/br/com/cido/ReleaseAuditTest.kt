@@ -40,6 +40,24 @@ class ReleaseAuditTest {
     private fun simplified(income: Long) =
         IrpfSimulatorEngine.simulate(TaxYearProfileInput(2026, income), emptyList()).simplified
 
+    @Test fun receiptPriceOutcomesAndStorePrograms() {
+        val shelf = listOf(br.com.cido.core.domain.receipt.ShelfItem("a", "", "ARROZ", 1000L, false, 990L))
+        for ((footer, expected) in listOf(
+            "Desc(-) 1,00\nValor a Pagar 9,90" to "MATCHED",
+            "Subtotal 10,90\nValor a Pagar 9,90" to "DISCOUNTED_AT_SUBTOTAL",
+            "Subtotal 10,90\nValor a Pagar 10,90" to "PRICE_DISCREPANCY",
+        )) {
+            val receipt = br.com.cido.core.domain.receipt.FullReceiptItemParser.parse(
+                "001 ARROZ 1 UN X 10,90 10,90\n$footer",
+            )
+            val matches = br.com.cido.core.domain.receipt.ShoppingSessionReceiptReconciler.reconcile(shelf, receipt)
+            assertEquals(expected, matches.single().state)
+        }
+        val programs = br.com.cido.core.domain.ocr.BrazilianStorePrograms
+        assertEquals("CLUB", programs.detect("Meu Carrefour")?.kind?.name)
+        assertEquals("STORE_CARD", programs.detect("Cartão Carrefour")?.kind?.name)
+    }
+
     @Test fun annualReduction2026() {
         assertEquals(0L, simplified(6_000_000L).taxDueCents)
     }

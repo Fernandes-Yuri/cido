@@ -1,0 +1,9 @@
+MERCADO TESTE
+001 ARROZ 1 UN X 10,90 10,90
+002 BANANA 0,500 KG X 6,00 3,00
+Desconto item -0,50
+Subtotal 13,90
+Desconto -1,00
+Valor a Pagar 12,40
+Troco 7,60
+Tributos aproximados Lei 12.741 2,00

@@ -128,6 +128,7 @@ fun MoneyText(
     signPrefix: String = "",
     color: Color = MaterialTheme.colorScheme.onSurface,
     includeSymbol: Boolean = true,
+    allowWrap: Boolean = false,
 ) {
     val formatted = if (masked) {
         PtBrNormalizer.formatMoneyCents(amountCents, includeSymbol = includeSymbol, masked = true)
@@ -144,8 +145,8 @@ fun MoneyText(
         text = formatted,
         style = style.copy(fontFeatureSettings = "tnum"),
         color = color,
-        maxLines = 1,
-        softWrap = false,
+        maxLines = if (allowWrap) Int.MAX_VALUE else 1,
+        softWrap = allowWrap,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier.semantics { contentDescription = accessibilityLabel },
     )

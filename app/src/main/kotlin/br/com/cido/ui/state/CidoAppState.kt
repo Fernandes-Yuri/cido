@@ -1,5 +1,10 @@
 package br.com.cido.ui.state
 
+import br.com.cido.core.domain.price.ProductNameConfidence
+import androidx.room.withTransaction
+import br.com.cido.core.domain.model.PricingTier
+import br.com.cido.core.data.local.entity.CatalogProductEntity
+import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
 import android.net.Uri
 import br.com.cido.BuildConfig
 import br.com.cido.core.data.importing.CsvImportMapping
@@ -146,6 +151,10 @@ data class PriceHistoryContext(
 class CidoAppState(
     private val container: AppContainer,
 ) {
+    val purchaseEditor get() = br.com.cido.core.data.repository.PurchaseEditor(container.database)
+    var receiptTarget: br.com.cido.core.data.repository.Purchase? = null
+    fun refreshPurchaseWidget() = CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+
     private val _selectedYearMonth = MutableStateFlow(currentYearMonthIso())
     val selectedYearMonth: StateFlow<String> = _selectedYearMonth.asStateFlow()
 
@@ -499,6 +508,15 @@ class CidoAppState(
         val current = db.localProfileDao().get() ?: return@withContext
         db.localProfileDao().upsert(transform(current).copy(updatedAt = System.currentTimeMillis()))
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+    }
+
+    suspend fun markTutorial(id: String?) = container.database.withTransaction {
+        val dao = container.database.localProfileDao()
+        val profile = dao.get() ?: return@withTransaction
+        val values = runCatching { org.json.JSONArray(profile.seenTutorialsJson) }.getOrDefault(org.json.JSONArray())
+        if (id != null && (0 until values.length()).none { values.optString(it) == id }) values.put(id)
+        dao.upsert(profile.copy(seenTutorialsJson = if (id == null) "[]" else values.toString(),
+            updatedAt = System.currentTimeMillis()))
     }
 
     suspend fun toggleHideBalances() = updateProfile { it.copy(hideBalancesDefault = !it.hideBalancesDefault) }
@@ -1116,6 +1134,8 @@ class CidoAppState(
         dao.updateStoreName(sessionId, storeName.trim().takeIf { it.isNotEmpty() })
     }
 
+    suspend fun learnedProduct(key: String) = container.repository.learnedProduct(key)
+
     suspend fun addShoppingSessionItem(
         sessionId: String,
         label: String,
@@ -1125,6 +1145,8 @@ class CidoAppState(
         minQtyMilli: Long = ExactMoneyMath.MILLI_SCALE,
         candidates: List<OcrPriceCandidate> = emptyList(),
         identity: ParsedProductIdentity? = null,
+        originalKey: String? = null,
+        nameEdited: Boolean = false,
     ) = withContext(Dispatchers.IO) {
         require(unitPriceCents > 0L) { "unitPriceCents must be positive" }
         require(quantityMilli > 0L) { "quantityMilli must be positive" }
@@ -1158,9 +1180,47 @@ class CidoAppState(
             isPerKg = measure.isPerKg,
             createdAt = System.currentTimeMillis(),
         )
-        dao.upsertItem(item)
-        val total = dao.listItems(sessionId).sumOf { it.lineTotalCents }
-        dao.updateTotal(sessionId, total)
+        container.database.withTransaction {
+            val key = item.canonicalProductKey.ifBlank { "manual:" + item.id }
+            val product = container.repository.catalogProduct(key) ?: CatalogProductEntity(
+                id = EntityId.newUuidV4(), canonicalKey = key, displayTitle = item.label,
+                brandDisplay = item.brandRaw, brandNorm = item.brandNorm, massMg = item.massMg,
+                volumeMicroL = item.volumeMicroL, packCount = item.packCount, dosageMcg = item.dosageMcg,
+                dosageUnit = item.dosageUnit, isPerKg = item.isPerKg, needsNameReview = false,
+                confirmedByUser = false, createdAt = item.createdAt, updatedAt = item.createdAt,
+            )
+            val confidence = ProductNameConfidence.evaluate(item.label, item.brandRaw, nameEdited || product.confirmedByUser)
+            val updated = if (nameEdited) product.copy(
+                displayTitle = item.label, brandDisplay = item.brandRaw, brandNorm = item.brandNorm,
+                confirmedByUser = true, needsNameReview = false, updatedAt = item.createdAt,
+            ) else product.copy(needsNameReview = confidence == ProductNameConfidence.LOW_CONFIDENCE)
+            if (nameEdited) container.repository.confirmProduct(originalKey.orEmpty(), updated)
+            val offers = candidates.filter { it.priceKind != PriceKind.STRIKETHROUGH_OLD }
+            val selected = offers.firstOrNull {
+                it.priceKind == priceKind && it.priceCents == unitPriceCents && it.minQuantityMilli == minQtyMilli
+            } ?: OcrPriceCandidate(unitPriceCents, priceKind, "", minQtyMilli)
+            dao.upsertItem(item.copy(
+                productId = product.id, programName = selected.programName, nameConfidence = confidence.name,
+                origin = if (candidates.isEmpty()) "MANUAL_DURING" else "SHELF_OCR",
+            ))
+            val prices = (listOf(selected) + offers).distinctBy {
+                Triple(it.pricingTier, it.priceCents, it.minQuantityMilli)
+            }.mapIndexed { index, offer ->
+                ProductPriceObservationEntity(
+                    id = item.id + if (index == 0) ":selected" else ":offer:$index",
+                    productId = product.id, sessionId = sessionId, sessionItemId = item.id,
+                    storeRaw = session.storeName,
+                    storeNorm = session.storeName?.trim()?.lowercase()?.replace(Regex("\\s+"), " "),
+                    pricingTier = offer.pricingTier.name, programName = offer.programName,
+                    minQtyMilli = offer.minQuantityMilli, unitPriceCents = offer.priceCents,
+                    isPerKg = item.isPerKg || offer.priceKind == PriceKind.PER_KG,
+                    wasPurchased = false, source = if (offer in offers) "SHELF_OCR" else "MANUAL",
+                    observedAt = item.createdAt,
+                )
+            }
+            container.repository.saveCatalogPrices(updated, prices)
+            dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
+        }
         _statusMessage.value = "Item adicionado à lista (rascunho)."
     }
 
@@ -1217,6 +1277,9 @@ class CidoAppState(
                 measureSignature = effectiveSig,
                 unitPriceCents = row.unitPriceCents,
                 recordedAtEpochMs = row.createdAt,
+                tier = PricingTier.valueOf(row.pricingTier),
+                minQtyMilli = row.minQtyMilli,
+                wasPurchased = row.wasPurchased,
             )
         }
         PriceHistoryContext(
@@ -1481,6 +1544,7 @@ class CidoAppState(
         totalCents: Long,
         categoryId: String,
         subcategoryId: String?,
+        receipt: br.com.cido.core.domain.receipt.ParsedFullReceipt? = null,
         nfceAccessKey: String? = null,
         occurredAtEpochMs: Long? = null,
     ): Boolean = withContext(Dispatchers.IO) {
@@ -1496,77 +1560,56 @@ class CidoAppState(
             "NFCE|${cleanKey ?: ""}|$cleanStore|$totalCents|${items.joinToString(",") { "${it.rawDescription}:${it.lineTotalCents}" }}",
         )
 
-        if (cleanKey != null) {
-            val existingByKey = container.database.transactionSourceDao()
-                .findByExternalId(SourceType.RECEIPT_OCR.name, cleanKey)
-            if (existingByKey != null) {
-                _statusMessage.value = "Este cupom NFC-e já foi importado."
-                return@withContext false
+        val imported = container.database.withTransaction {
+            if (cleanKey != null) {
+                val existingByKey = container.database.transactionSourceDao()
+                    .findByExternalId(SourceType.RECEIPT_OCR.name, cleanKey)
+                if (existingByKey != null || container.database.shoppingSessionDao().sessionForReceipt(cleanKey) != null) {
+                    _statusMessage.value = "Este cupom NFC-e já foi importado."
+                    return@withTransaction false
+                }
             }
-        }
 
-        val ingestResult = container.repository.ingestTransaction(
-            IngestTransactionRequest(
-                accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
-                amountCents = totalCents,
-                direction = TransactionDirection.EXPENSE,
-                occurredAtEpochMs = effectiveTime,
-                counterpartyRaw = cleanStore,
-                notes = "${items.size} ${if (items.size == 1) "item" else "itens"} (NFC-e / Cupom)",
-                sourceType = SourceType.RECEIPT_OCR,
-                externalId = cleanKey,
-                payloadHash = payloadHash,
-                manualCategoryId = categoryId,
-                manualSubcategoryId = subcategoryId,
-            ),
-            nowEpochMs = now,
-        )
-
-        if (ingestResult is IngestResult.DiscardedExactDuplicate) {
-            _statusMessage.value = "Este cupom já foi importado anteriormente."
-            return@withContext false
-        }
-
-        val txId = (ingestResult as IngestResult.Inserted).transactionId
-        val sessionId = EntityId.newUuidV4()
-        val sessionDao = container.database.shoppingSessionDao()
-        sessionDao.upsertSession(
-            ShoppingSessionEntity(
-                id = sessionId,
-                transactionId = txId,
-                storeName = cleanStore,
-                status = ShoppingSessionStatus.COMPLETED.name,
-                totalCents = totalCents,
-                startedAt = effectiveTime,
-                finishedAt = effectiveTime,
-            ),
-        )
-        items.forEach { item ->
-            val id = item.identity
-            val sig = id.measureSignature
-            sessionDao.upsertItem(
-                ShoppingSessionItemEntity(
-                    id = EntityId.newUuidV4(),
-                    sessionId = sessionId,
-                    label = item.rawDescription,
-                    unitPriceCents = item.unitPriceCents,
-                    quantityMilli = item.quantityMilli,
-                    lineTotalCents = item.lineTotalCents,
-                    priceKind = if (item.isPerKg) PriceKind.PER_KG.name else PriceKind.REGULAR.name,
-                    minQtyMilli = ExactMoneyMath.MILLI_SCALE,
-                    brandRaw = id.brandRaw,
-                    brandNorm = id.brandNorm,
-                    canonicalProductKey = id.canonicalProductKey,
-                    dosageMcg = sig.dosageMcg,
-                    dosageUnit = sig.dosageUnit?.name,
-                    massMg = sig.massMg,
-                    volumeMicroL = sig.volumeMicroL,
-                    packCount = sig.packCount,
-                    isPerKg = sig.isPerKg,
-                    createdAt = effectiveTime,
+            val ingestResult = container.repository.ingestTransaction(
+                IngestTransactionRequest(
+                    accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    amountCents = totalCents,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = effectiveTime,
+                    counterpartyRaw = cleanStore,
+                    notes = "${items.size} ${if (items.size == 1) "item" else "itens"} (NFC-e / Cupom)",
+                    sourceType = SourceType.RECEIPT_OCR,
+                    externalId = cleanKey,
+                    payloadHash = payloadHash,
+                    manualCategoryId = categoryId,
+                    manualSubcategoryId = subcategoryId,
                 ),
+                nowEpochMs = now,
             )
+
+            if (ingestResult is IngestResult.DiscardedExactDuplicate) {
+                _statusMessage.value = "Este cupom já foi importado anteriormente."
+                return@withTransaction false
+            }
+
+            val txId = (ingestResult as IngestResult.Inserted).transactionId
+            val sessionId = EntityId.newUuidV4()
+            val session = ShoppingSessionEntity(
+                id = sessionId, transactionId = txId, storeName = cleanStore,
+                status = ShoppingSessionStatus.COMPLETED.name, totalCents = totalCents,
+                startedAt = effectiveTime, finishedAt = effectiveTime,
+                subtotalCents = receipt?.subtotalCents ?: items.sumOf { it.lineTotalCents },
+                paidTotalCents = totalCents, receiptAccessKey = cleanKey,
+                totalDiscountCents = (receipt?.subtotalDiscountCents ?: 0L) + items.sumOf { it.discountCents },
+                reconciliationStatus = if (receipt?.isTotalReconciled == false) "DISCREPANCY" else "MATCHED",
+                reconciledAt = now,
+            )
+            container.database.shoppingSessionDao().upsertSession(session)
+            val editor = purchaseEditor
+            items.forEach { editor.importLine(session, it) }
+            true
         }
+        if (!imported) return@withContext false
         _statusMessage.value = "Cupom importado: ${items.size} itens adicionados ao histórico."
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
         true

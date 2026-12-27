@@ -1,5 +1,7 @@
 package br.com.cido.ui.navigation
 
+import br.com.cido.ui.cofre.Guide
+import br.com.cido.ui.cofre.FirstVisit
 import android.os.SystemClock
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -431,11 +433,17 @@ private fun CidoMainScaffold(
             }
         },
     ) { innerPadding ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding),
         ) {
+            FirstVisit(appState, activeProfile.seenTutorialsJson, when (currentTab) {
+                CidoTab.RESUMO -> Guide.RESUMO
+                CidoTab.EXTRATO -> Guide.EXTRATO_SESSIONS
+                CidoTab.CONSULTOR -> Guide.CONSULTOR_IRPF
+                CidoTab.COFRE -> Guide.COFRE_BACKUP
+            })
             Crossfade(targetState = currentTab, label = "Navegação") { tab ->
                 when (tab) {
                     CidoTab.RESUMO -> ResumoScreen(

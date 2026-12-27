@@ -121,7 +121,7 @@ object MarketIntelligenceEngine {
 
             ProductStoreRanking(
                 canonicalProductKey = rep.canonicalProductKey,
-                displayLabel = rep.label,
+                displayLabel = "${rep.label} · ${rep.tierLabel}",
                 brandRaw = rep.brandRaw,
                 measureSummary = rep.measureSignature.formatCompactPtBr(),
                 stores = storePoints,
@@ -193,7 +193,7 @@ object MarketIntelligenceEngine {
         nowEpochMs: Long? = null,
         knownUserBrands: Set<String> = emptySet(),
     ): PersonalInflationReport {
-        val valid = history.filter { it.unitPriceCents > 0L && it.canonicalProductKey.isNotBlank() }
+        val valid = history.filter { it.wasPurchased && it.unitPriceCents > 0L && it.canonicalProductKey.isNotBlank() }
         if (valid.isEmpty()) {
             return PersonalInflationReport(windowDays, 0, 0L, 0L, 0L, 0L, emptyList(), emptyList(), 0)
         }
@@ -222,7 +222,7 @@ object MarketIntelligenceEngine {
             val deltaBps = percentBps(deltaCents, baseline.unitPriceCents)
             ProductInflationItem(
                 canonicalProductKey = latest.canonicalProductKey,
-                displayLabel = latest.label,
+                displayLabel = "${latest.label} · ${latest.tierLabel}",
                 brandRaw = latest.brandRaw,
                 measureSummary = latest.measureSignature.formatCompactPtBr(),
                 baselinePriceCents = baseline.unitPriceCents,
@@ -307,6 +307,7 @@ object MarketIntelligenceEngine {
         aliases: List<ProductAliasRule>,
         requireSameBrand: Boolean,
     ): Boolean {
+        if (a.tier != b.tier || a.minQtyMilli != b.minQtyMilli) return false
         if (hasAlias(a.canonicalProductKey, b.canonicalProductKey, ProductAliasRelation.NOT_SAME, aliases)) {
             return false
         }

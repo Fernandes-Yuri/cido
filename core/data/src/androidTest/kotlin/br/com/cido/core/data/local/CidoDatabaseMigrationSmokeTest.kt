@@ -1,5 +1,10 @@
 package br.com.cido.core.data.local
 
+import br.com.cido.core.data.repository.PurchaseEditor
+import br.com.cido.core.data.repository.PurchaseEdit
+import br.com.cido.core.domain.receipt.FullReceiptItemParser
+import br.com.cido.core.data.local.entity.CatalogProductEntity
+import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -625,6 +630,32 @@ class CidoDatabaseMigrationSmokeTest {
                         createdAt = baseTime,
                     ),
                 )
+                val repo = CidoRepository(db)
+                val product = CatalogProductEntity(
+                    id = "p", canonicalKey = "arroz", displayTitle = "Arroz", isPerKg = false,
+                    needsNameReview = false, confirmedByUser = false, createdAt = baseTime, updatedAt = baseTime,
+                )
+                val retail = ProductPriceObservationEntity(
+                    id = "$item1Id:selected", productId = product.id, sessionId = sessionId, sessionItemId = item1Id,
+                    storeNorm = "loja", pricingTier = "RETAIL", unitPriceCents = 2790L, isPerKg = false,
+                    wasPurchased = false, source = "SHELF_OCR", observedAt = baseTime,
+                )
+                repo.saveCatalogPrices(product, listOf(retail, retail.copy(
+                    id = "club", pricingTier = "CLUB", unitPriceCents = 2500L,
+                )))
+                repo.confirmProduct("arr", product)
+                assertEquals("Arroz", CidoRepository(db).learnedProduct("arr")?.displayTitle)
+                assertTrue(CidoRepository(db).learnedProduct("arroz")!!.confirmedByUser)
+                db.catalogDao().markPurchased(sessionId)
+                assertTrue(repo.priceHistory("p", "RETAIL", 0L).single().wasPurchased)
+                assertFalse(repo.priceHistory("p", "CLUB", 0L, "loja").single().wasPurchased)
+                for (index in listOf("idx_price_product", "idx_price_store")) {
+                    db.openHelper.readableDatabase.query("PRAGMA index_xinfo($index)").use { cursor ->
+                        assertTrue(cursor.moveToFirst())
+                        while (cursor.getString(2) != "observed_at") assertTrue(cursor.moveToNext())
+                        assertEquals(1, cursor.getInt(3))
+                    }
+                }
                 dao.updateTotal(sessionId, dao.listItems(sessionId).sumOf { it.lineTotalCents })
                 assertEquals(1, dao.listItems(sessionId).size)
                 assertEquals(2_790L, dao.getById(sessionId)?.totalCents)
@@ -673,6 +704,31 @@ class CidoDatabaseMigrationSmokeTest {
                 assertEquals(2_790L, tx?.amountCents)
                 assertEquals(TransactionStatus.CONFIRMED.name, tx?.status)
                 assertEquals("Mercado Bairro", tx?.counterpartyRaw)
+                val editor = PurchaseEditor(db)
+                val original = editor.load(txId)!!
+                val edit = PurchaseEdit("Banana", null, 500L, 600L, "REGULAR", null, true)
+                editor.change(original, null, edit)
+                val added = editor.load(txId)!!
+                assertEquals(3090L, added.session.totalCents)
+                val manual = added.items.single { it.origin == "MANUAL_POST" }
+                editor.change(added, manual.id, edit.copy(price = 800L))
+                assertEquals(3190L, db.transactionDao().getById(txId)?.amountCents)
+                assertEquals(800L, repo.priceHistory(manual.productId!!, "RETAIL", 0L).single().unitPriceCents)
+                editor.change(editor.load(txId)!!, manual.id, null)
+                assertEquals(2790L, db.transactionDao().getById(txId)?.amountCents)
+                assertTrue(repo.priceHistory(manual.productId!!, "RETAIL", 0L).isEmpty())
+                val receipt = FullReceiptItemParser.parse("""
+                    001 Arroz Branco 5kg 1 UN X 27,90 27,90
+                    Subtotal 27,90
+                    Valor a Pagar 26,90
+                """.trimIndent())
+                editor.applyReceipt(editor.load(txId)!!, receipt, null)
+                assertEquals(2690L, db.transactionDao().getById(txId)?.amountCents)
+                assertEquals(2690L, editor.load(txId)!!.session.paidTotalCents)
+                // A stale editor cannot overwrite a more recent reconciliation.
+                assertTrue(runCatching { editor.change(original, null, edit) }.isFailure)
+                assertEquals(2690L, db.transactionDao().getById(txId)?.amountCents)
+                assertEquals(1, editor.load(txId)!!.items.size)
             } finally {
                 db.close()
             }
