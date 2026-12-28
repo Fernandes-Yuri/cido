@@ -39,6 +39,7 @@ internal fun MarketInput(
     var sequence by remember { mutableStateOf(false) }
     var active by remember { mutableStateOf(false) }
     var ready by remember { mutableStateOf(false) }
+    var partialTranscript by remember { mutableStateOf("") }
     var cycle by remember { mutableIntStateOf(0) }
     val latestSubmit by rememberUpdatedState(submit)
     val latestFeedback by rememberUpdatedState(feedback)
@@ -46,6 +47,7 @@ internal fun MarketInput(
     fun stop() {
         ready = false
         active = false
+        partialTranscript = ""
         controller.stopDictation()
     }
     DisposableEffect(owner, controller) {
@@ -71,6 +73,7 @@ internal fun MarketInput(
         controller.startDictation(
             onResult = { text ->
                 if (active) {
+                    partialTranscript = ""
                     latestWrite(text)
                     val accepted = latestSubmit(text)
                     if (accepted && sequence) cycle++ else stop()
@@ -78,17 +81,31 @@ internal fun MarketInput(
             },
             onError = { message -> stop(); latestFeedback(message) },
             onListeningChanged = { ready = it },
+            onPartialResult = { partial -> if (active) partialTranscript = partial },
         )
     }
     Column(Modifier.guideTarget("Entrada"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(draft, { tour.advance("Entrada"); write(it.take(400)) },
-            Modifier.fillMaxWidth().testTag("market-input"), enabled = !active && !busy,
+        OutlinedTextField(
+            value = if (active && partialTranscript.isNotBlank()) partialTranscript else draft,
+            onValueChange = { tour.advance("Entrada"); write(it.take(400)) },
+            modifier = Modifier.fillMaxWidth().testTag("market-input"),
+            enabled = !active && !busy,
             label = { Text(if (planning) "O que levar?" else "Produto e preço") },
             trailingIcon = {
                 if (!planning) IconButton({ tour.advance("Entrada"); focus.clearFocus(); manual() }, enabled = !active && !busy) {
                     Icon(CidoIcons.Add, "Preencher item manualmente")
                 }
-            }, minLines = 1, maxLines = 3)
+            },
+            minLines = 1,
+            maxLines = 3,
+        )
+        if (active && partialTranscript.isNotBlank()) {
+            Text(
+                text = "Transcrevendo ao vivo…",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
         val produceSuggestions = remember(planning, active, draft) {
             if (!planning && !active && draft.length >= 2 && draft.none(Char::isDigit)) {
                 FreshProduceCatalog.suggest(draft, limit = 4)

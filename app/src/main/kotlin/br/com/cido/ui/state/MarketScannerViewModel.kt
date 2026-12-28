@@ -11,6 +11,7 @@ import br.com.cido.core.data.local.entity.ProductAliasEntity
 import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionEntity
 import br.com.cido.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.cido.core.data.local.entity.StoreProductCodeEntity
 import br.com.cido.core.data.repository.CidoRepository
 import br.com.cido.core.data.repository.IngestResult
 import br.com.cido.core.data.repository.IngestTransactionRequest
@@ -25,10 +26,16 @@ import br.com.cido.core.domain.model.PriceKind
 import br.com.cido.core.domain.model.ShoppingSessionStatus
 import br.com.cido.core.domain.model.SourceType
 import br.com.cido.core.domain.model.TransactionDirection
+import br.com.cido.core.domain.price.BarcodeClassification
+import br.com.cido.core.domain.price.BarcodeClassifier
+import br.com.cido.core.domain.price.DosageUnit
+import br.com.cido.core.domain.price.EanSeedRecord
+import br.com.cido.core.domain.price.EanSeedResolver
 import br.com.cido.core.domain.price.ParsedProductIdentity
 import br.com.cido.core.domain.price.ProductAliasRelation
 import br.com.cido.core.domain.price.ProductIdentityParser
 import br.com.cido.core.domain.price.ProductNameConfidence
+import br.com.cido.core.domain.price.ShelfLabelDraft
 import br.com.cido.core.domain.receipt.ParsedFullReceipt
 import br.com.cido.core.domain.receipt.ParsedReceiptLineItem
 import br.com.cido.di.AppContainer
@@ -180,6 +187,59 @@ class MarketScannerViewModel(
         container.repository.learnedProduct(key)
     }
 
+    /**
+     * Read-only lookup for shelf barcode scans: queries Room first, then the compact offline
+     * `br_ean_seed.bin` index (copy-on-use — never writes to SQLCipher until the user confirms).
+     * Applies [EanSeedResolver.mergeWithObservation] so an observed shelf measure always beats a
+     * stale seed measure (anti-shrinkflation).
+     */
+    suspend fun resolveShelfGtinDraft(
+        classified: BarcodeClassification.GlobalGtin,
+        rawDraft: ShelfLabelDraft?,
+        knownUserBrands: Set<String> = emptySet(),
+    ): ShelfLabelDraft? = withContext(Dispatchers.IO) {
+        val existing = container.database.catalogDao().findByEanGtin(classified.storageCode)
+        val seedRecord = if (existing != null) {
+            EanSeedRecord(
+                gtin = classified.storageCode,
+                gtinLong = classified.gtinLong,
+                displayTitle = existing.displayTitle,
+                brandDisplay = existing.brandDisplay,
+                massMg = existing.massMg,
+                volumeMicroL = existing.volumeMicroL,
+                dosageMcg = existing.dosageMcg,
+                dosageUnit = existing.dosageUnit?.let { raw -> runCatching { DosageUnit.valueOf(raw) }.getOrNull() },
+                packCount = existing.packCount,
+            )
+        } else {
+            container.eanSeedCatalog.lookupByGtin(classified.gtinLong)
+        } ?: return@withContext null
+
+        val merged = EanSeedResolver.mergeWithObservation(
+            seed = seedRecord,
+            observedLabel = rawDraft?.productName,
+            observedBrand = rawDraft?.brand,
+            knownUserBrands = knownUserBrands,
+            isPerKgHint = rawDraft?.identity?.measureSignature?.isPerKg == true,
+        )
+        ShelfLabelDraft(
+            productName = merged.displayTitle,
+            brand = merged.brandDisplay,
+            identity = merged.identity,
+        )
+    }
+
+    /**
+     * Looks up a previously learned store-scoped internal PLU / scale product code for [storeName].
+     */
+    suspend fun resolveShelfScaleProduct(
+        storeName: String?,
+        internalCode: String,
+    ): CatalogProductEntity? = withContext(Dispatchers.IO) {
+        val storeNorm = PurchaseEditor.normalizeStoreName(storeName) ?: return@withContext null
+        container.database.catalogDao().findProductByStoreCode(storeNorm, internalCode)
+    }
+
     suspend fun addShoppingSessionItem(
         sessionId: String,
         label: String,
@@ -191,10 +251,19 @@ class MarketScannerViewModel(
         identity: ParsedProductIdentity? = null,
         originalKey: String? = null,
         nameEdited: Boolean = false,
+        eanGtin: String? = null,
+        storeInternalCode: String? = null,
     ): String = withContext(Dispatchers.IO) {
         require(unitPriceCents > 0L) { "unitPriceCents must be positive" }
         require(quantityMilli > 0L) { "quantityMilli must be positive" }
         val dao = container.database.shoppingSessionDao()
+
+        val validatedEanGtin = eanGtin?.takeIf { BarcodeClassifier.classify(it) is BarcodeClassification.GlobalGtin }
+        val validatedInternalCode = if (validatedEanGtin == null) {
+            storeInternalCode?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
 
         val lineTotalCents = ExactMoneyMath.lineTotalCents(unitPriceCents, quantityMilli)
         val cleanLabel = label.trim().ifEmpty { "Item" }
@@ -224,28 +293,50 @@ class MarketScannerViewModel(
             packCount = measure.packCount,
             isPerKg = measure.isPerKg,
             createdAt = now,
+            eanGtin = validatedEanGtin,
+            storeInternalCode = validatedInternalCode,
         )
         container.database.withTransaction {
             val session = requireNotNull(dao.current())
             check(session.id == sessionId)
             val key = item.canonicalProductKey.ifBlank { "manual:" + item.id }
-            val product = container.repository.catalogProduct(key) ?: CatalogProductEntity(
-                id = EntityId.newUuidV4(),
-                canonicalKey = key,
-                displayTitle = item.label,
-                brandDisplay = item.brandRaw,
-                brandNorm = item.brandNorm,
-                massMg = item.massMg,
-                volumeMicroL = item.volumeMicroL,
-                packCount = item.packCount,
-                dosageMcg = item.dosageMcg,
-                dosageUnit = item.dosageUnit,
-                isPerKg = item.isPerKg,
-                needsNameReview = false,
-                confirmedByUser = false,
-                createdAt = item.createdAt,
-                updatedAt = item.createdAt,
-            )
+            val catalogDao = container.database.catalogDao()
+            val existingByEan = validatedEanGtin?.let { catalogDao.findByEanGtin(it) }
+            val existingByKey = container.repository.catalogProduct(key)
+
+            val product = if (existingByEan != null && existingByKey != null && existingByEan.id != existingByKey.id) {
+                // Same EAN observed under a new physical measure (shrinkflation): detach old row's EAN first.
+                catalogDao.save(existingByEan.copy(eanGtin = null, updatedAt = item.createdAt))
+                existingByKey.copy(eanGtin = validatedEanGtin)
+            } else {
+                val base = existingByKey ?: existingByEan
+                if (base != null) {
+                    if (base.eanGtin == null && validatedEanGtin != null) {
+                        base.copy(eanGtin = validatedEanGtin)
+                    } else {
+                        base
+                    }
+                } else {
+                    CatalogProductEntity(
+                        id = EntityId.newUuidV4(),
+                        canonicalKey = key,
+                        displayTitle = item.label,
+                        brandDisplay = item.brandRaw,
+                        brandNorm = item.brandNorm,
+                        massMg = item.massMg,
+                        volumeMicroL = item.volumeMicroL,
+                        packCount = item.packCount,
+                        dosageMcg = item.dosageMcg,
+                        dosageUnit = item.dosageUnit,
+                        isPerKg = item.isPerKg,
+                        needsNameReview = false,
+                        confirmedByUser = false,
+                        createdAt = item.createdAt,
+                        updatedAt = item.createdAt,
+                        eanGtin = validatedEanGtin,
+                    )
+                }
+            }
             val confidence = ProductNameConfidence.evaluate(item.label, item.brandRaw, nameEdited || product.confirmedByUser)
             val updated = if (nameEdited) product.copy(
                 displayTitle = item.label,
@@ -289,6 +380,18 @@ class MarketScannerViewModel(
                 )
             }
             container.repository.saveCatalogPrices(updated, prices)
+            val storeNorm = PurchaseEditor.normalizeStoreName(session.storeName)
+            if (nameEdited && validatedInternalCode != null && storeNorm != null) {
+                catalogDao.upsertStoreProductCode(
+                    StoreProductCodeEntity(
+                        id = EntityId.newUuidV4(),
+                        storeNorm = storeNorm,
+                        internalCode = validatedInternalCode,
+                        productId = updated.id,
+                        updatedAt = item.createdAt,
+                    ),
+                )
+            }
             dao.updateTotal(sessionId, dao.listItems(sessionId).fold(0L) { n, row -> Math.addExact(n, row.lineTotalCents) })
         }
         item.id

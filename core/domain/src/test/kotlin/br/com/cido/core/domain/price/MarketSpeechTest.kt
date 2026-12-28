@@ -48,11 +48,49 @@ class MarketSpeechTest {
         assertEquals(1000L, unclear.resolved(PriceBasis.LOT).quantity)
         assertEquals(899L, unclear.resolved(PriceBasis.LOT).cents)
         for (s in listOf("sal", "azeitonas de 300g", "zero bananas a dois", "feijão 2,999",
-            "um pão a -2", "dois por 4", "quanto custa 1", "duas bananas por cinco reais os três"))
+            "um pão a -2", "um pão a -dois", "dois por 4", "quanto custa 1", "duas bananas por cinco reais os três",
+            "2 azeitonas", "1,5 kg de batata"))
             assertNull(s, MarketSpeech.parse(s))
         assertEquals("750 g", formatQuantity(750, true))
         assertEquals("1,5 kg", formatQuantity(1500, true))
         assertEquals("1 un", formatQuantity(1000, false))
+    }
+
+    @Test fun lexicalHyphensAndReversedPriceOrder() {
+        val coca = read("Coca-Cola 2 litros 9,99")
+        assertEquals(999L, coca.cents)
+        assertEquals(1000L, coca.quantity)
+        assertEquals(PriceBasis.EACH, coca.basis)
+
+        val pao = read("pão-de-queijo 5 reais")
+        assertEquals(500L, pao.cents)
+        assertEquals(1000L, pao.quantity)
+
+        val couve = read("couve-flor 6,50")
+        assertEquals(650L, couve.cents)
+
+        val reversed1 = read("8,99 dois pacotes de azeitona")
+        assertEquals(899L, reversed1.cents)
+        assertEquals(2000L, reversed1.quantity)
+        assertEquals(PriceBasis.ASK, reversed1.basis)
+        assertEquals("Azeitona", reversed1.title)
+
+        val reversed2 = read("R$ 8,99 duas azeitonas de 300g cada")
+        assertEquals(899L, reversed2.cents)
+        assertEquals(2000L, reversed2.quantity)
+        assertEquals(PriceBasis.EACH, reversed2.basis)
+        assertEquals(300000L, ProductIdentityParser.parse(reversed2.title).measureSignature.massMg)
+
+        val reversed3 = read("cinco e cinquenta três leites Piracanjuba de um litro")
+        assertEquals(550L, reversed3.cents)
+        assertEquals(3000L, reversed3.quantity)
+        assertEquals("piracanjuba", ProductIdentityParser.parse(reversed3.title).brandNorm)
+        assertEquals(1000000L, ProductIdentityParser.parse(reversed3.title).measureSignature.volumeMicroL)
+
+        val reversed4 = read("R$ 5,50 reais duas latas de cerveja")
+        assertEquals(550L, reversed4.cents)
+        assertEquals(2000L, reversed4.quantity)
+        assertEquals("Cerveja", reversed4.title)
     }
 }
 

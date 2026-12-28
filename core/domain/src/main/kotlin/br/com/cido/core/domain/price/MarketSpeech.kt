@@ -45,15 +45,30 @@ object MarketSpeech {
         put("uma", 1); put("duas", 2); put("tres", 3); put("catorze", 14); put("cento", 100)
     }
     private val space = Regex("""\s+""")
+    private val negativeNumber = Regex(
+        """(?<![\p{L}])-\s*(?:\d|zero|um|uma|dois|duas|tr[eê]s|quatro|cinco|seis|sete|oito|nove|dez)\b""",
+        RegexOption.IGNORE_CASE,
+    )
     private val amount = Regex("""(\d{1,6})(?:[.,](\d{1,2})|(?: rea(?:is|l))? e (\d{1,2})(?: centavos?)?)?(?: rea(?:is|l))?$""")
+    private val leadingAmount = Regex(
+        """^(\d{1,6}(?:[.,]\d{2}(?: rea(?:is|l))?|(?: rea(?:is|l))? e \d{1,2}(?: centavos?)?| rea(?:is|l)))(?=\s|$)(?!\s*(?:kg|quilos?|g|gramas?|ml|l|litros?)\b)""",
+    )
+    private val leadingCurrencyAmount = Regex(
+        """^(\d{1,6}(?:[.,]\d{1,2}|(?: rea(?:is|l))? e \d{1,2}(?: centavos?)?)?(?: rea(?:is|l))?)(?=\s|$)(?!\s*(?:kg|quilos?|g|gramas?|ml|l|litros?)\b)""",
+    )
+    private val hasLeadingCurrencySymbol = Regex(
+        """^(?:cido\s+)?(?:(?:anot[ae]|coloca|adiciona|inclui)(?:\s+a[ií])?\s+)?r?\$\s*\d""",
+        RegexOption.IGNORE_CASE,
+    )
     private val weight = Regex("""^(\d{1,4}(?:[.,]\d{1,3})?)\s*(kg|quilos?|g|gramas?) (?:de )?(.+)$""")
-    private val count = Regex("""^(\d{1,3}) (?:unidades? de )?(.+)$""")
+    private val count = Regex("""^(\d{1,3}) (?:(?:unidades?|pacotes?|caixas?|latas?|garrafas?|sacos?) (?:de )?)?(.+)$""")
     private val prefix = Regex("""^(?:cido )?(?:(?:anot[ae]|coloca|adiciona|inclui)(?: aí| ai)? )?""")
 
     fun key(text: String) = PtBrNormalizer.stripAccents(text.lowercase()).trim().replace(space, " ")
 
     fun normalize(raw: String): String {
         val words = raw.lowercase().replace(Regex("""r?\$"""), " ")
+            .replace('-', ' ')
             .replace(Regex("""[.,](?!\d)|[?!;:]"""), " ").trim().replace(space, " ")
             .replace(prefix, "").replace("meio quilo", "500 g").replace("meia dúzia", "6 un")
             .replace(Regex("""\b(?:uma )?d[úu]zia\b"""), "12 un").split(' ')
@@ -81,6 +96,7 @@ object MarketSpeech {
     }
 
     fun money(raw: String): Long? {
+        if (negativeNumber.containsMatchIn(raw)) return null
         val match = amount.matchEntire(normalize(raw)) ?: return null
         val (whole, fraction, spoken) = match.destructured
         return (whole.toLong() * 100 + (spoken.toLongOrNull() ?: fraction.padEnd(2, '0').toLong()))
@@ -88,7 +104,7 @@ object MarketSpeech {
     }
 
     fun parse(raw: String): SpokenItem? {
-        if (raw.length > 400 || '-' in raw) return null
+        if (raw.length > 400 || negativeNumber.containsMatchIn(raw)) return null
         var text = normalize(raw)
         val tiers = mapOf("clube" to PriceKind.CLUB, "atacado" to PriceKind.WHOLESALE,
             "cartão" to PriceKind.STORE_CARD, "cartao" to PriceKind.STORE_CARD, "varejo" to PriceKind.REGULAR)
@@ -108,12 +124,38 @@ object MarketSpeech {
         val bundle = lot.find(text)
         val perKg = kg.containsMatchIn(text)
         text = text.replace(each, "").replace(lot, "").replace(kg, "")
-        val price = amount.find(text) ?: return null
-        val cents = money(price.value) ?: return null
-        val before = text.take(price.range.first)
-        if (!before.endsWith(" ")) return null
-        val at = before.endsWith(" a ")
-        var title = before.trim().removeSuffix(" a").removeSuffix(" por").trim()
+
+        val trailingPrice = amount.find(text)
+        val trailingBefore = trailingPrice?.let { text.take(it.range.first) }
+        val trailingCents = trailingPrice?.takeIf { trailingBefore?.endsWith(" ") == true }?.value?.let(::money)
+
+        val cents: Long
+        val at: Boolean
+        var title: String
+        val leadingUnit: Boolean
+
+        if (trailingCents != null && trailingBefore != null) {
+            cents = trailingCents
+            at = trailingBefore.endsWith(" a ")
+            title = trailingBefore.trim().removeSuffix(" a").removeSuffix(" por").trim()
+            leadingUnit = false
+        } else {
+            val currencyFirst = hasLeadingCurrencySymbol.containsMatchIn(raw.trim())
+            val leadRegex = if (currencyFirst) leadingCurrencyAmount else leadingAmount
+            val leadMatch = leadRegex.find(text) ?: return null
+            cents = money(leadMatch.groupValues[1]) ?: return null
+            var rest = text.substring(leadMatch.range.last + 1).trim()
+            val leadEach = Regex("""^(?:cada(?: 1| unidade)?|a unidade|por unidade)\s+""")
+            leadingUnit = leadEach.containsMatchIn(rest)
+            rest = rest.replace(leadEach, "")
+            val leadKg = Regex("""^(?:o |por |/)?(?:quilo|kg)\s+""")
+            if (leadKg.containsMatchIn(rest)) {
+                rest = rest.replace(leadKg, "")
+            }
+            at = false
+            title = rest.trim().removePrefix("por ").removePrefix("de ").trim()
+        }
+
         var quantity = 1000L
         val weightMatch = weight.matchEntire(title)
         if (weightMatch != null) {
@@ -142,7 +184,7 @@ object MarketSpeech {
             name.endsWith(" de") || name.endsWith(" por")) return null
         val basis = when {
             bundle != null -> PriceBasis.LOT
-            unit || at || perKg || quantity == 1000L -> PriceBasis.EACH
+            unit || leadingUnit || at || perKg || quantity == 1000L -> PriceBasis.EACH
             else -> PriceBasis.ASK
         }
         return SpokenItem(title.replaceFirstChar { it.uppercase() }, quantity, cents,
