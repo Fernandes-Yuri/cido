@@ -23,7 +23,8 @@ import br.com.cido.core.designsystem.components.CidoSurfaceCard
 import br.com.cido.core.designsystem.theme.*
 import br.com.cido.ui.onboarding.AppearanceStudioScreen
 import br.com.cido.ui.onboarding.appearance
-import br.com.cido.ui.state.CidoAppState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.cido.ui.state.CofreViewModel
 
 private enum class Section(val title: String, val icon: ImageVector) {
     STYLE("Estúdio de Aparência", CidoIcons.Summary),
@@ -36,28 +37,31 @@ private enum class Section(val title: String, val icon: ImageVector) {
 
 @Composable
 fun CofreScreen(
-    appState: CidoAppState,
+    viewModel: CofreViewModel,
     profile: LocalProfileEntity,
     openBackup: Boolean,
     consumeBackup: () -> Unit,
 ) {
-    var section by rememberSaveable { mutableStateOf(if (openBackup) Section.BACKUP else null) }
+    val activeSectionName by viewModel.activeSectionName.collectAsStateWithLifecycle()
+    val section = remember(activeSectionName) {
+        activeSectionName?.let { name -> Section.entries.firstOrNull { it.name == name } }
+    }
     LaunchedEffect(openBackup) {
         if (openBackup) {
-            section = Section.BACKUP
+            viewModel.setActiveSectionName(Section.BACKUP.name)
             consumeBackup()
         }
     }
-    val back = { section = null }
+    val back = { viewModel.setActiveSectionName(null) }
     BackHandler(enabled = section != null, onBack = back)
     when (section) {
-        Section.TUTORIALS -> TutorialCenter(appState, back)
-        Section.STYLE -> AppearanceStudioScreen(appState, profile, back)
-        Section.CATEGORIES_RULES -> CategoriesAndRulesScreen(appState, back)
-        Section.BACKUP -> BackupScreen(appState, back)
-        Section.BANKS -> BanksScreen(appState, profile, back)
-        Section.SECURITY -> SecurityScreen(appState, profile, back)
-        null -> VaultHub(appState, profile) { section = it }
+        Section.TUTORIALS -> TutorialCenter(viewModel, back)
+        Section.STYLE -> AppearanceStudioScreen(viewModel, profile, back)
+        Section.CATEGORIES_RULES -> CategoriesAndRulesScreen(viewModel, back)
+        Section.BACKUP -> BackupScreen(viewModel, back)
+        Section.BANKS -> BanksScreen(viewModel, profile, back)
+        Section.SECURITY -> SecurityScreen(viewModel, profile, back)
+        null -> VaultHub(viewModel, profile) { viewModel.setActiveSectionName(it.name) }
     }
 }
 
@@ -70,10 +74,11 @@ internal fun VaultHeading(title: String, back: () -> Unit) {
 }
 
 @Composable
-private fun VaultHub(appState: CidoAppState, profile: LocalProfileEntity, open: (Section) -> Unit) {
-    val history by appState.backupHistory.collectAsState(initial = emptyList())
-    val connected by appState.isGoogleDriveConnected.collectAsState()
-    val banks by appState.notificationAllowlist.collectAsState(initial = emptyList())
+private fun VaultHub(viewModel: CofreViewModel, profile: LocalProfileEntity, open: (Section) -> Unit) {
+    val history by viewModel.backupHistory.collectAsStateWithLifecycle(initialValue = emptyList())
+    val connected by viewModel.isGoogleDriveConnected.collectAsStateWithLifecycle()
+    val banks by viewModel.notificationAllowlist.collectAsStateWithLifecycle(initialValue = emptyList())
+    val search by viewModel.searchQuery.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var granted by remember { mutableStateOf(false) }
@@ -95,7 +100,6 @@ private fun VaultHub(appState: CidoAppState, profile: LocalProfileEntity, open: 
         else -> "Captura ativa · $count apps"
     }
     val appearance = profile.appearance()
-    var search by rememberSaveable { mutableStateOf("") }
     val entries = Section.entries.filter {
         br.com.cido.core.domain.price.MarketSpeech.key(it.title).contains(br.com.cido.core.domain.price.MarketSpeech.key(search))
     }
@@ -112,16 +116,16 @@ private fun VaultHub(appState: CidoAppState, profile: LocalProfileEntity, open: 
                     Text("Saúde do cofre", style = CidoTextStyles.title)
                 }
                 Text("Criptografia ativa no aparelho", color = CidoTheme.semantics.income)
-                Text(lastCopy?.let { "Última cópia · ${CidoAppState.formatShortDatePtBr(it.createdAt)}" }
+                Text(lastCopy?.let { "Última cópia · ${br.com.cido.ui.state.CidoUiFormatters.formatShortDatePtBr(it.createdAt)}" }
                     ?: "Nenhuma cópia no histórico recente", style = CidoTextStyles.body)
                 HorizontalDivider(color = CidoTheme.neutrals.borderHairline)
                 Text("$drive  ·  $capture", style = CidoTextStyles.label, color = CidoTheme.neutrals.textSecondary)
             }
         }
         item {
-            OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true,
+            OutlinedTextField(search, { viewModel.setSearchQuery(it) }, Modifier.fillMaxWidth(), singleLine = true,
                 label = { Text("Buscar no Cofre") }, trailingIcon = {
-                    if (search.isNotEmpty()) TextButton({ search = "" }) { Text("Limpar") }
+                    if (search.isNotEmpty()) TextButton({ viewModel.setSearchQuery("") }) { Text("Limpar") }
                 })
         }
         item {

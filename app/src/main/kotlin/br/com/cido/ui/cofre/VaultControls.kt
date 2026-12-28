@@ -31,7 +31,7 @@ import br.com.cido.core.designsystem.theme.CidoSpacing
 import br.com.cido.core.designsystem.theme.CidoTextStyles
 import br.com.cido.core.designsystem.theme.CidoTheme
 import br.com.cido.core.vault.format.VaultPasswordPolicy
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CofreViewModel
 import br.com.cido.vault.AutoSchedule
 import br.com.cido.vault.Frequency
 import br.com.cido.vault.Schedule
@@ -132,7 +132,7 @@ internal fun CofreHelp(label: String, details: String) {
 }
 
 @Composable
-internal fun AutoBackupSettings(appState: CidoAppState, connected: Boolean) {
+internal fun AutoBackupSettings(viewModel: CofreViewModel, connected: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var active by remember { mutableStateOf(AutoSchedule.read(context)) }
@@ -140,7 +140,7 @@ internal fun AutoBackupSettings(appState: CidoAppState, connected: Boolean) {
     var askPassword by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     val notifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (!granted) appState.showMessage("Sem avisos. Confira o resultado no Cofre.")
+        if (!granted) viewModel.showMessage("Sem avisos. Confira o resultado no Cofre.")
     }
     val tree = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
@@ -162,7 +162,7 @@ internal fun AutoBackupSettings(appState: CidoAppState, connected: Boolean) {
                 }
             } catch (_: Exception) {
                 active = AutoSchedule.read(context)
-                appState.showMessage("Não foi possível salvar. Confira o agendamento e tente novamente.")
+                viewModel.showMessage("Não foi possível salvar. Confira o agendamento e tente novamente.")
             } finally {
                 password?.fill('\u0000')
                 saving = false

@@ -33,7 +33,7 @@ import br.com.cido.core.domain.price.ProductPriceHistoryMatcher
 import br.com.cido.core.domain.price.ProductPriceSummary
 import br.com.cido.core.domain.price.ProductStoreRanking
 import br.com.cido.core.domain.price.StoreLeaderboardEntry
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CidoUiFormatters
 
 enum class MarketSubTab(val label: String) {
     HISTORY("Histórico"),
@@ -242,7 +242,7 @@ private fun PriceHistorySummaryCard(summary: ProductPriceSummary, hideBalances: 
             val comparison = summary.comparison
             comparison.referencePriceCents?.let { reference ->
                 val store = comparison.referenceStoreName ?: "Referência"
-                val date = comparison.referenceDateEpochMs?.let { CidoAppState.formatShortDatePtBr(it) }
+                val date = comparison.referenceDateEpochMs?.let { CidoUiFormatters.formatShortDatePtBr(it) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         listOfNotNull(store, date).joinToString(" · "),
@@ -331,7 +331,7 @@ private fun ProductStoreRankingCard(ranking: ProductStoreRanking, hideBalances: 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(sp.storeDisplayName, style = CidoTextStyles.body, color = neutrals.textPrimary)
                     Text(
-                        "Última em ${CidoAppState.formatShortDatePtBr(sp.lastRecordedAtEpochMs)}",
+                        "Última em ${CidoUiFormatters.formatShortDatePtBr(sp.lastRecordedAtEpochMs)}",
                         style = CidoTextStyles.label,
                         color = neutrals.textSecondary,
                     )
@@ -419,7 +419,7 @@ private fun InflationItemCard(item: ProductInflationItem, hideBalances: Boolean,
                 color = neutrals.textSecondary,
             )
             Text(
-                CidoAppState.formatShortDatePtBr(item.latestRecordedAtEpochMs),
+                CidoUiFormatters.formatShortDatePtBr(item.latestRecordedAtEpochMs),
                 style = CidoTextStyles.label,
                 color = neutrals.textSecondary,
             )

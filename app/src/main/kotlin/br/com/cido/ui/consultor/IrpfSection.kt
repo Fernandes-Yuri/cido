@@ -21,7 +21,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +61,7 @@ import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.core.domain.tax.TaxYearProfileInput
 import br.com.cido.reporting.OfflinePdfReportRenderer
 import br.com.cido.reporting.SharedReportFiles
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.ConsultorViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,7 +70,7 @@ import kotlinx.coroutines.withContext
 internal fun LazyListScope.irpfItems(
     taxYear: Int,
     onSelectTaxYear: (Int) -> Unit,
-    appState: CidoAppState,
+    appState: ConsultorViewModel,
     categories: List<CategoryEntity>,
     accounts: List<AccountEntity>,
     hideBalances: Boolean,
@@ -101,7 +101,7 @@ internal fun LazyListScope.irpfItems(
 @Composable
 private fun IrpfContentCard(
     taxYear: Int,
-    appState: CidoAppState,
+    appState: ConsultorViewModel,
     categories: List<CategoryEntity>,
     accounts: List<AccountEntity>,
     hideBalances: Boolean,
@@ -110,10 +110,10 @@ private fun IrpfContentCard(
     val scope = rememberCoroutineScope()
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
-    val storedProfile by appState.observeTaxYearProfile(taxYear).collectAsState(initial = null)
+    val storedProfile by appState.observeTaxYearProfile(taxYear).collectAsStateWithLifecycle(initialValue = null)
     val transactions by remember(appState, taxYear) {
         appState.observeYearTransactions(taxYear)
-    }.collectAsState(initial = emptyList())
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val yearTxs = remember(transactions, taxYear) {
         transactions.filter { tx ->

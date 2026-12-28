@@ -49,7 +49,7 @@ import br.com.cido.core.domain.model.AccountType
 import br.com.cido.core.domain.model.CategoryKind
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.ui.contas.formatAccountLabel
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CidoUiFormatters
 import java.time.LocalDate
 import java.time.ZoneOffset
 
@@ -451,7 +451,7 @@ fun InvoicesOverviewSection(
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    "${tx.counterpartyRaw} • ${PtBrNormalizer.formatMoneyCents(tx.amountCents)} • ${CidoAppState.formatShortDatePtBr(tx.occurredAtEpochMs)}",
+                                    "${tx.counterpartyRaw} • ${PtBrNormalizer.formatMoneyCents(tx.amountCents)} • ${CidoUiFormatters.formatShortDatePtBr(tx.occurredAtEpochMs)}",
                                     style = CidoTextStyles.label,
                                 )
                             }

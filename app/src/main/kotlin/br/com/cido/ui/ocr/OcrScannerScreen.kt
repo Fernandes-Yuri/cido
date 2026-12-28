@@ -61,7 +61,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -121,7 +121,8 @@ import br.com.cido.core.domain.receipt.NfceQrCodeParser
 import br.com.cido.core.domain.receipt.ParsedFullReceipt
 import br.com.cido.core.domain.receipt.ParsedNfceQrCode
 import br.com.cido.core.domain.receipt.ParsedReceiptLineItem
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CidoUiFormatters
+import br.com.cido.ui.state.MarketScannerViewModel
 import br.com.cido.ui.state.PriceHistoryContext
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -149,12 +150,13 @@ private enum class ScannerMode(val label: String) {
  */
 @Composable
 fun OcrScannerScreen(
-    appState: CidoAppState,
-    categories: List<CategoryEntity>,
+    viewModel: MarketScannerViewModel,
     ocrPreference: OcrPricePreference,
     defaultPriceWindow: PriceComparisonWindow = PriceComparisonWindow.LAST_PURCHASE,
     hideBalances: Boolean = false,
     initialReceipt: Boolean = false,
+    receiptTargetTxId: String? = null,
+    onSelectReceiptTargetTxId: (String?) -> Unit = {},
     onCart: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -183,11 +185,12 @@ fun OcrScannerScreen(
         }
     }
 
-    val openSession by appState.openShoppingSession.collectAsState(initial = null)
+    val categories by viewModel.categories.collectAsStateWithLifecycle(initialValue = emptyList())
+    val openSession by viewModel.openShoppingSession.collectAsStateWithLifecycle(initialValue = null)
     val sessionItemsFlow = remember(openSession?.id) {
-        openSession?.id?.let { appState.observeShoppingItems(it) } ?: flowOf(emptyList())
+        openSession?.id?.let { viewModel.observeShoppingItems(it) } ?: flowOf(emptyList())
     }
-    val sessionItems by sessionItemsFlow.collectAsState(initial = emptyList())
+    val sessionItems by sessionItemsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
 
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
     val textRecognizer = remember {
@@ -200,9 +203,12 @@ fun OcrScannerScreen(
                 .build(),
         )
     }
-    var purchase by remember { mutableStateOf(appState.receiptTarget.also { appState.receiptTarget = null }) }
+    var purchase by remember { mutableStateOf<br.com.cido.core.data.repository.Purchase?>(null) }
+    LaunchedEffect(receiptTargetTxId) {
+        purchase = receiptTargetTxId?.let { viewModel.loadPurchase(it) }
+    }
     var scannerMode by remember {
-        mutableStateOf(if (purchase != null || initialReceipt) ScannerMode.FULL_RECEIPT else ScannerMode.SHELF_LABEL)
+        mutableStateOf(if (receiptTargetTxId != null || initialReceipt) ScannerMode.FULL_RECEIPT else ScannerMode.SHELF_LABEL)
     }
     var cameraProviderRef by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
@@ -229,7 +235,7 @@ fun OcrScannerScreen(
     }
 
     LaunchedEffect(Unit) {
-        historyContext = appState.loadPriceHistoryContext()
+        historyContext = viewModel.loadPriceHistoryContext()
     }
 
     DisposableEffect(Unit) {
@@ -682,7 +688,7 @@ fun OcrScannerScreen(
 
     if (showConfirmationSheet && parseResult != null) {
         OcrConfirmationDialog(
-            appState = appState,
+            viewModel = viewModel,
             parseResult = parseResult!!,
             shelfDraft = shelfDraft,
             historyContext = historyContext,
@@ -691,8 +697,8 @@ fun OcrScannerScreen(
             hideBalances = hideBalances,
             onSaveAlias = { sourceKey, targetKey, relation, brandNorm ->
                 scope.launch {
-                    appState.saveProductAlias(sourceKey, targetKey, relation, brandNorm)
-                    historyContext = appState.loadPriceHistoryContext()
+                    viewModel.saveProductAlias(sourceKey, targetKey, relation, brandNorm)
+                    historyContext = viewModel.loadPriceHistoryContext()
                 }
             },
             onDismiss = { showConfirmationSheet = false },
@@ -704,8 +710,8 @@ fun OcrScannerScreen(
             onAddToCart = { label, unitPriceCents, quantityMilli, priceKind, minQtyMilli, identity ->
                 showConfirmationSheet = false
                 scope.launch {
-                    val sessionId = appState.getOrCreateOpenShoppingSession(openSession?.storeName)
-                    appState.addShoppingSessionItem(
+                    val sessionId = viewModel.getOrCreateOpenShoppingSession(openSession?.storeName)
+                    viewModel.addShoppingSessionItem(
                         sessionId = sessionId,
                         label = label,
                         unitPriceCents = unitPriceCents,
@@ -717,7 +723,7 @@ fun OcrScannerScreen(
                         originalKey = shelfDraft?.identity?.canonicalProductKey,
                         nameEdited = shelfDraft?.let { label != it.productName || identity.brandRaw != it.identity.brandRaw } == true,
                     )
-                    historyContext = appState.loadPriceHistoryContext()
+                    historyContext = viewModel.loadPriceHistoryContext()
                     localFeedback = "\"$label\" no cupom. Leia outra etiqueta ou toque em Revisar."
                 }
             },
@@ -728,12 +734,20 @@ fun OcrScannerScreen(
         val target = purchase
         if (target != null) {
             br.com.cido.ui.extrato.ReconciliationDialog(
-                appState, target, parsedFullReceipt!!, parsedNfceQr?.accessKey, hideBalances,
-                close = { showReceiptReviewSheet = false }, applied = onDismiss,
+                purchase = target,
+                original = parsedFullReceipt!!,
+                key = parsedNfceQr?.accessKey,
+                masked = hideBalances,
+                onApplyReceipt = viewModel::applyReceiptToPurchase,
+                close = { showReceiptReviewSheet = false },
+                applied = onDismiss,
             )
         } else FullReceiptReviewSheet(
-            appState = appState,
-            choose = { purchase = it },
+            viewModel = viewModel,
+            choose = { selectedPurchase ->
+                purchase = selectedPurchase
+                onSelectReceiptTargetTxId(selectedPurchase.session.transactionId)
+            },
             receipt = parsedFullReceipt!!,
             qrCode = parsedNfceQr,
             categories = categories,
@@ -744,7 +758,7 @@ fun OcrScannerScreen(
             onImport = { storeName, items, totalCents, catId, subId ->
                 showReceiptReviewSheet = false
                 scope.launch {
-                    val ok = appState.importFullReceiptItems(
+                    val ok = viewModel.importFullReceiptItems(
                         storeName = storeName,
                         items = items,
                         totalCents = totalCents,
@@ -755,7 +769,7 @@ fun OcrScannerScreen(
                         occurredAtEpochMs = parsedFullReceipt?.occurredAtEpochMs,
                     )
                     if (ok) {
-                        historyContext = appState.loadPriceHistoryContext()
+                        historyContext = viewModel.loadPriceHistoryContext()
                         onDismiss()
                     }
                 }
@@ -767,7 +781,7 @@ fun OcrScannerScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun FullReceiptReviewSheet(
-    appState: CidoAppState,
+    viewModel: MarketScannerViewModel,
     choose: (br.com.cido.core.data.repository.Purchase) -> Unit,
     receipt: ParsedFullReceipt,
     qrCode: ParsedNfceQrCode?,
@@ -816,7 +830,7 @@ private fun FullReceiptReviewSheet(
             if (choosing) {
                 val scope = rememberCoroutineScope()
                 var sessions by remember { mutableStateOf<List<br.com.cido.core.data.local.entity.ShoppingSessionEntity>>(emptyList()) }
-                LaunchedEffect(Unit) { sessions = appState.purchaseEditor.recent() }
+                LaunchedEffect(Unit) { sessions = viewModel.recentPurchases() }
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = { choosing = false },
                     title = { Text("Compras recentes") },
@@ -825,9 +839,9 @@ private fun FullReceiptReviewSheet(
                             if (sessions.isEmpty()) Text("Nenhuma compra encontrada.")
                             sessions.forEach { session ->
                                 TextButton(onClick = {
-                                    scope.launch { session.transactionId?.let { appState.purchaseEditor.load(it) }?.let(choose) }
+                                    scope.launch { session.transactionId?.let { viewModel.loadPurchase(it) }?.let(choose) }
                                 }) {
-                                    Text(CidoAppState.formatShortDatePtBr(session.startedAt) + " · " +
+                                    Text(CidoUiFormatters.formatShortDatePtBr(session.startedAt) + " · " +
                                         session.storeName.orEmpty() + " · " +
                                         PtBrNormalizer.formatMoneyCents(session.totalCents, masked = hideBalances))
                                 }
@@ -1061,7 +1075,7 @@ private fun CameraPermissionRationale(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun OcrConfirmationDialog(
-    appState: CidoAppState,
+    viewModel: MarketScannerViewModel,
     parseResult: OcrPriceParseResult,
     shelfDraft: ShelfLabelDraft?,
     historyContext: PriceHistoryContext,
@@ -1092,7 +1106,7 @@ private fun OcrConfirmationDialog(
     var confirmed by remember(parseResult) { mutableStateOf(false) }
     LaunchedEffect(shelfDraft) {
         val draft = shelfDraft ?: return@LaunchedEffect
-        val learned = appState.learnedProduct(draft.identity.canonicalProductKey) ?: return@LaunchedEffect
+        val learned = viewModel.learnedProduct(draft.identity.canonicalProductKey) ?: return@LaunchedEffect
         if (labelText == draft.productName && brandText == draft.brand.orEmpty()) {
             labelText = learned.displayTitle
             brandText = learned.brandDisplay.orEmpty()

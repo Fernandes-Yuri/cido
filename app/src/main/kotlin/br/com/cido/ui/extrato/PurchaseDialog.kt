@@ -14,7 +14,6 @@ import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.price.ProductIdentityParser
 import br.com.cido.core.domain.price.ProductNameConfidence
 import br.com.cido.core.domain.receipt.ParsedFullReceipt
-import br.com.cido.ui.state.CidoAppState
 import java.math.BigDecimal
 import kotlinx.coroutines.launch
 
@@ -26,7 +25,12 @@ private fun milli(text: String) = runCatching {
 
 @Composable
 internal fun PurchaseDialog(
-    app: CidoAppState, initial: Purchase, masked: Boolean, close: () -> Unit, scan: () -> Unit,
+    initial: Purchase,
+    masked: Boolean,
+    onChangePurchase: suspend (Purchase, String?, PurchaseEdit?) -> Unit,
+    onReloadPurchase: suspend (String) -> Purchase?,
+    close: () -> Unit,
+    onSyncReceipt: (String) -> Unit,
 ) {
     var purchase by remember(initial) { mutableStateOf(initial) }
     val session = purchase.session
@@ -41,9 +45,8 @@ internal fun PurchaseDialog(
         busy = true
         scope.launch {
             try {
-                app.purchaseEditor.change(purchase, target?.id, edit)
-                app.refreshPurchaseWidget()
-                purchase = requireNotNull(app.purchaseEditor.load(requireNotNull(session.transactionId)))
+                onChangePurchase(purchase, target?.id, edit)
+                purchase = requireNotNull(onReloadPurchase(requireNotNull(session.transactionId)))
                 editing = false
                 error = false
             } catch (_: Exception) {
@@ -70,7 +73,11 @@ internal fun PurchaseDialog(
                     "DISCREPANCY" -> "Divergência na nota"
                     else -> "Sem conciliação"
                 })
-                Button(onClick = { app.receiptTarget = purchase; close(); scan() }) { Text("Sincronizar com nota fiscal") }
+                Button(onClick = {
+                    val txId = session.transactionId
+                    close()
+                    if (txId != null) onSyncReceipt(txId)
+                }) { Text("Sincronizar com nota fiscal") }
                 TextButton(onClick = { target = null; editing = true }) { Text("Adicionar item manualmente") }
                 purchase.items.forEach { item ->
                     HorizontalDivider()
@@ -97,8 +104,13 @@ private fun stateLabel(state: String) = when (state) {
 
 @Composable
 internal fun ReconciliationDialog(
-    app: CidoAppState, purchase: Purchase, original: ParsedFullReceipt, key: String?, masked: Boolean,
-    close: () -> Unit, applied: () -> Unit,
+    purchase: Purchase,
+    original: ParsedFullReceipt,
+    key: String?,
+    masked: Boolean,
+    onApplyReceipt: suspend (Purchase, ParsedFullReceipt, String?) -> Unit,
+    close: () -> Unit,
+    applied: () -> Unit,
 ) {
     var receipt by remember(original) { mutableStateOf(original) }
     val matches = remember(receipt) { purchase.preview(receipt) }
@@ -161,8 +173,7 @@ internal fun ReconciliationDialog(
                     busy = true
                     scope.launch {
                         try {
-                            app.purchaseEditor.applyReceipt(purchase, receipt, key)
-                            app.refreshPurchaseWidget()
+                            onApplyReceipt(purchase, receipt, key)
                             applied()
                         } catch (_: Exception) {
                             error = true

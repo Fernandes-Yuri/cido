@@ -27,7 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,17 +50,18 @@ import br.com.cido.core.domain.notification.BrazilianBankCatalog
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.nls.NlsDiagnosticEvent
 import br.com.cido.nls.NlsEventOutcome
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CidoUiFormatters
+import br.com.cido.ui.state.CofreViewModel
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun BanksScreen(appState: CidoAppState, profile: LocalProfileEntity, back: () -> Unit) {
+internal fun BanksScreen(appState: CofreViewModel, profile: LocalProfileEntity, back: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
-    val allowlist by appState.notificationAllowlist.collectAsState(initial = emptyList())
+    val allowlist by appState.notificationAllowlist.collectAsStateWithLifecycle(initialValue = emptyList())
     var showAddAppDialog by remember { mutableStateOf(false) }
     var showNlsDiagSheet by remember { mutableStateOf(false) }
     var nlsDiagEvents by remember { mutableStateOf<List<NlsDiagnosticEvent>>(emptyList()) }
@@ -321,7 +322,7 @@ internal fun BanksScreen(appState: CidoAppState, profile: LocalProfileEntity, ba
                                             color = badgeColor,
                                         )
                                         Text(
-                                            CidoAppState.formatShortDatePtBr(ev.timestampMs),
+                                            CidoUiFormatters.formatShortDatePtBr(ev.timestampMs),
                                             style = CidoTextStyles.monoMeta,
                                             color = neutrals.textSecondary,
                                         )

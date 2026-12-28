@@ -25,7 +25,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import br.com.cido.core.designsystem.components.CidoIcons
 import br.com.cido.core.domain.json.SeenTutorialsJson
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CofreViewModel
+import br.com.cido.ui.state.SessionCoordinator
 import kotlinx.coroutines.launch
 
 internal enum class Guide(val title: String, vararg val steps: String) {
@@ -72,7 +73,7 @@ internal fun Modifier.guideTarget(label: String) = composed {
 
 @Composable
 internal fun GuidedStart(
-    app: CidoAppState, json: String, enabled: Boolean, home: () -> Unit, content: @Composable () -> Unit,
+    sessionCoordinator: SessionCoordinator, json: String, enabled: Boolean, home: () -> Unit, content: @Composable () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val tour = remember { Walkthrough() }
@@ -82,7 +83,7 @@ internal fun GuidedStart(
     var choosing by remember(unseen) { mutableStateOf(unseen) }
     fun choose(vararg steps: Pair<String, String>) {
         choosing = false
-        scope.launch { app.markTutorial(CHOICE) }
+        scope.launch { sessionCoordinator.markTutorial(CHOICE) }
         if (steps.isNotEmpty()) home()
         tour.steps = steps.toList()
     }
@@ -143,12 +144,12 @@ internal fun GuidedStart(
 }
 
 @Composable
-internal fun TutorialCenter(app: CidoAppState, back: () -> Unit) {
+internal fun TutorialCenter(viewModel: CofreViewModel, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item { VaultHeading("Tutoriais e primeiros passos", back) }
         item {
-            Button(onClick = { scope.launch { app.markTutorial(null); back() } }) {
+            Button(onClick = { scope.launch { viewModel.markTutorial(null); back() } }) {
                 Text("Rever dicas de primeiro uso")
             }
         }

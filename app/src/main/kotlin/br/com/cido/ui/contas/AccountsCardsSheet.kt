@@ -12,12 +12,12 @@ import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.domain.model.AccountType
 import br.com.cido.core.designsystem.components.CidoSurfaceCard
 import br.com.cido.core.designsystem.theme.*
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.ResumoViewModel
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun AccountsCardsSheet(appState: CidoAppState, allAccounts: List<AccountEntity>, close: () -> Unit) {
+fun AccountsCardsSheet(viewModel: ResumoViewModel, allAccounts: List<AccountEntity>, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val neutrals = CidoTheme.neutrals
     var showAccountEditor by remember { mutableStateOf(false) }
@@ -74,7 +74,7 @@ fun AccountsCardsSheet(appState: CidoAppState, allAccounts: List<AccountEntity>,
                                 showAccountEditor = true
                             }) { Text("Editar") }
                             TextButton(onClick = {
-                                scope.launch { appState.setAccountArchived(account.id, !account.isArchived) }
+                                scope.launch { viewModel.setAccountArchived(account.id, !account.isArchived) }
                             }) { Text(if (account.isArchived) "Reativar" else "Arquivar") }
                         }
                     }
@@ -97,7 +97,7 @@ fun AccountsCardsSheet(appState: CidoAppState, allAccounts: List<AccountEntity>,
                 editingAccount = null
                 scope.launch {
                     runCatching {
-                        appState.saveAccount(
+                        viewModel.saveAccount(
                             existingId = targetId,
                             name = name,
                             accountType = type,
@@ -111,7 +111,7 @@ fun AccountsCardsSheet(appState: CidoAppState, allAccounts: List<AccountEntity>,
                             closingDayGoesToNextInvoice = closingGoesNext,
                         )
                     }.onFailure { err ->
-                        appState.showMessage(err.message ?: "Não foi possível salvar a conta.")
+                        viewModel.showMessage(err.message ?: "Não foi possível salvar a conta.")
                     }
                 }
             },

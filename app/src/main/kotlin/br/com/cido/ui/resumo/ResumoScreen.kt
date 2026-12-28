@@ -44,7 +44,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -84,7 +84,8 @@ import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.report.FinancialReportBuilder
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CidoUiFormatters
+import br.com.cido.ui.state.ResumoViewModel
 import java.time.YearMonth
 import br.com.cido.core.domain.model.AdaptiveMetrics
 import br.com.cido.core.domain.model.MonthTotals
@@ -97,45 +98,82 @@ fun ResumoScreen(
     onScan: () -> Unit,
     onImport: () -> Unit,
     onReview: () -> Unit,
-    appState: CidoAppState,
+    viewModel: ResumoViewModel,
     yearMonth: String,
     hideBalances: Boolean,
     flagSecureEnabled: Boolean,
-    categories: List<CategoryEntity>,
-    transactions: List<TransactionEntity>,
-    budgets: List<BudgetEntity>,
-    goals: List<GoalEntity>,
-    accounts: List<AccountEntity> = emptyList(),
-    installmentPlans: List<InstallmentPlanEntity> = emptyList(),
-    installmentEntries: List<InstallmentEntryEntity> = emptyList(),
-    recurringBills: List<RecurringBillEntity> = emptyList(),
-    recurringOccurrences: List<RecurringOccurrenceEntity> = emptyList(),
     onNewInstallment: () -> Unit = {},
-    onMarkInvoicePaid: (String, String?) -> Unit = { _, _ -> },
-    onReconcileInstallment: (String, String) -> Unit = { _, _ -> },
-    onEditFutureInstallments: (String, Long) -> Unit = { _, _ -> },
-    onCancelFutureInstallments: (String) -> Unit = {},
     onNewRecurringBill: () -> Unit = {},
     onEditRecurringBill: (RecurringBillEntity) -> Unit = {},
-    onTogglePauseRecurringBill: (RecurringBillEntity) -> Unit = {},
-    onEndRecurringBill: (RecurringBillEntity) -> Unit = {},
-    onPayRecurringOccurrence: (String, String?) -> Unit = { _, _ -> },
-    openDuplicatesCount: Int,
-    openShoppingSession: ShoppingSessionEntity? = null,
-    openShoppingItems: List<ShoppingSessionItemEntity> = emptyList(),
     onContinueShoppingList: () -> Unit = {},
     onReviewShoppingList: () -> Unit = {},
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onToggleHideBalances: () -> Unit,
     onOpenDuplicates: () -> Unit,
-    onSaveBudget: (String, Long) -> Unit,
-    onDeleteBudget: (String) -> Unit,
-    onCreateGoal: (String, Long) -> Unit,
-    onUpdateGoal: (GoalEntity, String, Long) -> Unit,
-    onDeleteGoal: (String) -> Unit,
-    onContributeGoal: (GoalEntity, Long) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    val accounts by viewModel.allAccounts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val categories by viewModel.categories.collectAsStateWithLifecycle(initialValue = emptyList())
+    val transactions by remember(viewModel, yearMonth) {
+        viewModel.observeMonthWindowTransactions(yearMonth)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val budgets by remember(viewModel, yearMonth) {
+        viewModel.observeBudgets(yearMonth)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val goals by viewModel.goals.collectAsStateWithLifecycle(initialValue = emptyList())
+    val installmentPlans by viewModel.installmentPlans.collectAsStateWithLifecycle(initialValue = emptyList())
+    val installmentEntries by viewModel.installmentEntries.collectAsStateWithLifecycle(initialValue = emptyList())
+    val recurringBills by viewModel.recurringBills.collectAsStateWithLifecycle(initialValue = emptyList())
+    val recurringOccurrences by viewModel.recurringOccurrences.collectAsStateWithLifecycle(initialValue = emptyList())
+    val openDuplicates by viewModel.openDuplicates.collectAsStateWithLifecycle(initialValue = emptyList())
+    val openDuplicatesCount = openDuplicates.size
+    val openShoppingSession by viewModel.openShoppingSession.collectAsStateWithLifecycle(initialValue = null)
+    val openShoppingItems by viewModel.openShoppingItems.collectAsStateWithLifecycle(initialValue = emptyList())
+    val onMarkInvoicePaid: (String, String?) -> Unit = { accId, txId ->
+        scope.launch { viewModel.markInvoicePaid(accId, yearMonth, txId) }
+    }
+    val onReconcileInstallment: (String, String) -> Unit = { entryId, txId ->
+        scope.launch { viewModel.reconcileInstallment(entryId, txId) }
+    }
+    val onEditFutureInstallments: (String, Long) -> Unit = { planId, cents ->
+        scope.launch { viewModel.updateFutureInstallments(planId, cents) }
+    }
+    val onCancelFutureInstallments: (String) -> Unit = { planId ->
+        scope.launch { viewModel.cancelFutureInstallments(planId) }
+    }
+    val onTogglePauseRecurringBill: (RecurringBillEntity) -> Unit = { bill ->
+        val next = if (bill.status == RecurrenceSeriesStatus.PAUSED.name) {
+            RecurrenceSeriesStatus.ACTIVE
+        } else {
+            RecurrenceSeriesStatus.PAUSED
+        }
+        scope.launch { viewModel.setRecurringBillStatus(bill.id, next) }
+    }
+    val onEndRecurringBill: (RecurringBillEntity) -> Unit = { bill ->
+        scope.launch { viewModel.setRecurringBillStatus(bill.id, RecurrenceSeriesStatus.ENDED) }
+    }
+    val onPayRecurringOccurrence: (String, String?) -> Unit = { occId, txId ->
+        scope.launch { viewModel.markRecurringOccurrencePaid(occId, txId) }
+    }
+    val onSaveBudget: (String, Long) -> Unit = { catId, limit ->
+        scope.launch { viewModel.saveBudget(catId, yearMonth, limit) }
+    }
+    val onDeleteBudget: (String) -> Unit = { budgetId ->
+        scope.launch { viewModel.deleteBudget(budgetId) }
+    }
+    val onCreateGoal: (String, Long) -> Unit = { name, target ->
+        scope.launch { viewModel.createGoal(name, target) }
+    }
+    val onUpdateGoal: (GoalEntity, String, Long) -> Unit = { goal, name, target ->
+        scope.launch { viewModel.updateGoal(goal, name, target) }
+    }
+    val onDeleteGoal: (String) -> Unit = { goalId ->
+        scope.launch { viewModel.deleteGoal(goalId) }
+    }
+    val onContributeGoal: (GoalEntity, Long) -> Unit = { goal, add ->
+        scope.launch { viewModel.contributeToGoal(goal, add) }
+    }
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
     val month = remember(yearMonth) { YearMonth.parse(yearMonth) }
@@ -175,9 +213,9 @@ fun ResumoScreen(
     }
     var basket by remember(month) { mutableStateOf<Long?>(null) }
     androidx.compose.runtime.LaunchedEffect(month, transactions, openShoppingSession) {
-        val sinceMs = CidoAppState.monthBoundsUtc(month.minusMonths(1)).first - FinancialReportBuilder.MAX_TZ_PADDING_MS
+        val sinceMs = CidoUiFormatters.monthBoundsUtc(month.minusMonths(1)).first - FinancialReportBuilder.MAX_TZ_PADDING_MS
         basket = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            AdaptiveMetrics.basketChange(appState.loadPriceHistoryContext(sinceEpochMs = sinceMs).history, month)
+            AdaptiveMetrics.basketChange(viewModel.loadPriceHistoryContext(sinceEpochMs = sinceMs).history, month)
         }
     }
     val freeBalance = remember(month, netBalance, recurringOccurrences, installmentEntries) {
@@ -204,9 +242,9 @@ fun ResumoScreen(
             },
         )
     }
-    val deductibleYearCents by remember(appState, month.year) {
-        appState.observeYearDeductibleTotalCents(month.year)
-    }.collectAsState(initial = 0L)
+    val deductibleYearCents by remember(viewModel, month.year) {
+        viewModel.observeYearDeductibleTotalCents(month.year)
+    }.collectAsStateWithLifecycle(initialValue = 0L)
     val metrics = AdaptiveMetrics.select(
         MonthTotals(month, totalIncome, totalExpense), previousExpense, elapsed,
         spentByCategory.values.maxOrNull() ?: 0L,
@@ -228,13 +266,12 @@ fun ResumoScreen(
 
     val layout = remember(profile.dashboardLayoutJson) { DashboardLayoutConfig.parse(profile.dashboardLayoutJson) }
     val complete = profile.experienceMode == ExperienceMode.COMPLETE.name
-    val scope = rememberCoroutineScope()
     var organizing by remember { mutableStateOf(false) }
     var managingAccounts by remember { mutableStateOf(false) }
-    if (managingAccounts) AccountsCardsSheet(appState, accounts) { managingAccounts = false }
+    if (managingAccounts) AccountsCardsSheet(viewModel, accounts) { managingAccounts = false }
     if (organizing) OrganizeDashboard(layout, { organizing = false }) { updated ->
         scope.launch {
-            appState.updateProfile { it.copy(dashboardLayoutJson = updated.toJson()) }
+            viewModel.updateProfile { it.copy(dashboardLayoutJson = updated.toJson()) }
             organizing = false
         }
     }
@@ -515,7 +552,7 @@ fun ResumoScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    "${categoryMap[tx.categoryId]?.name ?: "Outros"} • ${CidoAppState.formatShortDatePtBr(tx.occurredAtEpochMs)}",
+                                    "${categoryMap[tx.categoryId]?.name ?: "Outros"} • ${CidoUiFormatters.formatShortDatePtBr(tx.occurredAtEpochMs)}",
                                     style = CidoTextStyles.label,
                                     color = neutrals.textSecondary,
                                     maxLines = 1,
