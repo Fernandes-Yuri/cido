@@ -22,7 +22,9 @@ import br.com.cido.core.data.local.entity.TransactionEntity
 import br.com.cido.core.designsystem.components.*
 import br.com.cido.core.designsystem.theme.*
 import br.com.cido.core.domain.model.*
-import br.com.cido.ui.state.CidoAppState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.cido.ui.state.CidoUiFormatters
+import br.com.cido.ui.state.CofreViewModel
 import br.com.cido.ui.resumo.OrganizeDashboard
 import java.time.LocalTime
 import java.time.YearMonth
@@ -39,13 +41,13 @@ fun OnboardingScreen(
 }
 
 @Composable
-fun AppearanceStudioScreen(appState: CidoAppState, profile: LocalProfileEntity, close: () -> Unit) {
+fun AppearanceStudioScreen(appState: CofreViewModel, profile: LocalProfileEntity, close: () -> Unit) {
     BackHandler(onBack = close)
     val scope = rememberCoroutineScope()
-    val transactions by appState.transactions.collectAsState(initial = emptyList())
-    val selected by appState.selectedYearMonth.collectAsState()
+    val transactions by appState.transactions.collectAsStateWithLifecycle(initialValue = emptyList())
+    val selected = remember { CidoUiFormatters.currentYearMonthIso() }
     val month = remember(selected, transactions) {
-        val (start, end) = CidoAppState.monthBoundsUtc(YearMonth.parse(selected))
+        val (start, end) = CidoUiFormatters.monthBoundsUtc(YearMonth.parse(selected))
         transactions.filter { it.status == TransactionStatus.CONFIRMED.name && it.occurredAtEpochMs in start..end }
     }
     var organize by remember { mutableStateOf(false) }

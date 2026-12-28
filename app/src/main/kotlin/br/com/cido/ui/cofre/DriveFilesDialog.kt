@@ -21,7 +21,7 @@ import br.com.cido.core.designsystem.theme.CidoSpacing
 import br.com.cido.core.designsystem.theme.CidoTextStyles
 import br.com.cido.core.designsystem.theme.CidoTheme
 import br.com.cido.core.vault.provider.BackupRemoteRef
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CidoUiFormatters
 
 @Composable
 internal fun DriveFilesDialog(refs: List<BackupRemoteRef>, dismiss: () -> Unit, choose: (BackupRemoteRef) -> Unit) {
@@ -32,7 +32,7 @@ internal fun DriveFilesDialog(refs: List<BackupRemoteRef>, dismiss: () -> Unit, 
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs)) {
                 refs.forEach { ref ->
-                    val dateLabel = ref.modifiedAtEpochMs?.let(CidoAppState::formatShortDatePtBr) ?: "Data desconhecida"
+                    val dateLabel = ref.modifiedAtEpochMs?.let(CidoUiFormatters::formatShortDatePtBr) ?: "Data desconhecida"
                     val sizeKb = ref.byteSize?.let { "${it / 1024L} KB" }.orEmpty()
                     OutlinedButton(
                         onClick = {

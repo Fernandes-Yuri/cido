@@ -91,26 +91,43 @@ import br.com.cido.core.domain.price.ProductStoreRanking
 import br.com.cido.core.domain.price.StoreLeaderboardEntry
 import br.com.cido.core.domain.report.FinancialReportBuilder
 import br.com.cido.core.domain.tax.IrpfTaxTable
-import br.com.cido.ui.state.CidoAppState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.cido.ui.state.ConsultorViewModel
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ConsultorScreen(
-    transactions: List<TransactionEntity>,
-    appState: CidoAppState,
+    viewModel: ConsultorViewModel,
     yearMonth: String,
     hideBalances: Boolean,
     defaultPriceWindow: PriceComparisonWindow = PriceComparisonWindow.LAST_PURCHASE,
-    accounts: List<AccountEntity> = emptyList(),
-    categories: List<CategoryEntity>,
-    goals: List<GoalEntity> = emptyList(),
-    pendingRecurringCents: Long = 0L,
-    pendingInstallmentsCents: Long = 0L,
-    openDuplicatesCount: Int,
-    refreshKey: Int,
     assistantResetSignal: Int = 0,
     initialMarket: MarketSubTab? = null,
 ) {
+    val transactions by remember(viewModel, yearMonth) {
+        viewModel.observeSixMonthChartTransactions(yearMonth)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val accounts by viewModel.allAccounts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val categories by viewModel.categories.collectAsStateWithLifecycle(initialValue = emptyList())
+    val goals by viewModel.goals.collectAsStateWithLifecycle(initialValue = emptyList())
+    val budgets by remember(viewModel, yearMonth) {
+        viewModel.observeBudgets(yearMonth)
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val recurringOccurrences by viewModel.recurringOccurrences.collectAsStateWithLifecycle(initialValue = emptyList())
+    val installmentEntries by viewModel.installmentEntries.collectAsStateWithLifecycle(initialValue = emptyList())
+    val openDuplicates by viewModel.openDuplicates.collectAsStateWithLifecycle(initialValue = emptyList())
+    val pendingRecurringCents = remember(recurringOccurrences, yearMonth) {
+        recurringOccurrences
+            .filter { it.yearMonth == yearMonth && it.status == "PENDING" && it.reconciledTransactionId == null }
+            .sumOf { it.expectedAmountCents }
+    }
+    val pendingInstallmentsCents = remember(installmentEntries, yearMonth) {
+        installmentEntries
+            .filter { it.invoiceYearMonth == yearMonth && it.status == "OPEN" && it.reconciledTransactionId == null }
+            .sumOf { it.amountCents }
+    }
+    val openDuplicatesCount = openDuplicates.size
+    val refreshKey = transactions.size + budgets.size
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
     val context = LocalContext.current
@@ -148,7 +165,7 @@ fun ConsultorScreen(
             onResult = { spoken ->
                 assistantInput = if (assistantInput.isBlank()) spoken else "${assistantInput.trim()} $spoken"
             },
-            onError = { err -> appState.showMessage(err) },
+            onError = { err -> viewModel.showMessage(err) },
             onListeningChanged = { listening -> isListeningVoice = listening },
         )
     }
@@ -158,7 +175,7 @@ fun ConsultorScreen(
         if (granted) {
             startDictationNow()
         } else {
-            appState.showMessage("Permissão de microfone negada. Você pode continuar digitando normalmente.")
+            viewModel.showMessage("Permissão de microfone negada. Você pode continuar digitando normalmente.")
         }
     }
 
@@ -186,15 +203,15 @@ fun ConsultorScreen(
     var answer by remember { mutableStateOf<QueryAnswer?>(null) }
 
     LaunchedEffect(yearMonth, categories, openDuplicatesCount, refreshKey, transactions) {
-        val snap = appState.buildFinancialSnapshot(yearMonth, categories, openDuplicatesCount)
+        val snap = viewModel.buildFinancialSnapshot(yearMonth, categories, openDuplicatesCount)
         snapshot = snap
-        insights = appState.ruleEngine.evaluateInsights(snap)
-        answer = appState.ruleEngine.answerQuery(selectedIntent, snap)
+        insights = viewModel.ruleEngine.evaluateInsights(snap)
+        answer = viewModel.ruleEngine.answerQuery(selectedIntent, snap)
     }
 
     LaunchedEffect(showPriceHistory, selectedPriceWindow, inflationWindowDays, refreshKey) {
         if (showPriceHistory) {
-            val ctx = appState.loadPriceHistoryContext()
+            val ctx = viewModel.loadPriceHistoryContext()
             priceSummaries = ProductPriceHistoryMatcher.buildRecentSummaries(
                 history = ctx.history,
                 window = selectedPriceWindow,
@@ -219,7 +236,7 @@ fun ConsultorScreen(
 
     LaunchedEffect(selectedIntent, snapshot) {
         snapshot?.let { snap ->
-            answer = appState.ruleEngine.answerQuery(selectedIntent, snap)
+            answer = viewModel.ruleEngine.answerQuery(selectedIntent, snap)
         }
     }
 
@@ -389,7 +406,7 @@ fun ConsultorScreen(
                     assistantMessages = assistantMessages + userMsg
                     isAssistantBusy = true
                     scope.launch {
-                        val queryUniverse = appState.buildAssistantUniverseForQuery(
+                        val queryUniverse = viewModel.buildAssistantUniverseForQuery(
                             rawQuery = query,
                             referenceMonthIso = yearMonth,
                             context = assistantContext,
@@ -494,7 +511,7 @@ fun ConsultorScreen(
                                         scope.launch {
                                             when (confirmed) {
                                                 is PendingAssistantMutation.CreateTransaction -> {
-                                                    appState.recordManualTransaction(
+                                                    viewModel.recordManualTransaction(
                                                         amountCents = confirmed.amountCents,
                                                         direction = confirmed.direction,
                                                         counterpartyRaw = confirmed.counterpartyRaw,
@@ -505,14 +522,14 @@ fun ConsultorScreen(
                                                     )
                                                 }
                                                 is PendingAssistantMutation.SetBudget -> {
-                                                    appState.saveBudget(
+                                                    viewModel.saveBudget(
                                                         categoryId = confirmed.categoryId,
                                                         yearMonth = confirmed.yearMonth,
                                                         limitCents = confirmed.limitCents,
                                                     )
                                                 }
                                                 is PendingAssistantMutation.CreateGoal -> {
-                                                    appState.createGoal(
+                                                    viewModel.createGoal(
                                                         name = confirmed.name,
                                                         targetCents = confirmed.targetCents,
                                                     )
@@ -552,7 +569,7 @@ fun ConsultorScreen(
                 },
                 onSpeakMessage = { raw ->
                     voiceController.speak(raw, hideBalances = hideBalances) { err ->
-                        appState.showMessage(err)
+                        viewModel.showMessage(err)
                     }
                 },
             )
@@ -560,7 +577,7 @@ fun ConsultorScreen(
             irpfItems(
                 taxYear = selectedTaxYear,
                 onSelectTaxYear = { selectedTaxYear = it },
-                appState = appState,
+                appState = viewModel,
                 categories = categories,
                 accounts = accounts,
                 hideBalances = hideBalances,
@@ -657,9 +674,9 @@ fun ConsultorScreen(
 
     if (showExportSheet) {
         ExportReportSheet(
-            appState = appState,
+            buildReport = viewModel::buildFinancialReport,
             yearMonthIso = yearMonth,
-            onMessage = appState::showMessage,
+            onMessage = viewModel::showMessage,
             onDismiss = { showExportSheet = false },
         )
     }

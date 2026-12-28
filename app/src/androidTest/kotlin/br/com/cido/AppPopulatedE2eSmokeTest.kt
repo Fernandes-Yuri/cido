@@ -29,7 +29,7 @@ import br.com.cido.core.domain.report.TaxDossierBuilder
 import br.com.cido.di.AppContainer
 import br.com.cido.reporting.OfflinePdfReportRenderer
 import br.com.cido.ui.navigation.CidoAppRoot
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CidoUiFormatters
 import java.io.File
 import java.time.YearMonth
 import java.time.ZoneOffset
@@ -92,7 +92,7 @@ class AppPopulatedE2eSmokeTest {
         try {
             runBlocking {
                 CidoInitialSeeder.seedIfNeeded(isolated)
-                val end = YearMonth.parse(CidoAppState.currentYearMonthIso())
+                val end = YearMonth.parse(CidoUiFormatters.currentYearMonthIso())
                 for (offset in 0L..5L) {
                     val month = end.minusMonths(offset)
                     listOf(

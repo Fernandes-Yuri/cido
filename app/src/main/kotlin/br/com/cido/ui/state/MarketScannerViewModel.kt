@@ -1,0 +1,440 @@
+package br.com.cido.ui.state
+
+import androidx.lifecycle.SavedStateHandle
+import androidx.lifecycle.ViewModel
+import androidx.room.withTransaction
+import br.com.cido.core.data.local.CidoInitialSeeder
+import br.com.cido.core.data.local.entity.CatalogProductEntity
+import br.com.cido.core.data.local.entity.CategoryEntity
+import br.com.cido.core.data.local.entity.LocalProfileEntity
+import br.com.cido.core.data.local.entity.ProductAliasEntity
+import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
+import br.com.cido.core.data.local.entity.ShoppingSessionEntity
+import br.com.cido.core.data.local.entity.ShoppingSessionItemEntity
+import br.com.cido.core.data.repository.CidoRepository
+import br.com.cido.core.data.repository.IngestResult
+import br.com.cido.core.data.repository.IngestTransactionRequest
+import br.com.cido.core.data.repository.Purchase
+import br.com.cido.core.data.repository.PurchaseEdit
+import br.com.cido.core.data.repository.PurchaseEditor
+import br.com.cido.core.data.repository.RemovedItem
+import br.com.cido.core.domain.model.EntityId
+import br.com.cido.core.domain.model.ExactMoneyMath
+import br.com.cido.core.domain.model.OcrPriceCandidate
+import br.com.cido.core.domain.model.PriceKind
+import br.com.cido.core.domain.model.ShoppingSessionStatus
+import br.com.cido.core.domain.model.SourceType
+import br.com.cido.core.domain.model.TransactionDirection
+import br.com.cido.core.domain.price.ParsedProductIdentity
+import br.com.cido.core.domain.price.ProductAliasRelation
+import br.com.cido.core.domain.price.ProductIdentityParser
+import br.com.cido.core.domain.price.ProductNameConfidence
+import br.com.cido.core.domain.receipt.ParsedFullReceipt
+import br.com.cido.core.domain.receipt.ParsedReceiptLineItem
+import br.com.cido.di.AppContainer
+import br.com.cido.widget.CidoBalanceWidgetProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.withContext
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MarketScannerViewModel(
+    private val container: AppContainer,
+    private val savedStateHandle: SavedStateHandle,
+    private val messageBus: UiMessageBus,
+) : ViewModel() {
+    private val dbGen = container.databaseGeneration
+
+    val marketPageName: StateFlow<String> = savedStateHandle.getStateFlow(
+        KEY_MARKET_PAGE,
+        DEFAULT_MARKET_PAGE,
+    )
+    val checkoutOpen: StateFlow<Boolean> = savedStateHandle.getStateFlow(KEY_CHECKOUT_OPEN, false)
+
+    val categories: Flow<List<CategoryEntity>> = dbGen.flatMapLatest {
+        container.database.categoryDao().observeActive()
+    }
+    val openShoppingSession: Flow<ShoppingSessionEntity?> = dbGen.flatMapLatest {
+        container.database.shoppingSessionDao().observeCurrentOpen()
+    }
+    val cancelledShoppingSession: Flow<ShoppingSessionEntity?> = dbGen.flatMapLatest {
+        container.database.shoppingSessionDao().lastCancelled()
+    }
+    val openShoppingItems: Flow<List<ShoppingSessionItemEntity>> = openShoppingSession.flatMapLatest { session ->
+        if (session == null) flowOf(emptyList()) else observeShoppingItems(session.id)
+    }
+
+    fun observeShoppingItems(sessionId: String): Flow<List<ShoppingSessionItemEntity>> =
+        dbGen.flatMapLatest {
+            container.database.shoppingSessionDao().observeItems(sessionId)
+        }
+
+    fun setMarketPageName(pageName: String) {
+        savedStateHandle[KEY_MARKET_PAGE] = pageName
+    }
+
+    fun setCheckoutOpen(open: Boolean) {
+        savedStateHandle[KEY_CHECKOUT_OPEN] = open
+    }
+
+    suspend fun updateProfile(transform: (LocalProfileEntity) -> LocalProfileEntity) =
+        ProfilePreferencesUpdater.updateProfile(container, transform)
+
+    private fun purchaseEditor(): PurchaseEditor = PurchaseEditor(container.database)
+
+    suspend fun planPurchase(sessionId: String, json: String) = withContext(Dispatchers.IO) {
+        purchaseEditor().plan(sessionId, json)
+    }
+
+    suspend fun setPurchaseBudget(sessionId: String, cents: Long?) = withContext(Dispatchers.IO) {
+        purchaseEditor().budget(sessionId, cents)
+    }
+
+    suspend fun restoreCancelledSession(sessionId: String) = withContext(Dispatchers.IO) {
+        purchaseEditor().restore(sessionId)
+    }
+
+    suspend fun removeDraftItem(item: ShoppingSessionItemEntity): RemovedItem = withContext(Dispatchers.IO) {
+        purchaseEditor().remove(item)
+    }
+
+    suspend fun undoRemoveDraftItem(removed: RemovedItem) = withContext(Dispatchers.IO) {
+        purchaseEditor().undo(removed)
+    }
+
+    suspend fun addDraftItem(sessionId: String, edit: PurchaseEdit): String = withContext(Dispatchers.IO) {
+        purchaseEditor().addDraft(sessionId, edit)
+    }
+
+    suspend fun editDraftItem(item: ShoppingSessionItemEntity, edit: PurchaseEdit) = withContext(Dispatchers.IO) {
+        purchaseEditor().editDraft(item, edit)
+    }
+
+    suspend fun recentPurchases(): List<ShoppingSessionEntity> = withContext(Dispatchers.IO) {
+        purchaseEditor().recent()
+    }
+
+    suspend fun loadPurchase(txId: String): Purchase? = withContext(Dispatchers.IO) {
+        purchaseEditor().load(txId)
+    }
+
+    suspend fun applyReceiptToPurchase(
+        before: Purchase,
+        receipt: ParsedFullReceipt,
+        accessKey: String?,
+    ) = withContext(Dispatchers.IO) {
+        purchaseEditor().applyReceipt(before, receipt, accessKey)
+        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+    }
+
+    suspend fun getOrCreateOpenShoppingSession(storeName: String? = null): String =
+        withContext(Dispatchers.IO) {
+            container.database.withTransaction {
+                val dao = container.database.shoppingSessionDao()
+                val now = container.clockProvider.nowEpochMs()
+                val existing = dao.current()
+                if (existing != null) {
+                    if (!storeName.isNullOrBlank() && existing.storeName != storeName.trim()) {
+                        dao.updateStoreName(existing.id, storeName.trim())
+                    }
+                    return@withTransaction existing.id
+                }
+                val id = EntityId.newUuidV4()
+                dao.upsertSession(
+                    ShoppingSessionEntity(
+                        id = id,
+                        storeName = storeName?.trim()?.takeIf { it.isNotEmpty() },
+                        status = ShoppingSessionStatus.OPEN.name,
+                        totalCents = 0L,
+                        startedAt = now,
+                    ),
+                )
+                id
+            }
+        }
+
+    suspend fun updateShoppingSessionStoreName(sessionId: String, storeName: String) =
+        withContext(Dispatchers.IO) {
+            container.database.shoppingSessionDao()
+                .updateStoreName(sessionId, storeName.trim().takeIf { it.isNotEmpty() })
+        }
+
+    suspend fun learnedProduct(key: String) = withContext(Dispatchers.IO) {
+        container.repository.learnedProduct(key)
+    }
+
+    suspend fun addShoppingSessionItem(
+        sessionId: String,
+        label: String,
+        unitPriceCents: Long,
+        quantityMilli: Long,
+        priceKind: PriceKind,
+        minQtyMilli: Long = ExactMoneyMath.MILLI_SCALE,
+        candidates: List<OcrPriceCandidate> = emptyList(),
+        identity: ParsedProductIdentity? = null,
+        originalKey: String? = null,
+        nameEdited: Boolean = false,
+    ): String = withContext(Dispatchers.IO) {
+        require(unitPriceCents > 0L) { "unitPriceCents must be positive" }
+        require(quantityMilli > 0L) { "quantityMilli must be positive" }
+        val dao = container.database.shoppingSessionDao()
+
+        val lineTotalCents = ExactMoneyMath.lineTotalCents(unitPriceCents, quantityMilli)
+        val cleanLabel = label.trim().ifEmpty { "Item" }
+        val resolvedIdentity = identity ?: ProductIdentityParser.parse(
+            rawLabel = cleanLabel,
+            isPerKgHint = priceKind == PriceKind.PER_KG,
+        )
+        val measure = resolvedIdentity.measureSignature
+        val now = container.clockProvider.nowEpochMs()
+        val item = ShoppingSessionItemEntity(
+            id = EntityId.newUuidV4(),
+            sessionId = sessionId,
+            label = cleanLabel,
+            unitPriceCents = unitPriceCents,
+            quantityMilli = quantityMilli,
+            lineTotalCents = lineTotalCents,
+            priceKind = priceKind.name,
+            minQtyMilli = minQtyMilli,
+            ocrCandidatesJson = CidoUiFormatters.encodeOcrCandidatesJson(candidates),
+            brandRaw = resolvedIdentity.brandRaw,
+            brandNorm = resolvedIdentity.brandNorm,
+            canonicalProductKey = resolvedIdentity.canonicalProductKey,
+            dosageMcg = measure.dosageMcg,
+            dosageUnit = measure.dosageUnit?.name,
+            massMg = measure.massMg,
+            volumeMicroL = measure.volumeMicroL,
+            packCount = measure.packCount,
+            isPerKg = measure.isPerKg,
+            createdAt = now,
+        )
+        container.database.withTransaction {
+            val session = requireNotNull(dao.current())
+            check(session.id == sessionId)
+            val key = item.canonicalProductKey.ifBlank { "manual:" + item.id }
+            val product = container.repository.catalogProduct(key) ?: CatalogProductEntity(
+                id = EntityId.newUuidV4(),
+                canonicalKey = key,
+                displayTitle = item.label,
+                brandDisplay = item.brandRaw,
+                brandNorm = item.brandNorm,
+                massMg = item.massMg,
+                volumeMicroL = item.volumeMicroL,
+                packCount = item.packCount,
+                dosageMcg = item.dosageMcg,
+                dosageUnit = item.dosageUnit,
+                isPerKg = item.isPerKg,
+                needsNameReview = false,
+                confirmedByUser = false,
+                createdAt = item.createdAt,
+                updatedAt = item.createdAt,
+            )
+            val confidence = ProductNameConfidence.evaluate(item.label, item.brandRaw, nameEdited || product.confirmedByUser)
+            val updated = if (nameEdited) product.copy(
+                displayTitle = item.label,
+                brandDisplay = item.brandRaw,
+                brandNorm = item.brandNorm,
+                confirmedByUser = true,
+                needsNameReview = false,
+                updatedAt = item.createdAt,
+            ) else product.copy(needsNameReview = confidence == ProductNameConfidence.LOW_CONFIDENCE)
+            if (nameEdited) container.repository.confirmProduct(originalKey.orEmpty(), updated)
+            val offers = candidates.filter { it.priceKind != PriceKind.STRIKETHROUGH_OLD }
+            val selected = offers.firstOrNull {
+                it.priceKind == priceKind && it.priceCents == unitPriceCents && it.minQuantityMilli == minQtyMilli
+            } ?: OcrPriceCandidate(unitPriceCents, priceKind, "", minQtyMilli)
+            dao.upsertItem(
+                item.copy(
+                    productId = product.id,
+                    programName = selected.programName,
+                    nameConfidence = confidence.name,
+                    origin = if (candidates.isEmpty()) "MANUAL_DURING" else "SHELF_OCR",
+                ),
+            )
+            val prices = (listOf(selected) + offers).distinctBy {
+                Triple(it.pricingTier, it.priceCents, it.minQuantityMilli)
+            }.mapIndexed { index, offer ->
+                ProductPriceObservationEntity(
+                    id = item.id + if (index == 0) ":selected" else ":offer:$index",
+                    productId = product.id,
+                    sessionId = sessionId,
+                    sessionItemId = item.id,
+                    storeRaw = session.storeName,
+                    storeNorm = session.storeName?.trim()?.lowercase()?.replace(Regex("\\s+"), " "),
+                    pricingTier = offer.pricingTier.name,
+                    programName = offer.programName,
+                    minQtyMilli = offer.minQuantityMilli,
+                    unitPriceCents = offer.priceCents,
+                    isPerKg = item.isPerKg || offer.priceKind == PriceKind.PER_KG,
+                    wasPurchased = false,
+                    source = if (offer in offers) "SHELF_OCR" else "MANUAL",
+                    observedAt = item.createdAt,
+                )
+            }
+            container.repository.saveCatalogPrices(updated, prices)
+            dao.updateTotal(sessionId, dao.listItems(sessionId).fold(0L) { n, row -> Math.addExact(n, row.lineTotalCents) })
+        }
+        item.id
+    }
+
+    suspend fun loadPriceHistoryContext(sinceEpochMs: Long = 0L): PriceHistoryContext =
+        PriceHistoryLoader.load(container.database, sinceEpochMs)
+
+    suspend fun saveProductAlias(
+        sourceKey: String,
+        targetKey: String,
+        relation: ProductAliasRelation,
+        knownBrandNorm: String? = null,
+    ) = withContext(Dispatchers.IO) {
+        if (sourceKey.isBlank() || targetKey.isBlank() || sourceKey == targetKey) return@withContext
+        val (orderedSource, orderedTarget) = if (sourceKey <= targetKey) {
+            sourceKey to targetKey
+        } else {
+            targetKey to sourceKey
+        }
+        container.database.productAliasDao().upsert(
+            ProductAliasEntity(
+                id = EntityId.newUuidV4(),
+                sourceKey = orderedSource,
+                targetKey = orderedTarget,
+                relation = relation.name,
+                knownBrandNorm = knownBrandNorm?.takeIf { it.isNotBlank() },
+                createdAt = container.clockProvider.nowEpochMs(),
+            ),
+        )
+        messageBus.showMessage(
+            when (relation) {
+                ProductAliasRelation.SAME_PRODUCT -> "Produtos vinculados para comparação futura."
+                ProductAliasRelation.NOT_SAME -> "Comparação bloqueada para este par."
+            },
+        )
+    }
+
+    suspend fun cancelShoppingSession(sessionId: String) = withContext(Dispatchers.IO) {
+        container.database.withTransaction {
+            val dao = container.database.shoppingSessionDao()
+            val session = requireNotNull(dao.current())
+            check(session.id == sessionId)
+            dao.finalizeSession(
+                session.id,
+                session.totalCents,
+                ShoppingSessionStatus.CANCELLED.name,
+                null,
+                container.clockProvider.nowEpochMs(),
+            )
+        }
+    }
+
+    suspend fun finalizeShoppingSession(
+        sessionId: String,
+        categoryId: String,
+        subcategoryId: String?,
+    ): String? = withContext(Dispatchers.IO) {
+        val txId = container.repository.finalizeShoppingSession(
+            sessionId = sessionId,
+            accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+            categoryId = categoryId,
+            subcategoryId = subcategoryId,
+        )
+        if (txId != null) {
+            messageBus.showMessage("Compra registrada no extrato.")
+            CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+        } else {
+            messageBus.showMessage("Adicione ao menos um item antes de finalizar.")
+        }
+        txId
+    }
+
+    suspend fun importFullReceiptItems(
+        storeName: String,
+        items: List<ParsedReceiptLineItem>,
+        totalCents: Long,
+        categoryId: String,
+        subcategoryId: String?,
+        receipt: ParsedFullReceipt? = null,
+        nfceAccessKey: String? = null,
+        occurredAtEpochMs: Long? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
+        if (items.isEmpty() || totalCents <= 0L) {
+            messageBus.showMessage("Nenhum item válido para importar.")
+            return@withContext false
+        }
+        val cleanKey = nfceAccessKey?.trim()?.takeIf { it.length == 44 }
+        val cleanStore = storeName.trim().ifEmpty { "Cupom Fiscal" }
+        val now = container.clockProvider.nowEpochMs()
+        val effectiveTime = occurredAtEpochMs ?: now
+        val payloadHash = CidoRepository.sha256Hex(
+            "NFCE|${cleanKey ?: ""}|$cleanStore|$totalCents|${items.joinToString(",") { "${it.rawDescription}:${it.lineTotalCents}" }}",
+        )
+
+        val imported = container.database.withTransaction {
+            if (cleanKey != null) {
+                val existingByKey = container.database.transactionSourceDao()
+                    .findByExternalId(SourceType.RECEIPT_OCR.name, cleanKey)
+                if (existingByKey != null || container.database.shoppingSessionDao().sessionForReceipt(cleanKey) != null) {
+                    messageBus.showMessage("Este cupom NFC-e já foi importado.")
+                    return@withTransaction false
+                }
+            }
+
+            val ingestResult = container.repository.ingestTransaction(
+                IngestTransactionRequest(
+                    accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    amountCents = totalCents,
+                    direction = TransactionDirection.EXPENSE,
+                    occurredAtEpochMs = effectiveTime,
+                    zoneOffsetMinutes = container.clockProvider.currentOffsetMinutes(effectiveTime),
+                    counterpartyRaw = cleanStore,
+                    notes = "${items.size} ${if (items.size == 1) "item" else "itens"} (NFC-e / Cupom)",
+                    sourceType = SourceType.RECEIPT_OCR,
+                    externalId = cleanKey,
+                    payloadHash = payloadHash,
+                    manualCategoryId = categoryId,
+                    manualSubcategoryId = subcategoryId,
+                ),
+                nowEpochMs = now,
+            )
+
+            if (ingestResult is IngestResult.DiscardedExactDuplicate) {
+                messageBus.showMessage("Este cupom já foi importado anteriormente.")
+                return@withTransaction false
+            }
+
+            val txId = (ingestResult as IngestResult.Inserted).transactionId
+            val sessionId = EntityId.newUuidV4()
+            val session = ShoppingSessionEntity(
+                id = sessionId,
+                transactionId = txId,
+                storeName = cleanStore,
+                status = ShoppingSessionStatus.COMPLETED.name,
+                totalCents = totalCents,
+                startedAt = effectiveTime,
+                finishedAt = effectiveTime,
+                subtotalCents = receipt?.subtotalCents ?: items.sumOf { it.lineTotalCents },
+                paidTotalCents = totalCents,
+                receiptAccessKey = cleanKey,
+                totalDiscountCents = (receipt?.subtotalDiscountCents ?: 0L) + items.sumOf { it.discountCents },
+                reconciliationStatus = if (receipt?.isTotalReconciled == false) "DISCREPANCY" else "MATCHED",
+                reconciledAt = now,
+            )
+            container.database.shoppingSessionDao().upsertSession(session)
+            val editor = purchaseEditor()
+            items.forEach { editor.importLine(session, it) }
+            true
+        }
+        if (!imported) return@withContext false
+        messageBus.showMessage("Cupom importado: ${items.size} itens adicionados ao histórico.")
+        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+        true
+    }
+
+    companion object {
+        const val DEFAULT_MARKET_PAGE = "CART"
+        const val KEY_MARKET_PAGE = "market_page"
+        const val KEY_CHECKOUT_OPEN = "market_checkout_open"
+    }
+}

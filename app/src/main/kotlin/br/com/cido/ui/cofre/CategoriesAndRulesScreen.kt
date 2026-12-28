@@ -35,7 +35,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,7 +55,7 @@ import br.com.cido.core.designsystem.theme.CidoTextStyles
 import br.com.cido.core.designsystem.theme.CidoTheme
 import br.com.cido.core.domain.model.CategoryKind
 import br.com.cido.core.domain.model.RuleMatchType
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CofreViewModel
 import kotlinx.coroutines.launch
 
 private enum class ManagementTab(val label: String) {
@@ -66,13 +66,13 @@ private enum class ManagementTab(val label: String) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CategoriesAndRulesScreen(
-    appState: CidoAppState,
+    appState: CofreViewModel,
     back: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val neutrals = CidoTheme.neutrals
-    val allCategories by appState.allCategories.collectAsState(initial = emptyList())
-    val rules by appState.merchantRules.collectAsState(initial = emptyList())
+    val allCategories by appState.allCategories.collectAsStateWithLifecycle(initialValue = emptyList())
+    val rules by appState.merchantRules.collectAsStateWithLifecycle(initialValue = emptyList())
     var selectedTab by remember { mutableStateOf(ManagementTab.CATEGORIES) }
     var showArchived by remember { mutableStateOf(false) }
     var showCategoryEditor by remember { mutableStateOf(false) }

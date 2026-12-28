@@ -45,12 +45,14 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -85,7 +87,8 @@ import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.ui.contas.formatAccountLabel
 import br.com.cido.ui.consultor.ExportReportSheet
 import br.com.cido.ui.resumo.OpenShoppingListCard
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CidoUiFormatters
+import br.com.cido.ui.state.ExtratoViewModel
 
 enum class ExtratoFilter(val label: String) {
     ALL("Todos"),
@@ -100,33 +103,39 @@ enum class ExtratoFilter(val label: String) {
 fun ExtratoScreen(
     onAdd: () -> Unit,
     onScan: () -> Unit,
-    appState: CidoAppState,
+    onSyncReceipt: (String) -> Unit,
+    viewModel: ExtratoViewModel,
     yearMonth: String,
     hideBalances: Boolean,
-    accounts: List<AccountEntity> = emptyList(),
-    categories: List<CategoryEntity>,
-    openDuplicates: List<DuplicateCandidateEntity>,
-    openShoppingSession: ShoppingSessionEntity? = null,
-    openShoppingItems: List<ShoppingSessionItemEntity> = emptyList(),
     onContinueShoppingList: () -> Unit = {},
     onReviewShoppingList: () -> Unit = {},
-    selectedFilter: ExtratoFilter,
-    onSelectFilter: (ExtratoFilter) -> Unit,
-    onMergeDuplicate: (String) -> Unit,
-    onResolveDuplicate: (String, DuplicateStatus) -> Unit,
-    onUpdateTransaction: (TransactionEntity, Long, TransactionDirection, Long, String, String, String?, String?, Boolean, String, TaxDeductibleKind?, String?, String?) -> Unit,
-    onDeleteTransaction: (String) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
+    val accounts by viewModel.allAccounts.collectAsStateWithLifecycle(initialValue = emptyList())
+    val categories by viewModel.categories.collectAsStateWithLifecycle(initialValue = emptyList())
+    val openDuplicates by viewModel.openDuplicates.collectAsStateWithLifecycle(initialValue = emptyList())
+    val openShoppingSession by viewModel.openShoppingSession.collectAsStateWithLifecycle(initialValue = null)
+    val openShoppingItems by viewModel.openShoppingItems.collectAsStateWithLifecycle(initialValue = emptyList())
+    val selectedFilterName by viewModel.selectedFilterName.collectAsStateWithLifecycle()
+    val selectedFilter = remember(selectedFilterName) {
+        runCatching { ExtratoFilter.valueOf(selectedFilterName) }.getOrDefault(ExtratoFilter.ALL)
+    }
+    val onSelectFilter: (ExtratoFilter) -> Unit = { viewModel.setSelectedFilter(it.name) }
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedAccountId by viewModel.selectedAccountId.collectAsStateWithLifecycle()
+    val detailTargetTxId by viewModel.detailTargetTxId.collectAsStateWithLifecycle()
     val accountMap = remember(accounts) { accounts.associateBy { it.id } }
     val categoryMap = remember(categories) { categories.associateBy { it.id } }
-    var searchQuery by remember { mutableStateOf("") }
-    var detailTarget by remember { mutableStateOf<TransactionEntity?>(null) }
     var showExportSheet by remember { mutableStateOf(false) }
-    var selectedAccountId by remember { mutableStateOf<String?>(null) }
 
-    val feedLimit by appState.recentFeedLimit.collectAsState()
+    val onMergeDuplicate: (String) -> Unit = { id -> scope.launch { viewModel.mergeDuplicate(id) } }
+    val onResolveDuplicate: (String, DuplicateStatus) -> Unit = { id, res ->
+        scope.launch { viewModel.resolveDuplicate(id, res) }
+    }
+
+    val feedLimit by viewModel.recentFeedLimit.collectAsStateWithLifecycle()
     val matchingCategoryIds = remember(searchQuery, categories) {
         val normQuery = PtBrNormalizer.stripAccents(searchQuery).lowercase().trim()
         if (normQuery.isEmpty()) {
@@ -143,11 +152,11 @@ fun ExtratoScreen(
         ExtratoFilter.EXPENSE -> TransactionDirection.EXPENSE.name
         else -> null
     }
-    val filteredTxs by remember(appState, selectedAccountId, statusFilter, directionFilter, searchQuery, matchingCategoryIds, feedLimit) {
+    val filteredTxs by remember(viewModel, selectedAccountId, statusFilter, directionFilter, searchQuery, matchingCategoryIds, feedLimit) {
         if (selectedFilter == ExtratoFilter.DUPLICATES) {
             kotlinx.coroutines.flow.flowOf(emptyList())
         } else {
-            appState.observeExtratoFeed(
+            viewModel.observeExtratoFeed(
                 accountId = selectedAccountId,
                 statusFilter = statusFilter,
                 directionFilter = directionFilter,
@@ -156,14 +165,14 @@ fun ExtratoScreen(
                 limit = feedLimit,
             )
         }
-    }.collectAsState(initial = emptyList())
-    val counts by remember(appState, selectedAccountId, searchQuery, matchingCategoryIds) {
-        appState.observeExtratoCounts(
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val counts by remember(viewModel, selectedAccountId, searchQuery, matchingCategoryIds) {
+        viewModel.observeExtratoCounts(
             accountId = selectedAccountId,
             rawQuery = searchQuery,
             matchingCategoryIds = matchingCategoryIds,
         )
-    }.collectAsState(initial = ExtratoCountsRow(0, 0, 0, 0))
+    }.collectAsStateWithLifecycle(initialValue = ExtratoCountsRow(0, 0, 0, 0))
 
     var duplicateTxMap by remember { mutableStateOf<Map<String, TransactionEntity>>(emptyMap()) }
     LaunchedEffect(openDuplicates) {
@@ -171,7 +180,7 @@ fun ExtratoScreen(
         duplicateTxMap = if (ids.isEmpty()) {
             emptyMap()
         } else {
-            appState.listTransactionsByIds(ids).associateBy { it.id }
+            viewModel.listTransactionsByIds(ids).associateBy { it.id }
         }
     }
     val matchingDuplicates = remember(duplicateTxMap, openDuplicates, searchQuery, selectedAccountId, accountMap, categoryMap) {
@@ -236,10 +245,11 @@ fun ExtratoScreen(
             }
         }
 
-        if (openShoppingSession != null && openShoppingItems.isNotEmpty()) {
+        val activeShoppingSession = openShoppingSession
+        if (activeShoppingSession != null && openShoppingItems.isNotEmpty()) {
             item {
                 OpenShoppingListCard(
-                    session = openShoppingSession,
+                    session = activeShoppingSession,
                     items = openShoppingItems,
                     hideBalances = hideBalances,
                     onContinue = onContinueShoppingList,
@@ -251,7 +261,7 @@ fun ExtratoScreen(
         item {
             OutlinedTextField(
                 value = searchQuery,
-                onValueChange = { searchQuery = it },
+                onValueChange = viewModel::setSearchQuery,
                 placeholder = { Text("Buscar nome, descrição ou categoria") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
@@ -274,11 +284,11 @@ fun ExtratoScreen(
             }
             if (accounts.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = selectedAccountId == null, onClick = { selectedAccountId = null },
+                    FilterChip(selected = selectedAccountId == null, onClick = { viewModel.setSelectedAccountId(null) },
                         label = { Text("Todas as contas") }, shape = CircleShape)
                     accounts.forEach { account ->
                         FilterChip(selected = selectedAccountId == account.id, onClick = {
-                            selectedAccountId = account.id.takeUnless { it == selectedAccountId }
+                            viewModel.setSelectedAccountId(account.id.takeUnless { it == selectedAccountId })
                         }, label = { Text(formatAccountLabel(account)) }, shape = CircleShape)
                     }
                 }
@@ -301,9 +311,9 @@ fun ExtratoScreen(
                     if (primary != null && candidate != null) {
                         DuplicateComparisonCard(
                             primaryTitle = primary.counterpartyRaw,
-                            primarySubtitle = CidoAppState.formatShortDatePtBr(primary.occurredAtEpochMs),
+                            primarySubtitle = CidoUiFormatters.formatShortDatePtBr(primary.occurredAtEpochMs),
                             candidateTitle = candidate.counterpartyRaw,
-                            candidateSubtitle = CidoAppState.formatShortDatePtBr(candidate.occurredAtEpochMs),
+                            candidateSubtitle = CidoUiFormatters.formatShortDatePtBr(candidate.occurredAtEpochMs),
                             amountCents = primary.amountCents,
                             scoreMilli = dup.scoreMilli,
                             masked = hideBalances,
@@ -344,7 +354,7 @@ fun ExtratoScreen(
                                 TransactionDirection.TRANSFER.name -> "" to semantics.neutralInfo
                                 else -> "−" to semantics.expense
                             }
-                            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { detailTarget = tx },
+                            Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clickable { viewModel.setDetailTargetTxId(tx.id) },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Icon(CidoIcons.category(category?.parentId ?: tx.categoryId), null,
@@ -380,7 +390,7 @@ fun ExtratoScreen(
                             color = neutrals.textSecondary,
                         )
                         OutlinedButton(
-                            onClick = { appState.loadMoreExtratoTransactions() },
+                            onClick = { viewModel.loadMoreTransactions() },
                             shape = CidoShapes.control,
                             modifier = Modifier.fillMaxWidth().heightIn(min = CidoSpacing.minTouchTarget),
                         ) { Text("Carregar mais lançamentos") }
@@ -390,39 +400,58 @@ fun ExtratoScreen(
         }
     }
 
-    detailTarget?.let { tx ->
-        var loaded by remember(tx.id) { mutableStateOf(false) }
-        var purchase by remember(tx.id) { mutableStateOf<br.com.cido.core.data.repository.Purchase?>(null) }
-        LaunchedEffect(tx.id) {
-            purchase = appState.purchaseEditor.load(tx.id)
+    detailTargetTxId?.let { txId ->
+        var loaded by remember(txId) { mutableStateOf(false) }
+        var tx by remember(txId) { mutableStateOf<TransactionEntity?>(filteredTxs.firstOrNull { it.id == txId }) }
+        var purchase by remember(txId) { mutableStateOf<br.com.cido.core.data.repository.Purchase?>(null) }
+        LaunchedEffect(txId) {
+            if (tx == null) tx = viewModel.getTransactionById(txId)
+            purchase = viewModel.loadPurchase(txId)
             loaded = true
         }
         val linked = purchase
+        val currentTx = tx
         if (linked != null) {
-            PurchaseDialog(appState, linked, hideBalances, { detailTarget = null }, onScan)
-        } else if (loaded) TransactionDetailDialog(
-            appState = appState,
-            transaction = tx,
-            accounts = accounts,
-            categories = categories,
-            hideBalances = hideBalances,
-            onDismiss = { detailTarget = null },
-            onSave = { amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId, taxKind, taxId, beneficiary ->
-                onUpdateTransaction(tx, amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId, taxKind, taxId, beneficiary)
-                detailTarget = null
-            },
-            onDelete = {
-                onDeleteTransaction(tx.id)
-                detailTarget = null
-            },
-        )
+            PurchaseDialog(
+                initial = linked,
+                masked = hideBalances,
+                onChangePurchase = viewModel::changePurchase,
+                onReloadPurchase = viewModel::loadPurchase,
+                close = { viewModel.setDetailTargetTxId(null) },
+                onSyncReceipt = onSyncReceipt,
+            )
+        } else if (loaded && currentTx != null) {
+            TransactionDetailDialog(
+                viewModel = viewModel,
+                transaction = currentTx,
+                accounts = accounts,
+                categories = categories,
+                hideBalances = hideBalances,
+                onDismiss = { viewModel.setDetailTargetTxId(null) },
+                onSave = { amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId, taxKind, taxId, beneficiary ->
+                    scope.launch {
+                        viewModel.updateTransaction(
+                            currentTx, amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId,
+                            taxKind, taxId, beneficiary,
+                        )
+                    }
+                    viewModel.setDetailTargetTxId(null)
+                },
+                onDelete = {
+                    scope.launch { viewModel.deleteTransaction(currentTx.id) }
+                    viewModel.setDetailTargetTxId(null)
+                },
+            )
+        } else if (loaded && currentTx == null) {
+            LaunchedEffect(txId) { viewModel.setDetailTargetTxId(null) }
+        }
     }
 
     if (showExportSheet) {
         ExportReportSheet(
-            appState = appState,
+            buildReport = viewModel::buildFinancialReport,
             yearMonthIso = yearMonth,
-            onMessage = appState::showMessage,
+            onMessage = viewModel::showMessage,
             onDismiss = { showExportSheet = false },
         )
     }
@@ -431,7 +460,7 @@ fun ExtratoScreen(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TransactionDetailDialog(
-    appState: CidoAppState,
+    viewModel: ExtratoViewModel,
     transaction: TransactionEntity,
     accounts: List<AccountEntity>,
     categories: List<CategoryEntity>,
@@ -467,11 +496,11 @@ private fun TransactionDetailDialog(
     var beneficiaryText by remember(transaction.id) { mutableStateOf(transaction.taxBeneficiaryName.orEmpty()) }
     var showTaxSection by remember(transaction.id) { mutableStateOf(transaction.taxDeductibleKind != null || !transaction.providerTaxId.isNullOrBlank()) }
     val explanation = remember(transaction.explanationJson) {
-        transaction.explanationJson?.let(CidoAppState::decodeReasonText)
+        transaction.explanationJson?.let(CidoUiFormatters::decodeReasonText)
     }
 
     LaunchedEffect(transaction.id) {
-        sources = appState.listTransactionSources(transaction.id)
+        sources = viewModel.listTransactionSources(transaction.id)
     }
 
     val parsedAmountCents = PtBrNormalizer.parsePositiveMoneyCents(amountText)
@@ -529,7 +558,7 @@ private fun TransactionDetailDialog(
                     shape = CidoShapes.control,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Data: ${CidoAppState.formatShortDatePtBr(occurredAtMs)}")
+                    Text("Data: ${CidoUiFormatters.formatShortDatePtBr(occurredAtMs)}")
                 }
                 if (accounts.isNotEmpty()) {
                     ExposedDropdownMenuBox(
@@ -778,7 +807,7 @@ fun ManualTransactionDialog(
                     shape = CidoShapes.control,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("Data: ${CidoAppState.formatShortDatePtBr(occurredAtMs)}")
+                    Text("Data: ${CidoUiFormatters.formatShortDatePtBr(occurredAtMs)}")
                 }
                 if (activeAccounts.isNotEmpty()) {
                     ExposedDropdownMenuBox(

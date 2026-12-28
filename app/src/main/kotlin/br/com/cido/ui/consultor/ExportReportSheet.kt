@@ -47,7 +47,6 @@ import br.com.cido.core.domain.report.ReportPeriod
 import br.com.cido.core.domain.report.ReportTransactionInput
 import br.com.cido.reporting.OfflinePdfReportRenderer
 import br.com.cido.reporting.SharedReportFiles
-import br.com.cido.ui.state.CidoAppState
 import java.io.OutputStream
 import java.time.YearMonth
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +66,7 @@ private enum class ReportScope(val label: String) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ExportReportSheet(
-    appState: CidoAppState,
+    buildReport: suspend (ReportPeriod) -> FinancialReportData,
     yearMonthIso: String,
     onMessage: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -89,9 +88,9 @@ fun ExportReportSheet(
     }
     val suggestedFileName = "cido-relatorio-${period.fileSlug}.${format.extension}"
 
-    LaunchedEffect(appState, period) {
+    LaunchedEffect(period) {
         reportData = null
-        reportData = appState.buildFinancialReport(period)
+        reportData = buildReport(period)
     }
 
     val saveLauncher = rememberLauncherForActivityResult(

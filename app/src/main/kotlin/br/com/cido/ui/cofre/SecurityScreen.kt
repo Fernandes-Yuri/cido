@@ -50,13 +50,13 @@ import br.com.cido.core.designsystem.theme.CidoTextStyles
 import br.com.cido.core.designsystem.theme.CidoTheme
 import br.com.cido.core.domain.model.OcrPricePreference
 import br.com.cido.core.domain.price.PriceComparisonWindow
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CofreViewModel
 import kotlinx.coroutines.launch
 import br.com.cido.core.designsystem.components.CidoSurfaceCard
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity, back: () -> Unit) {
+internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEntity, back: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val neutrals = CidoTheme.neutrals
@@ -88,7 +88,7 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
                 subtitle = "Bloqueia capturas de tela e oculta no seletor de apps.",
                 checked = profile.flagSecureEnabled,
                 onCheckedChange = { enabled ->
-                    scope.launch { appState.updateProfile { it.copy(flagSecureEnabled = enabled) } }
+                    scope.launch { viewModel.updateProfile { it.copy(flagSecureEnabled = enabled) } }
                 },
             )
         }
@@ -99,7 +99,7 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
                 subtitle = "Requer biometria após ${profile.biometricGraceSeconds}s em segundo plano.",
                 checked = profile.biometricLockEnabled,
                 onCheckedChange = { enabled ->
-                    scope.launch { appState.updateProfile { it.copy(biometricLockEnabled = enabled) } }
+                    scope.launch { viewModel.updateProfile { it.copy(biometricLockEnabled = enabled) } }
                 },
             )
         }
@@ -111,7 +111,7 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
                     listOf(0, 30, 60, 300).forEach { seconds ->
                         FilterChip(
                             selected = profile.biometricGraceSeconds == seconds,
-                            onClick = { scope.launch { appState.updateProfile { it.copy(biometricGraceSeconds = seconds) } } },
+                            onClick = { scope.launch { viewModel.updateProfile { it.copy(biometricGraceSeconds = seconds) } } },
                             label = { Text(if (seconds == 0) "Sempre" else "$seconds s") },
                         )
                     }
@@ -137,7 +137,7 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
                             FilterChip(
                                 selected = currentOcrPref == pref,
                                 onClick = {
-                                    scope.launch { appState.updateProfile { it.copy(ocrPricePreference = pref.name) } }
+                                    scope.launch { viewModel.updateProfile { it.copy(ocrPricePreference = pref.name) } }
                                 },
                                 label = { Text(label) },
                             )
@@ -168,7 +168,7 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
                                 selected = currentPriceWindow == window,
                                 onClick = {
                                     scope.launch {
-                                        appState.updateProfile { it.copy(priceComparisonWindow = window.name) }
+                                        viewModel.updateProfile { it.copy(priceComparisonWindow = window.name) }
                                     }
                                 },
                                 label = { Text(window.labelPtBr) },
@@ -255,9 +255,9 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
                                     ByokKeyStore.saveKey(context, byokKeyInput)
                                     byokKeyInput = ""
                                     byokHasKey = true
-                                    appState.showMessage("Chave salva com segurança no Android Keystore (fora do .vault).")
+                                    viewModel.showMessage("Chave salva com segurança no Android Keystore (fora do .vault).")
                                 }.onFailure { err ->
-                                    appState.showMessage(err.message ?: "Não foi possível salvar a chave.")
+                                    viewModel.showMessage(err.message ?: "Não foi possível salvar a chave.")
                                 }
                             },
                             shape = CidoShapes.control,
@@ -273,7 +273,7 @@ internal fun SecurityScreen(appState: CidoAppState, profile: LocalProfileEntity,
                                     byokEnabled = false
                                     byokConsented = false
                                     byokKeyInput = ""
-                                    appState.showMessage("Chave e consentimento BYOK removidos.")
+                                    viewModel.showMessage("Chave e consentimento BYOK removidos.")
                                 },
                                 shape = CidoShapes.control,
                                 modifier = Modifier

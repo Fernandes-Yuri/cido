@@ -35,7 +35,8 @@ import br.com.cido.ui.cofre.LocalTour
 import br.com.cido.ui.consultor.MarketSubTab
 import br.com.cido.ui.extrato.ItemEditor
 import br.com.cido.ui.ocr.ShoppingCartDialog
-import br.com.cido.ui.state.CidoAppState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import br.com.cido.ui.state.MarketScannerViewModel
 import br.com.cido.ui.state.PriceHistoryContext
 import java.math.BigDecimal
 import kotlinx.coroutines.CancellationException
@@ -46,26 +47,33 @@ private enum class Page(val label: String) { CART("Cupom"), PLAN("Lista"), MORE(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MarketScreen(
-    app: CidoAppState, profile: LocalProfileEntity, categories: List<CategoryEntity>,
+    viewModel: MarketScannerViewModel, profile: LocalProfileEntity,
     review: Boolean, consumeReview: () -> Unit, back: () -> Unit, scan: (Boolean) -> Unit, compare: (MarketSubTab) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     val tour = LocalTour.current
-    fun leave() { tour.advance(""); back() }
+    fun leave() {
+        viewModel.setCheckoutOpen(false)
+        tour.advance("")
+        back()
+    }
     BackHandler { leave() }
     val masked = profile.hideBalancesDefault
     fun money(value: Long) = PtBrNormalizer.formatMoneyCents(value, masked = masked)
-    val current by app.openShoppingSession.collectAsState(null)
-    val cancelled by app.cancelledShoppingSession.collectAsState(null)
-    val rows by app.openShoppingItems.collectAsState(emptyList())
+    val categories by viewModel.categories.collectAsStateWithLifecycle(emptyList())
+    val current by viewModel.openShoppingSession.collectAsStateWithLifecycle(null)
+    val cancelled by viewModel.cancelledShoppingSession.collectAsStateWithLifecycle(null)
+    val rows by viewModel.openShoppingItems.collectAsStateWithLifecycle(emptyList())
+    val pageName by viewModel.marketPageName.collectAsStateWithLifecycle()
+    val page = remember(pageName) { runCatching { Page.valueOf(pageName) }.getOrDefault(Page.CART) }
+    val checkout by viewModel.checkoutOpen.collectAsStateWithLifecycle()
     val session = current
     val cart = rows.filter { it.sessionId == session?.id }
     val prefs = remember(profile.marketPreferencesJson) {
         parseMarketPreferences(profile.marketPreferencesJson)
     }
     val plan = remember(session?.plannedItemsJson) { parsePlan(session?.plannedItemsJson ?: "[]") }
-    var page by rememberSaveable { mutableStateOf(Page.CART) }
     var draft by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -76,7 +84,6 @@ internal fun MarketScreen(
     var nickname by remember { mutableStateOf<ShoppingSessionItemEntity?>(null) }
     var budget by remember { mutableStateOf(false) }
     var confirmCancel by remember { mutableStateOf(false) }
-    var checkout by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(PriceHistoryContext()) }
     var removed by remember { mutableStateOf<RemovedItem?>(null) }
     var added by remember { mutableStateOf<String?>(null) }
@@ -109,17 +116,17 @@ internal fun MarketScreen(
         }
     }
     fun preferences(update: (MarketPreferences) -> MarketPreferences) = change {
-        app.updateProfile { old ->
+        viewModel.updateProfile { old ->
             old.copy(marketPreferencesJson = update(parseMarketPreferences(old.marketPreferencesJson)).encode())
         }
     }
     fun savePlan(next: List<Planned>) = change {
-        app.purchaseEditor.plan(session?.id ?: app.getOrCreateOpenShoppingSession(), next.encode())
+        viewModel.planPurchase(session?.id ?: viewModel.getOrCreateOpenShoppingSession(), next.encode())
         draft = ""
         feedback = "Lista atualizada"
     }
     fun remove(row: ShoppingSessionItemEntity) = change {
-        removed = app.purchaseEditor.remove(row)
+        removed = viewModel.removeDraftItem(row)
         added = null
         feedback = "Removido · " + row.label
     }
@@ -127,8 +134,8 @@ internal fun MarketScreen(
         val product = prefs.resolveName(item.title)
         val line = ExactMoneyMath.lineTotalCents(item.cents, item.quantity)
         require(line > 0L)
-        added = app.addShoppingSessionItem(
-            sessionId = session?.id ?: app.getOrCreateOpenShoppingSession(), label = product,
+        added = viewModel.addShoppingSessionItem(
+            sessionId = session?.id ?: viewModel.getOrCreateOpenShoppingSession(), label = product,
             unitPriceCents = item.cents, quantityMilli = item.quantity, priceKind = item.kind,
             identity = ProductIdentityParser.parse(product, isPerKgHint = item.perKg),
         )
@@ -164,7 +171,7 @@ internal fun MarketScreen(
                     ?: return reject("Escolha o produto no cupom para evitar corrigir o item errado.")
                 if (row.isPerKg && cmd.quantity != null) return reject("Edite o peso diretamente no cupom.")
                 change {
-                    app.purchaseEditor.editDraft(row, PurchaseEdit(row.label, row.brandRaw,
+                    viewModel.editDraftItem(row, PurchaseEdit(row.label, row.brandRaw,
                         cmd.quantity ?: row.quantityMilli, cmd.price ?: row.unitPriceCents, row.priceKind,
                         row.programName, row.isPerKg, row.minQtyMilli))
                     feedback = row.label + " atualizado"
@@ -176,7 +183,7 @@ internal fun MarketScreen(
                 feedback = if (total <= target) "Faltam " + money(target - total) else "Passou " + money(total - target)
             }
             is MarketCommand.History -> change {
-                val last = app.loadPriceHistoryContext().history.filter { it.wasPurchased && matches(it.label, cmd.product) }
+                val last = viewModel.loadPriceHistoryContext().history.filter { it.wasPurchased && matches(it.label, cmd.product) }
                     .maxByOrNull { it.recordedAtEpochMs }
                 feedback = last?.let { it.label + " · " + it.tierLabel + " · " + money(it.unitPriceCents) }
                     ?: "Nenhuma compra anterior encontrada."
@@ -189,10 +196,13 @@ internal fun MarketScreen(
 
     LaunchedEffect(review, cart.isNotEmpty()) {
         if (review && cart.isNotEmpty()) {
-            history = app.loadPriceHistoryContext()
-            checkout = true
+            history = viewModel.loadPriceHistoryContext()
+            viewModel.setCheckoutOpen(true)
             consumeReview()
         }
+    }
+    LaunchedEffect(checkout) {
+        if (checkout) history = viewModel.loadPriceHistoryContext()
     }
     val style = LocalCidoVisualStyle.current
     val ink = style.heroOnContent
@@ -220,7 +230,7 @@ internal fun MarketScreen(
                     FilterChip(page == tab, {
                         tour.advance("")
                         scope.launch { list.scrollToItem(0) }
-                        page = tab
+                        viewModel.setMarketPageName(tab.name)
                         draft = ""
                         feedback = ""
                     }, label = { Text(tab.label) })
@@ -241,7 +251,7 @@ internal fun MarketScreen(
                         val last = cart.find { it.id == added }
                         if (page == Page.CART && (restore != null || last != null)) TextButton({
                             if (restore != null) change {
-                                app.purchaseEditor.undo(restore)
+                                viewModel.undoRemoveDraftItem(restore)
                                 removed = null
                                 feedback = "Item recuperado"
                             } else if (last != null) remove(last)
@@ -255,7 +265,7 @@ internal fun MarketScreen(
                                 Text("Fale ou digite o produto e o preço. Se levar mais de um, diga “cada” ou “no total”.",
                                     style = MaterialTheme.typography.bodyMedium)
                                 if (session == null) cancelled?.let { previous ->
-                                    TextButton({ change { app.purchaseEditor.restore(previous.id) } }, enabled = !busy) {
+                                    TextButton({ change { viewModel.restoreCancelledSession(previous.id) } }, enabled = !busy) {
                                         Text("Recuperar compra cancelada · " + money(previous.totalCents))
                                     }
                                 }
@@ -337,7 +347,7 @@ internal fun MarketScreen(
                 }
                 Button({
                     tour.advance("")
-                    change { history = app.loadPriceHistoryContext(); checkout = true }
+                    change { history = viewModel.loadPriceHistoryContext(); viewModel.setCheckoutOpen(true) }
                 }, Modifier.weight(1f), enabled = !busy && cart.isNotEmpty()) { Text("Conferir") }
             }
         }
@@ -357,19 +367,19 @@ internal fun MarketScreen(
             text = { OutlinedTextField(amount, { amount = it }, label = { Text("Quanto quer gastar (R$)?") }) },
             confirmButton = { TextButton({
                 change {
-                    app.purchaseEditor.budget(session?.id ?: app.getOrCreateOpenShoppingSession(), parsed)
+                    viewModel.setPurchaseBudget(session?.id ?: viewModel.getOrCreateOpenShoppingSession(), parsed)
                     budget = false
                 }
             }, enabled = !busy && parsed != null) { Text("Salvar limite") } },
             dismissButton = { TextButton({
-                if (limit != null && session != null) change { app.purchaseEditor.budget(session.id, null) }
+                if (limit != null && session != null) change { viewModel.setPurchaseBudget(session.id, null) }
                 budget = false
             }) { Text(if (limit != null) "Remover limite" else "Voltar") } })
     }
     if (manual) {
         ItemEditor(null, busy, editError, false, false, { manual = false }) { edit ->
             if (edit != null) change {
-                added = app.purchaseEditor.addDraft(session?.id ?: app.getOrCreateOpenShoppingSession(), edit)
+                added = viewModel.addDraftItem(session?.id ?: viewModel.getOrCreateOpenShoppingSession(), edit)
                 manual = false
                 draft = ""
                 removed = null
@@ -381,7 +391,7 @@ internal fun MarketScreen(
     editor?.let { row ->
         ItemEditor(row, busy, editError, false, false, { editor = null }) { edit ->
             if (edit != null) change {
-                app.purchaseEditor.editDraft(row, edit)
+                viewModel.editDraftItem(row, edit)
                 editor = null
                 feedback = "Item atualizado"
                 added = null
@@ -411,9 +421,9 @@ internal fun MarketScreen(
             text = { Text("Nenhuma despesa será lançada. Você poderá recuperar a última compra cancelada.") },
             confirmButton = { TextButton({
                 change {
-                    app.cancelShoppingSession(session.id)
+                    viewModel.cancelShoppingSession(session.id)
                     confirmCancel = false
-                    page = Page.CART
+                    viewModel.setMarketPageName(Page.CART.name)
                     list.scrollToItem(0)
                     removed = null
                     added = null
@@ -425,12 +435,12 @@ internal fun MarketScreen(
     if (checkout && session != null) {
         ShoppingCartDialog(session.storeName.orEmpty(), cart, categories, history,
             PriceComparisonWindow.fromStored(profile.priceComparisonWindow), masked,
-            onDismiss = { checkout = false },
+            onDismiss = { viewModel.setCheckoutOpen(false) },
             onFinalize = { store, category, sub ->
-                checkout = false
+                viewModel.setCheckoutOpen(false)
                 change {
-                    app.updateShoppingSessionStoreName(session.id, store)
-                    if (app.finalizeShoppingSession(session.id, category, sub) != null) leave()
+                    viewModel.updateShoppingSessionStoreName(session.id, store)
+                    if (viewModel.finalizeShoppingSession(session.id, category, sub) != null) leave()
                     else feedback = "Não foi possível finalizar a compra."
                 }
             })

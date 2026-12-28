@@ -31,7 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +51,8 @@ import br.com.cido.core.domain.model.BackupDestination
 import br.com.cido.core.vault.format.VaultCodec
 import br.com.cido.core.vault.manager.PreparedVaultRestore
 import br.com.cido.core.vault.provider.BackupRemoteRef
-import br.com.cido.ui.state.CidoAppState
+import br.com.cido.ui.state.CidoUiFormatters
+import br.com.cido.ui.state.CofreViewModel
 import br.com.cido.vault.DriveAuthOutcome
 import br.com.cido.vault.GoogleDriveAuthHelper
 import kotlinx.coroutines.launch
@@ -59,13 +60,13 @@ import br.com.cido.core.designsystem.components.CidoSurfaceCard
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-internal fun BackupScreen(appState: CidoAppState, back: () -> Unit) {
+internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
-    val backupHistory by appState.backupHistory.collectAsState(initial = emptyList())
-    val isDriveConnected by appState.isGoogleDriveConnected.collectAsState()
+    val backupHistory by appState.backupHistory.collectAsStateWithLifecycle(initialValue = emptyList())
+    val isDriveConnected by appState.isGoogleDriveConnected.collectAsStateWithLifecycle()
     val latestBackup = backupHistory.firstOrNull()
 
 
@@ -116,7 +117,7 @@ internal fun BackupScreen(appState: CidoAppState, back: () -> Unit) {
         item {
             VaultStatusCard(
                 lastBackupLabel = latestBackup?.let {
-                    "Última operação (${it.operation}): ${CidoAppState.formatShortDatePtBr(it.createdAt)} • ${it.fileName}"
+                    "Última operação (${it.operation}): ${CidoUiFormatters.formatShortDatePtBr(it.createdAt)} • ${it.fileName}"
                 },
             )
             CofreHelp(
@@ -309,7 +310,7 @@ internal fun BackupScreen(appState: CidoAppState, back: () -> Unit) {
             items(backupHistory, key = { it.id }) { entry ->
                 CidoSurfaceCard {
                     val operation = if (entry.operation == "EXPORT") "Exportação" else "Restauração"
-                    Text("$operation · ${CidoAppState.formatShortDatePtBr(entry.createdAt)}")
+                    Text("$operation · ${CidoUiFormatters.formatShortDatePtBr(entry.createdAt)}")
                     Text(entry.fileName, style = CidoTextStyles.label, color = neutrals.textSecondary)
                 }
             }

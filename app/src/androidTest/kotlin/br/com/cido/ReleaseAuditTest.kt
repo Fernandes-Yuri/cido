@@ -21,7 +21,10 @@ import br.com.cido.core.domain.tax.*
 import br.com.cido.di.AppContainer
 import br.com.cido.reporting.OfflinePdfReportRenderer
 import br.com.cido.ui.consultor.buildReportData
-import br.com.cido.ui.state.CidoAppState
+import androidx.lifecycle.SavedStateHandle
+import br.com.cido.ui.state.ConsultorViewModel
+import br.com.cido.ui.state.ExtratoViewModel
+import br.com.cido.ui.state.UiMessageBus
 import br.com.cido.widget.WidgetSnapshot
 import br.com.cido.widget.WidgetStateFormatter
 import java.io.ByteArrayOutputStream
@@ -146,14 +149,24 @@ class ReleaseAuditTest {
         assertEquals("%PDF", String(bytes.toByteArray(), 0, 4, Charsets.US_ASCII))
     }
 
-    private suspend fun stateFor(db: CidoDatabase): CidoAppState {
+    private data class AuditState(
+        val extrato: ExtratoViewModel,
+        val consultor: ConsultorViewModel,
+    )
+
+    private suspend fun stateFor(db: CidoDatabase): AuditState {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val real = (context.applicationContext as CidoApplication).container
         val isolated = object : AppContainer by real {
             override val database = db
             override val repository = CidoRepository(db)
         }
-        return CidoAppState(isolated).also { it.initialize() }
+        CidoInitialSeeder.seedIfNeeded(db)
+        val bus = UiMessageBus()
+        return AuditState(
+            extrato = ExtratoViewModel(isolated, SavedStateHandle(), bus),
+            consultor = ConsultorViewModel(isolated, bus),
+        )
     }
 
     @Test fun fiscalProfileAndDirectionChange() = runBlocking {
@@ -165,15 +178,15 @@ class ReleaseAuditTest {
             val state = stateFor(db)
             val tx = row(1)
             db.transactionDao().upsert(tx)
-            state.saveTaxYearProfile(2025, 3000000L, false, 12000L, 1, 300L)
-            state.saveTaxYearProfile(2026, 6000000L, false, 24000L, 2, 600L)
-            assertEquals(3000000L, state.observeTaxYearProfile(2025).first()!!.taxableIncomeCents)
-            assertEquals(2, state.observeTaxYearProfile(2026).first()!!.dependentsCount)
-            state.updateTransaction(
+            state.consultor.saveTaxYearProfile(2025, 3000000L, false, 12000L, 1, 300L)
+            state.consultor.saveTaxYearProfile(2026, 6000000L, false, 24000L, 2, 600L)
+            assertEquals(3000000L, state.consultor.observeTaxYearProfile(2025).first()!!.taxableIncomeCents)
+            assertEquals(2, state.consultor.observeTaxYearProfile(2026).first()!!.dependentsCount)
+            state.extrato.updateTransaction(
                 tx, tx.amountCents, TransactionDirection.INCOME, tx.occurredAtEpochMs,
                 tx.counterpartyRaw, tx.categoryId, null, null, false,
             )
-            val edited = state.transactions.first().single()
+            val edited = state.extrato.transactions.first().single()
             assertEquals("INCOME", edited.direction)
             assertNull("Income must not remain deductible", edited.taxDeductibleKind)
         } finally {
@@ -199,7 +212,7 @@ class ReleaseAuditTest {
                 assertEquals(size, annual(full).transactions.size)
                 assertEquals(size * 100L, dao.sumByDirectionInPeriod("EXPENSE", start, start + 2_000_000L))
                 // Exercise the real production report path backed by period-indexed Room queries.
-                counts.add(state.buildFinancialReport(ReportPeriod.Annual(2026)).transactions.size)
+                counts.add(state.consultor.buildFinancialReport(ReportPeriod.Annual(2026)).transactions.size)
             }
             assertEquals(sizes, counts)
         } finally {
@@ -260,7 +273,7 @@ class ReleaseAuditTest {
                 it.status == TransactionStatus.CONFIRMED.name &&
                     FinancialReportBuilder.competenceYearMonth(it.occurredAtEpochMs, it.zoneOffsetMinutes).year == 2026
             }
-            val report2026 = state.buildFinancialReport(ReportPeriod.Annual(2026))
+            val report2026 = state.consultor.buildFinancialReport(ReportPeriod.Annual(2026))
             assertEquals(expected2026.size, report2026.transactions.size)
             assertEquals(expected2026.filter { it.direction == "INCOME" }.sumOf { it.amountCents }, report2026.totalIncomeCents)
             assertEquals(expected2026.filter { it.direction == "EXPENSE" }.sumOf { it.amountCents }, report2026.totalExpenseCents)
@@ -270,10 +283,10 @@ class ReleaseAuditTest {
             val expectedDeductible2026 = expected2026.filter {
                 it.direction == "EXPENSE" && it.taxDeductibleKind != null
             }.sumOf { it.amountCents }
-            assertEquals(expectedDeductible2026, state.observeYearDeductibleTotalCents(2026).first())
+            assertEquals(expectedDeductible2026, state.consultor.observeYearDeductibleTotalCents(2026).first())
 
             // Historical search reaches 2023 records beyond the first page
-            val oldSearch = state.observeExtratoFeed(
+            val oldSearch = state.extrato.observeExtratoFeed(
                 accountId = null,
                 statusFilter = null,
                 directionFilter = null,
@@ -285,18 +298,18 @@ class ReleaseAuditTest {
 
             // Verify immediate recalculation after editing and deleting a 2026 record
             val targetTx = expected2026.first { it.direction == "EXPENSE" && it.taxDeductibleKind == null }
-            state.updateTransaction(
+            state.extrato.updateTransaction(
                 targetTx, targetTx.amountCents + 500L, TransactionDirection.EXPENSE, targetTx.occurredAtEpochMs,
                 targetTx.counterpartyRaw, targetTx.categoryId, null, null, false,
             )
             assertEquals(
                 report2026.totalExpenseCents + 500L,
-                state.buildFinancialReport(ReportPeriod.Annual(2026)).totalExpenseCents,
+                state.consultor.buildFinancialReport(ReportPeriod.Annual(2026)).totalExpenseCents,
             )
-            state.deleteTransaction(targetTx.id)
+            state.extrato.deleteTransaction(targetTx.id)
             assertEquals(
                 report2026.totalExpenseCents - targetTx.amountCents,
-                state.buildFinancialReport(ReportPeriod.Annual(2026)).totalExpenseCents,
+                state.consultor.buildFinancialReport(ReportPeriod.Annual(2026)).totalExpenseCents,
             )
 
             // Historical 2024 query stays intact and independent of 2026
@@ -304,7 +317,7 @@ class ReleaseAuditTest {
                 it.status == TransactionStatus.CONFIRMED.name &&
                     FinancialReportBuilder.competenceYearMonth(it.occurredAtEpochMs, it.zoneOffsetMinutes).year == 2024
             }
-            assertEquals(expected2024Count, state.buildFinancialReport(ReportPeriod.Annual(2024)).transactions.size)
+            assertEquals(expected2024Count, state.consultor.buildFinancialReport(ReportPeriod.Annual(2024)).transactions.size)
         } finally {
             db.close()
             context.deleteDatabase(name)
@@ -321,10 +334,10 @@ class ReleaseAuditTest {
             val dao = db.transactionDao()
             val tx = row(1).copy(amountCents = 50_000L, providerTaxId = "11222333000181")
             dao.upsert(tx)
-            assertEquals(50_000L, state.observeYearDeductibleTotalCents(2026).first())
+            assertEquals(50_000L, state.consultor.observeYearDeductibleTotalCents(2026).first())
 
             // EXPENSE deductible -> INCOME clears deduction and recalculates dossier
-            state.updateTransaction(
+            state.extrato.updateTransaction(
                 tx, tx.amountCents, TransactionDirection.INCOME, tx.occurredAtEpochMs,
                 tx.counterpartyRaw, tx.categoryId, null, null, false,
                 taxDeductibleKind = TaxDeductibleKind.HEALTH,
@@ -334,11 +347,11 @@ class ReleaseAuditTest {
             var current = dao.getById(tx.id)!!
             assertNull(current.taxDeductibleKind)
             assertNull(current.taxBeneficiaryName)
-            assertEquals(0L, state.observeYearDeductibleTotalCents(2026).first())
-            assertEquals(0, state.buildTaxDossier(2026).items.size)
+            assertEquals(0L, state.consultor.observeYearDeductibleTotalCents(2026).first())
+            assertEquals(0, state.consultor.buildTaxDossier(2026).items.size)
 
             // INCOME -> EXPENSE deductible re-enables cleanly
-            state.updateTransaction(
+            state.extrato.updateTransaction(
                 current, 60_000L, TransactionDirection.EXPENSE, tx.occurredAtEpochMs,
                 tx.counterpartyRaw, tx.categoryId, null, null, false,
                 taxDeductibleKind = TaxDeductibleKind.EDUCATION,
@@ -348,10 +361,10 @@ class ReleaseAuditTest {
             current = dao.getById(tx.id)!!
             assertEquals("EDUCATION", current.taxDeductibleKind)
             assertEquals("Dependente 1", current.taxBeneficiaryName)
-            assertEquals(60_000L, state.observeYearDeductibleTotalCents(2026).first())
+            assertEquals(60_000L, state.consultor.observeYearDeductibleTotalCents(2026).first())
 
             // EXPENSE deductible -> TRANSFER clears deduction
-            state.updateTransaction(
+            state.extrato.updateTransaction(
                 current, 60_000L, TransactionDirection.TRANSFER, tx.occurredAtEpochMs,
                 tx.counterpartyRaw, tx.categoryId, null, null, false,
                 taxDeductibleKind = TaxDeductibleKind.EDUCATION,
@@ -361,14 +374,14 @@ class ReleaseAuditTest {
             current = dao.getById(tx.id)!!
             assertNull(current.taxDeductibleKind)
             assertNull(current.taxBeneficiaryName)
-            assertEquals(0L, state.observeYearDeductibleTotalCents(2026).first())
+            assertEquals(0L, state.consultor.observeYearDeductibleTotalCents(2026).first())
 
             // Direct SQL legacy inconsistent rows (PENDING_REVIEW, MERGED, INCOME with HEALTH) never enter dossier
             dao.upsert(row(2).copy(direction = "INCOME", taxDeductibleKind = "HEALTH", amountCents = 99_999L))
             dao.upsert(row(3).copy(status = "PENDING_REVIEW", taxDeductibleKind = "HEALTH", amountCents = 88_888L))
             dao.upsert(row(4).copy(status = "MERGED", taxDeductibleKind = "HEALTH", amountCents = 77_777L))
-            assertEquals(0L, state.observeYearDeductibleTotalCents(2026).first())
-            assertEquals(0, state.buildTaxDossier(2026).items.size)
+            assertEquals(0L, state.consultor.observeYearDeductibleTotalCents(2026).first())
+            assertEquals(0, state.consultor.buildTaxDossier(2026).items.size)
         } finally {
             db.close()
             context.deleteDatabase(name)
