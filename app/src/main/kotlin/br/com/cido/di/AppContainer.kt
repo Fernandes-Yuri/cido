@@ -37,7 +37,9 @@ interface AppContainer {
     val maintenanceLock: DatabaseMaintenanceLock
     val vaultBackupManager: VaultBackupManager
     val eanSeedCatalog: EanSeedCatalog
+        get() = EanSeedCatalog.EMPTY
     val pdvLexicon: PdvLexicon
+        get() = PdvLexicon.EMPTY
     val databaseGeneration: StateFlow<Int>
 
     val database: CidoDatabase
