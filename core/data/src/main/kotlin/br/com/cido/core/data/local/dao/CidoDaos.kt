@@ -223,6 +223,20 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions WHERE status = :status ORDER BY occurred_at_epoch_ms DESC")
     fun observeByStatus(status: String): Flow<List<TransactionEntity>>
 
+    @Query(
+        "SELECT * FROM transactions " +
+            "WHERE status NOT IN ('MERGED', 'IGNORED') " +
+            "AND amount_cents = :amountCents " +
+            "AND direction = :direction " +
+            "AND occurred_at_epoch_ms BETWEEN :minEpochMs AND :maxEpochMs",
+    )
+    suspend fun listProbableDuplicateCandidates(
+        amountCents: Long,
+        direction: String,
+        minEpochMs: Long,
+        maxEpochMs: Long,
+    ): List<TransactionEntity>
+
     @Query("SELECT * FROM transactions ORDER BY occurred_at_epoch_ms DESC")
     suspend fun listAll(): List<TransactionEntity>
 
@@ -309,6 +323,17 @@ interface TransactionSourceDao {
 
     @Query("SELECT * FROM transaction_sources WHERE source_type = :sourceType AND external_id = :externalId LIMIT 1")
     suspend fun findByExternalId(sourceType: String, externalId: String): TransactionSourceEntity?
+
+    @Query("SELECT * FROM transaction_sources WHERE transaction_id IN (:transactionIds)")
+    suspend fun listForTransactions(transactionIds: List<String>): List<TransactionSourceEntity>
+
+    @Query(
+        "SELECT s.transaction_id FROM transaction_sources s " +
+            "INNER JOIN transactions t ON t.id = s.transaction_id " +
+            "WHERE s.payload_hash = :payloadHash AND t.account_id = :accountId " +
+            "LIMIT 1",
+    )
+    suspend fun findTransactionIdByAccountAndPayloadHash(accountId: String, payloadHash: String): String?
 
     @Query("SELECT * FROM transaction_sources WHERE payload_hash = :payloadHash")
     suspend fun listByPayloadHash(payloadHash: String): List<TransactionSourceEntity>

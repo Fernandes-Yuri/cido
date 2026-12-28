@@ -3,6 +3,7 @@ package br.com.cido.di
 import android.content.Context
 import br.com.cido.core.data.local.CidoDatabase
 import br.com.cido.core.data.local.CidoDatabaseFactory
+import br.com.cido.core.data.local.DatabaseMaintenanceLock
 import br.com.cido.core.data.repository.CidoRepository
 import br.com.cido.core.data.security.SqlCipherKeyManager
 import br.com.cido.core.domain.model.SecurityDefaults
@@ -29,6 +30,7 @@ interface AppContainer {
     val keyManager: SqlCipherKeyManager
     val ruleEngine: RuleEngine
     val clockProvider: ClockProvider
+    val maintenanceLock: DatabaseMaintenanceLock
     val vaultBackupManager: VaultBackupManager
     val databaseGeneration: StateFlow<Int>
 
@@ -50,6 +52,8 @@ class DefaultAppContainer(
     override val keyManager: SqlCipherKeyManager by lazy {
         SqlCipherKeyManager(applicationContext)
     }
+
+    override val maintenanceLock: DatabaseMaintenanceLock = DatabaseMaintenanceLock()
 
     override val vaultBackupManager: VaultBackupManager by lazy {
         VaultBackupManager(applicationContext)
