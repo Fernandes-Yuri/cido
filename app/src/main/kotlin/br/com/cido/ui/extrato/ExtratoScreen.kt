@@ -50,6 +50,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import br.com.cido.ui.state.TransactionDraft
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
@@ -737,33 +739,48 @@ fun ManualTransactionDialog(
     accounts: List<AccountEntity> = emptyList(),
     categories: List<CategoryEntity>,
     onDismiss: () -> Unit,
+    draft: TransactionDraft,
+    onDraftChange: (TransactionDraft) -> Unit,
+    saving: Boolean,
+    persisted: Boolean,
+    errorMessage: String?,
+    inaccessible: Boolean,
+    onDiscard: () -> Unit,
     onSave: (Long, TransactionDirection, String, String?, String?, Long, String, TaxDeductibleKind?, String?, String?) -> Unit,
 ) {
     val activeAccounts = remember(accounts) { accounts.filterNot { it.isArchived } }
     val parentCategories = remember(categories) { categories.filter { it.parentId == null } }
-    var amountText by remember { mutableStateOf("") }
-    var counterparty by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var direction by remember { mutableStateOf(TransactionDirection.EXPENSE) }
-    var occurredAtMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var showDatePicker by remember { mutableStateOf(false) }
+    val amountText = draft.amountText
+    val counterparty = draft.counterparty
+    val notes = draft.notes
+    val direction = TransactionDirection.valueOf(draft.direction)
+    val occurredAtMs = draft.occurredAtMs
+    val selectedAccount = if (draft.accountId == null) activeAccounts.firstOrNull()
+        else activeAccounts.firstOrNull { it.id == draft.accountId }
+    val selectedCategory = parentCategories.firstOrNull { it.id == draft.categoryId }
+    val taxKind = TaxDeductibleKind.fromStored(draft.taxKind)
+    val taxIdText = draft.taxIdText
+    val beneficiaryText = draft.beneficiaryText
+    val showTaxSection = draft.showTaxSection
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var accountExpanded by remember { mutableStateOf(false) }
-    var selectedAccount by remember(activeAccounts) { mutableStateOf(activeAccounts.firstOrNull()) }
-    var selectedCategory by remember { mutableStateOf<CategoryEntity?>(null) }
-    var taxKind by remember { mutableStateOf<TaxDeductibleKind?>(null) }
-    var taxIdText by remember { mutableStateOf("") }
-    var beneficiaryText by remember { mutableStateOf("") }
-    var showTaxSection by remember { mutableStateOf(false) }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = { Text("Novo lançamento") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
             ) {
+                Text(if (saving) "Salvando lançamento..."
+                    else if (persisted) "Rascunho protegido neste aparelho por até 7 dias."
+                    else "Rascunho em edição neste aparelho...", style = CidoTextStyles.label)
+                errorMessage?.let { Text(it, color = CidoTheme.semantics.warning) }
+                if (activeAccounts.isEmpty()) Text("Crie ou reative uma conta/cartão antes de salvar.")
+                if (draft.accountId != null && selectedAccount == null) Text("A conta do rascunho não está ativa. Escolha outra conta ou cartão.")
+                TextButton(onClick = onDiscard, enabled = !saving) { Text("Descartar rascunho") }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
                     verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
@@ -776,12 +793,10 @@ fun ManualTransactionDialog(
                         FilterChip(
                             selected = direction == dir,
                             onClick = {
-                                direction = dir
-                                if (dir != TransactionDirection.EXPENSE) {
-                                    showTaxSection = false
-                                    taxKind = null
-                                    beneficiaryText = ""
-                                }
+                                onDraftChange(draft.copy(direction = dir.name,
+                                    showTaxSection = if (dir == TransactionDirection.EXPENSE) showTaxSection else false,
+                                    taxKind = if (dir == TransactionDirection.EXPENSE) draft.taxKind else null,
+                                    beneficiaryText = if (dir == TransactionDirection.EXPENSE) beneficiaryText else ""))
                             },
                             label = { Text(label) },
                         )
@@ -789,7 +804,7 @@ fun ManualTransactionDialog(
                 }
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
+                    onValueChange = { onDraftChange(draft.copy(amountText = it)) },
                     label = { Text("Valor (ex.: 45,90)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -797,7 +812,7 @@ fun ManualTransactionDialog(
                 )
                 OutlinedTextField(
                     value = counterparty,
-                    onValueChange = { counterparty = it },
+                    onValueChange = { onDraftChange(draft.copy(counterparty = it)) },
                     label = { Text("Descrição / estabelecimento") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -815,7 +830,7 @@ fun ManualTransactionDialog(
                         onExpandedChange = { accountExpanded = it },
                     ) {
                         OutlinedTextField(
-                            value = selectedAccount?.let(::formatAccountLabel) ?: "Conta Principal",
+                            value = selectedAccount?.let(::formatAccountLabel) ?: "Escolha uma conta ativa",
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Conta / cartão") },
@@ -832,7 +847,7 @@ fun ManualTransactionDialog(
                                 DropdownMenuItem(
                                     text = { Text(formatAccountLabel(acc)) },
                                     onClick = {
-                                        selectedAccount = acc
+                                        onDraftChange(draft.copy(accountId = acc.id))
                                         accountExpanded = false
                                     },
                                 )
@@ -855,7 +870,7 @@ fun ManualTransactionDialog(
                         DropdownMenuItem(
                             text = { Text("Automático (RuleEngine)") },
                             onClick = {
-                                selectedCategory = null
+                                onDraftChange(draft.copy(categoryId = null))
                                 expanded = false
                             },
                         )
@@ -863,7 +878,7 @@ fun ManualTransactionDialog(
                             DropdownMenuItem(
                                 text = { Text(cat.name) },
                                 onClick = {
-                                    selectedCategory = cat
+                                    onDraftChange(draft.copy(categoryId = cat.id))
                                     expanded = false
                                 },
                             )
@@ -872,23 +887,23 @@ fun ManualTransactionDialog(
                 }
                 OutlinedTextField(
                     value = notes,
-                    onValueChange = { notes = it },
+                    onValueChange = { onDraftChange(draft.copy(notes = it)) },
                     label = { Text("Nota opcional") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (direction == TransactionDirection.EXPENSE) {
-                    TextButton(onClick = { showTaxSection = !showTaxSection }) {
+                    TextButton(onClick = { onDraftChange(draft.copy(showTaxSection = !showTaxSection)) }) {
                         Text(if (showTaxSection) "Ocultar Imposto de Renda" else "Imposto de Renda (dedutível)")
                     }
                     if (showTaxSection) {
                         TaxDeductibleFields(
                             selectedKind = taxKind,
-                            onSelectKind = { taxKind = it },
+                            onSelectKind = { onDraftChange(draft.copy(taxKind = it?.name)) },
                             providerTaxId = taxIdText,
-                            onProviderTaxIdChange = { taxIdText = it },
+                            onProviderTaxIdChange = { onDraftChange(draft.copy(taxIdText = it)) },
                             beneficiary = beneficiaryText,
-                            onBeneficiaryChange = { beneficiaryText = it },
+                            onBeneficiaryChange = { onDraftChange(draft.copy(beneficiaryText = it)) },
                         )
                     }
                 }
@@ -896,6 +911,7 @@ fun ManualTransactionDialog(
         },
         confirmButton = {
             TextButton(
+                enabled = !saving && !inaccessible && selectedAccount != null,
                 onClick = {
                     val cents = PtBrNormalizer.parsePositiveMoneyCents(amountText) ?: return@TextButton
                     if (counterparty.isBlank()) return@TextButton
@@ -916,7 +932,7 @@ fun ManualTransactionDialog(
                 },
             ) { Text("Salvar") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Fechar e manter rascunho") } },
     )
 
     if (showDatePicker) {
@@ -924,7 +940,7 @@ fun ManualTransactionDialog(
             initialEpochMs = occurredAtMs,
             onDismiss = { showDatePicker = false },
             onConfirm = { pickedMs ->
-                occurredAtMs = pickedMs
+                onDraftChange(draft.copy(occurredAtMs = pickedMs))
                 showDatePicker = false
             },
         )
