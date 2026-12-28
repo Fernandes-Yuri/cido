@@ -29,8 +29,8 @@ import org.junit.Test
 
 class CidoViewModelSavedStateTest {
     private val fixedClock = FixedClockProvider(
-        fixedNowEpochMs = Instant.parse("2026-12-27T15:00:00Z").toEpochMilli(),
-        fixedZoneId = ZoneOffset.ofHours(-3),
+        fixedInstant = Instant.parse("2026-12-27T15:00:00Z"),
+        fixedZone = ZoneOffset.ofHours(-3),
     )
 
     private fun fakeContainer(): AppContainer = object : AppContainer {
@@ -136,7 +136,9 @@ class CidoViewModelSavedStateTest {
 
         cofre.setActiveSectionName("BACKUP")
         cofre.setSearchQuery("drive")
-        // Verify Drive token never enters SavedStateHandle.
+        cofre.setDriveAccessToken("ya29.synthetic-token")
+        assertTrue(cofre.isGoogleDriveConnected.value)
+        // Verify Drive token never enters SavedStateHandle even while connected in memory.
         val tokenLeak = originalHandle.keys().any { key ->
             val v = originalHandle.get<Any?>(key)
             key.contains("token", ignoreCase = true) || key.contains("drive", ignoreCase = true) ||
