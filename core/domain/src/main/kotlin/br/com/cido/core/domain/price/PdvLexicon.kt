@@ -96,7 +96,7 @@ class PdvLexicon(val entries: List<PdvLexiconEntry>) {
         val EMPTY: PdvLexicon = PdvLexicon(emptyList())
 
         fun fromJson(json: String): PdvLexicon {
-            val doc = CidoJson.lenient.decodeFromString<PdvLexiconDocument>(json)
+            val doc = CidoJson.decodeFromString<PdvLexiconDocument>(json)
             return PdvLexicon(doc.entries)
         }
 
