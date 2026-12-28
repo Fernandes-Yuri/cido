@@ -43,13 +43,13 @@ data class VaultKdfHeader(
 }
 
 /**
- * Canonical unencrypted metadata header authenticated via AES-256-GCM AAD in `.vault` v1.
+ * Canonical unencrypted metadata header authenticated via AES-256-GCM AAD in `.vault` v1/v2.
  *
  * Uses a pure-Kotlin JSON serializer/parser (no `org.json.JSONObject`) so it runs identically on
  * JVM unit tests and Android runtime.
  */
 data class VaultHeader(
-    val formatVersion: Int = FORMAT_VERSION_V1,
+    val formatVersion: Int = FORMAT_VERSION_V2,
     val appVersion: String,
     val appVersionCode: Int,
     val schemaVersion: Int,
@@ -59,10 +59,25 @@ data class VaultHeader(
     val payloadEncoding: String = PAYLOAD_ENCODING_SQLITE3_RAW,
     val payloadPlainSizeBytes: Long,
     val payloadSha256Hex: String,
+    val chunkPlainSizeBytes: Int? = if (formatVersion == FORMAT_VERSION_V2) DEFAULT_CHUNK_PLAIN_SIZE_BYTES else null,
 ) {
     fun validate(): VaultHeader {
-        if (formatVersion != FORMAT_VERSION_V1) {
-            throw VaultException.InvalidFormat("Versão do formato .vault não suportada: $formatVersion")
+        when (formatVersion) {
+            FORMAT_VERSION_V1 -> {
+                if (chunkPlainSizeBytes != null) {
+                    throw VaultException.InvalidFormat("Cabeçalho .vault v1 não deve definir chunkPlainSizeBytes.")
+                }
+            }
+            FORMAT_VERSION_V2 -> {
+                val chunk = chunkPlainSizeBytes
+                    ?: throw VaultException.InvalidFormat("Campo chunkPlainSizeBytes obrigatório no .vault v2.")
+                if (chunk !in MIN_CHUNK_PLAIN_SIZE_BYTES..MAX_CHUNK_PLAIN_SIZE_BYTES) {
+                    throw VaultException.InvalidFormat(
+                        "Campo chunkPlainSizeBytes fora do intervalo ($MIN_CHUNK_PLAIN_SIZE_BYTES..$MAX_CHUNK_PLAIN_SIZE_BYTES): $chunk",
+                    )
+                }
+            }
+            else -> throw VaultException.InvalidFormat("Versão do formato .vault não suportada: $formatVersion")
         }
         if (appVersion.isBlank()) {
             throw VaultException.InvalidFormat("Campo appVersion ausente ou vazio.")
@@ -109,12 +124,19 @@ data class VaultHeader(
         append("\"cipher\":\"").append(escapeJson(cipher)).append("\",")
         append("\"payloadEncoding\":\"").append(escapeJson(payloadEncoding)).append("\",")
         append("\"payloadPlainSizeBytes\":").append(payloadPlainSizeBytes).append(',')
+        if (formatVersion == FORMAT_VERSION_V2 && chunkPlainSizeBytes != null) {
+            append("\"chunkPlainSizeBytes\":").append(chunkPlainSizeBytes).append(',')
+        }
         append("\"payloadSha256Hex\":\"").append(escapeJson(payloadSha256Hex.lowercase())).append("\"")
         append('}')
     }
 
     companion object {
         const val FORMAT_VERSION_V1 = 1
+        const val FORMAT_VERSION_V2 = 2
+        const val DEFAULT_CHUNK_PLAIN_SIZE_BYTES = 65_536
+        const val MIN_CHUNK_PLAIN_SIZE_BYTES = 4_096
+        const val MAX_CHUNK_PLAIN_SIZE_BYTES = 1_048_576
         const val CIPHER_AES_256_GCM = "AES_256_GCM"
         const val PAYLOAD_ENCODING_SQLITE3_RAW = "SQLITE3_RAW"
 
@@ -128,6 +150,12 @@ data class VaultHeader(
             }
             val kdfObj = root["kdf"] as? Map<*, *>
                 ?: throw VaultException.InvalidFormat("Objeto 'kdf' ausente no cabeçalho .vault.")
+
+            val chunkSize = if (root.containsKey("chunkPlainSizeBytes")) {
+                root.requireInt("chunkPlainSizeBytes")
+            } else {
+                null
+            }
 
             val header = VaultHeader(
                 formatVersion = root.requireInt("formatVersion"),
@@ -146,6 +174,7 @@ data class VaultHeader(
                 payloadEncoding = root.requireString("payloadEncoding"),
                 payloadPlainSizeBytes = root.requireLong("payloadPlainSizeBytes"),
                 payloadSha256Hex = root.requireString("payloadSha256Hex").lowercase(),
+                chunkPlainSizeBytes = chunkSize,
             )
             return header.validate()
         }

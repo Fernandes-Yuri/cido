@@ -48,7 +48,7 @@ class VaultCodecTest {
             createdAtEpochMs = 1_766_335_000_000L,
         )
 
-        // Verify magic bytes CIDOVLT\x01
+        // Verify magic bytes CIDOVLT\x02
         assertArrayEquals(VaultCodec.MAGIC_BYTES, encoded.vaultBytes.copyOfRange(0, 8))
 
         // Verify Big-Endian uint32 header_len
@@ -59,7 +59,8 @@ class VaultCodecTest {
         assertTrue(headerLen in 10..VaultCodec.MAX_HEADER_LENGTH_BYTES)
 
         val inspected = codec.inspectHeader(ByteArrayInputStream(encoded.vaultBytes))
-        assertEquals(1, inspected.formatVersion)
+        assertEquals(VaultHeader.FORMAT_VERSION_V2, inspected.formatVersion)
+        assertEquals(VaultHeader.DEFAULT_CHUNK_PLAIN_SIZE_BYTES, inspected.chunkPlainSizeBytes)
         assertEquals("1.0.0", inspected.appVersion)
         assertEquals(10_000, inspected.appVersionCode)
         assertEquals(2, inspected.schemaVersion)
@@ -81,10 +82,101 @@ class VaultCodecTest {
     fun swappingValidMagicStillFailsAuthentication() {
         val codec = VaultCodec(kdf = CountingFakeKdf())
         val password = "synthetic-test-only".toCharArray()
-        val bytes = codec.encode(samplePayload, password, 2, "1.3", 10_000, fastParams).vaultBytes
+        val bytes = codec.encode(
+            samplePayload, password, 2, "1.3", 10_000, fastParams,
+            formatVersion = VaultHeader.FORMAT_VERSION_V1,
+        ).vaultBytes
         assertEquals("CIDOVLT\u0001", String(bytes, 0, 8, StandardCharsets.US_ASCII))
         "JOTAVLT\u0001".toByteArray(StandardCharsets.US_ASCII).copyInto(bytes)
         codec.decode(bytes, password, maxSupportedSchemaVersion = 2)
+    }
+
+    @Test
+    fun `v2 multi-chunk streaming round-trips and detects tamper swap truncation and trailing bytes`() {
+        val codec = VaultCodec(kdf = CountingFakeKdf())
+        val password = "MinhaSenhaForte#2026".toCharArray()
+        val chunkSize = 65_536
+        // 4 chunks: 65536 + 65536 + 65536 + 33392 = 230000 bytes
+        val bigPayload = ByteArray(230_000) { i -> ((i * 31 + 7) and 0xFF).toByte() }
+        val payloadSha = VaultCodec.sha256Hex(bigPayload)
+
+        val vaultOut = ByteArrayOutputStream()
+        val encodeResult = codec.encodeStream(
+            plainInput = ByteArrayInputStream(bigPayload),
+            payloadPlainSizeBytes = bigPayload.size.toLong(),
+            payloadSha256Hex = payloadSha,
+            vaultOutput = vaultOut,
+            password = password,
+            schemaVersion = 10,
+            appVersion = "1.8",
+            appVersionCode = 10_800,
+            kdfParams = fastParams,
+            chunkPlainSizeBytes = chunkSize,
+        )
+        val vaultBytes = vaultOut.toByteArray()
+        assertEquals(VaultHeader.FORMAT_VERSION_V2, encodeResult.header.formatVersion)
+        assertEquals(VaultCodec.sha256Hex(vaultBytes), encodeResult.vaultSha256Hex)
+
+        // Valid decode
+        val plainOut = ByteArrayOutputStream()
+        val decodedHeader = codec.decodeStream(
+            vaultInput = ByteArrayInputStream(vaultBytes),
+            plainOutput = plainOut,
+            password = password,
+            maxSupportedSchemaVersion = 10,
+        )
+        assertEquals(10, decodedHeader.schemaVersion)
+        assertArrayEquals(bigPayload, plainOut.toByteArray())
+
+        // Offset where chunk 0 starts (magic 8 + headerLen 4 + headerJson + salt 16 + baseNonce 12)
+        val headerLen = ((vaultBytes[8].toInt() and 0xFF) shl 24) or
+            ((vaultBytes[9].toInt() and 0xFF) shl 16) or
+            ((vaultBytes[10].toInt() and 0xFF) shl 8) or
+            (vaultBytes[11].toInt() and 0xFF)
+        val chunksOffset = 12 + headerLen + 16 + 12
+        val cipherChunkLen = chunkSize + VaultCodec.GCM_TAG_LENGTH_BYTES
+
+        // 1. Tamper 1 bit in middle chunk (chunk 1)
+        val tamperedMiddle = vaultBytes.copyOf()
+        tamperedMiddle[chunksOffset + cipherChunkLen + 100] =
+            (tamperedMiddle[chunksOffset + cipherChunkLen + 100].toInt() xor 0x01).toByte()
+        try {
+            codec.decode(tamperedMiddle, password, maxSupportedSchemaVersion = 10)
+            fail("Expected failure on tampered middle chunk")
+        } catch (_: VaultException.InvalidPasswordOrTampered) {
+            // expected
+        }
+
+        // 2. Swap chunk 0 and chunk 1
+        val swapped = vaultBytes.copyOf()
+        val chunk0 = swapped.copyOfRange(chunksOffset, chunksOffset + cipherChunkLen)
+        val chunk1 = swapped.copyOfRange(chunksOffset + cipherChunkLen, chunksOffset + cipherChunkLen * 2)
+        System.arraycopy(chunk1, 0, swapped, chunksOffset, cipherChunkLen)
+        System.arraycopy(chunk0, 0, swapped, chunksOffset + cipherChunkLen, cipherChunkLen)
+        try {
+            codec.decode(swapped, password, maxSupportedSchemaVersion = 10)
+            fail("Expected failure on reordered chunks")
+        } catch (_: VaultException.InvalidPasswordOrTampered) {
+            // expected
+        }
+
+        // 3. Truncate final chunk
+        val truncated = vaultBytes.copyOfRange(0, vaultBytes.size - 1)
+        try {
+            codec.decode(truncated, password, maxSupportedSchemaVersion = 10)
+            fail("Expected failure on truncated stream")
+        } catch (_: VaultException.InvalidPasswordOrTampered) {
+            // expected
+        }
+
+        // 4. Append 1 trailing byte after final chunk
+        val trailing = vaultBytes + byteArrayOf(0x42)
+        try {
+            codec.decode(trailing, password, maxSupportedSchemaVersion = 10)
+            fail("Expected failure on trailing byte")
+        } catch (_: VaultException.InvalidPasswordOrTampered) {
+            // expected
+        }
     }
 
     @Test
