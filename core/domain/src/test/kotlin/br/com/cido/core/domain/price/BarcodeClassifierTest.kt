@@ -39,12 +39,12 @@ class BarcodeClassifierTest {
 
     @Test
     fun `valid EAN-8 UPC-A and GTIN-14 normalize consistently`() {
-        val ean8 = "78912343"
+        val ean8 = "78912342"
         val res8 = BarcodeClassifier.classify(ean8) as BarcodeClassification.GlobalGtin
         assertEquals(GtinFormat.EAN_8, res8.format)
-        assertEquals("78912343", res8.storageCode)
-        assertEquals("00000078912343", res8.canonicalGtin14)
-        assertEquals(78912343L, res8.gtinLong)
+        assertEquals("78912342", res8.storageCode)
+        assertEquals("00000078912342", res8.canonicalGtin14)
+        assertEquals(78912342L, res8.gtinLong)
 
         val upcA = "036000291452"
         val resUpc = BarcodeClassifier.classify(upcA) as BarcodeClassification.GlobalGtin
@@ -138,16 +138,16 @@ class BarcodeClassifierTest {
 
     @Test
     fun `zero-padded EAN-8 wrapped in EAN-13 or GTIN-14 collapses to 8-digit EAN-8`() {
-        val wrapped13 = "0000078912343"
+        val wrapped13 = "0000078912342"
         val res13 = BarcodeClassifier.classify(wrapped13) as BarcodeClassification.GlobalGtin
         assertEquals(GtinFormat.EAN_8, res13.format)
-        assertEquals("78912343", res13.storageCode)
-        assertEquals(78912343L, res13.gtinLong)
+        assertEquals("78912342", res13.storageCode)
+        assertEquals(78912342L, res13.gtinLong)
 
-        val wrapped14 = "00000078912343"
+        val wrapped14 = "00000078912342"
         val res14 = BarcodeClassifier.classify(wrapped14) as BarcodeClassification.GlobalGtin
         assertEquals(GtinFormat.EAN_8, res14.format)
-        assertEquals("78912343", res14.storageCode)
+        assertEquals("78912342", res14.storageCode)
     }
 
     @Test
