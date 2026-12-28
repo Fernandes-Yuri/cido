@@ -322,7 +322,7 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                                 color = neutrals.textPrimary,
                             )
                             Text(
-                                "Licença Apache-2.0 · 100% offline e zero telemetria",
+                                "Licença Apache-2.0 · Dados locais e serviços opcionais",
                                 style = CidoTextStyles.label,
                                 color = neutrals.textSecondary,
                             )
@@ -400,7 +400,7 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                     Text("Privacidade no Cido", style = CidoTextStyles.title, color = neutrals.textPrimary)
                 }
                 Text(
-                    "Seus dados financeiros ficam exclusivamente neste aparelho em um banco de dados protegido. Não existem servidores próprios, login, anúncios ou telemetria.",
+                    "Seu banco financeiro fica protegido no aparelho. O Cido não tem backend financeiro próprio nem anúncios. Drive e Gemini são opcionais; os SDKs Google declaram diagnósticos técnicos.",
                     style = CidoTextStyles.body,
                     color = neutrals.textPrimary,
                 )
@@ -421,7 +421,7 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "• Internet (opcional): usada somente quando você conecta o Google Drive para seu .vault cifrado ou ativa a IA opcional BYOK (envia apenas resumos agregados mediante consentimento explícito; sua chave fica no Android Keystore fora do .vault).",
+                    "• Rede: Drive recebe backups cifrados; Gemini recebe resumos numéricos autorizados e sua chave para autenticar a chamada. O ML Kit declara métricas de uso/desempenho e informações técnicas do app/aparelho. A política detalha cada serviço.",
                     style = CidoTextStyles.body,
                     color = neutrals.textSecondary,
                 )
@@ -431,7 +431,7 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "• Biometria (opcional): autenticação nativa do Android para desbloquear o app.",
+                    "• Biometria/PIN: confirmação nativa para acesso e ações sensíveis. A conveniência de backup manual guarda a senha cifrada neste aparelho; o agendamento tem autorização separada. Guarde a senha fora do celular para restaurar em outro.",
                     style = CidoTextStyles.body,
                     color = neutrals.textSecondary,
                 )
@@ -440,6 +440,9 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                     style = CidoTextStyles.label,
                     color = neutrals.textSecondary,
                 )
+                Text("Diagnóstico local e rascunhos", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                Text("O diagnóstico bancário é cifrado e mínimo por padrão; detalhes exigem autorização por 15 minutos. Rascunhos do novo lançamento são cifrados fora do backup e removidos ao reabrir após sete dias. Nenhum desses registros é enviado automaticamente.", style = CidoTextStyles.label)
+                Text("ML Kit: imagens e textos são reconhecidos no aparelho. O fornecedor declara métricas técnicas e identificadores por instalação para diagnóstico e análise de uso. Consulte developers.google.com/ml-kit/android-data-disclosure.", style = CidoTextStyles.label)
                 Text("Dados abertos offline", style = CidoTextStyles.title, color = neutrals.textPrimary)
                 Text(
                     "O índice local somente-leitura de códigos de barras brasileiros (br_ean_seed.bin) é derivado de Open Food Facts, Open Beauty Facts e Open Products Facts sob a licença ODbL 1.0 (https://opendatacommons.org/licenses/odbl/1-0/) e consultado 100% no aparelho, sem rede. Consulte THIRD_PARTY_LICENSES.txt no repositório para detalhes.",

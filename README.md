@@ -1,6 +1,6 @@
 # Cido
 
-Aplicativo Android nativo de **Finanças Pessoais 100% on-device (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, login remoto ou servidores próprios.
+Aplicativo Android nativo de **Finanças Pessoais com dados locais (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, conta própria ou backend financeiro do desenvolvedor.
 
 > **Status:** em validação na versão `1.8`.
 
@@ -8,7 +8,7 @@ Aplicativo Android nativo de **Finanças Pessoais 100% on-device (local-first)**
 
 - **Local-first & zero-knowledge:** dados em Room + SQLCipher no dispositivo e backup opcional `.vault` (Argon2id + AES-256-GCM).
 - **Zero perda em atualização:** proibido `fallbackToDestructiveMigration()`; migrações explícitas e testadas desde o primeiro commit.
-- **Privacidade:** sem rastreadores, sem telemetria e sem envio automático de dados financeiros.
+- **Privacidade:** sem anúncios ou backend financeiro próprio. O ML Kit declara diagnósticos técnicos; Drive e Gemini são opcionais. Consulte a política para os dados de cada integração.
 
 ## Backup opcional no Google Drive (`drive.appdata`)
 
