@@ -11,6 +11,19 @@ android {
     namespace = "br.com.cido"
     compileSdk = libs.versions.compileSdk.get().toInt()
 
+    val preinstalledNdkVersion = listOfNotNull(
+        System.getenv("ANDROID_HOME"),
+        System.getenv("ANDROID_SDK_ROOT"),
+    ).firstNotNullOfOrNull { sdkPath ->
+        file("$sdkPath/ndk").listFiles()
+            ?.filter { it.isDirectory && it.name.firstOrNull()?.isDigit() == true }
+            ?.maxByOrNull { it.name }
+            ?.name
+    }
+    if (preinstalledNdkVersion != null) {
+        ndkVersion = preinstalledNdkVersion
+    }
+
     defaultConfig {
         applicationId = "br.com.cido"
         minSdk = libs.versions.minSdk.get().toInt()
@@ -55,6 +68,9 @@ android {
             )
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
+            }
+            ndk {
+                debugSymbolLevel = "SYMBOL_TABLE"
             }
             buildConfigField("boolean", "ALLOW_SCREENSHOT_CAPTURE", "false")
         }

@@ -82,7 +82,30 @@ jobs:
             git diff-tree --check "$(git hash-object -t tree /dev/null)" HEAD -- ':!LICENSE' ':!gradlew' ':!gradlew.bat' ':!*.jar'
           fi
 
-          echo "All static guardrails passed."
+          echo "8. Checking appVersionName (two-segment) matches README.md..."
+          APP_VERSION=$(sed -nE 's/^appVersionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' gradle/libs.versions.toml | head -n 1)
+          if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::appVersionName '$APP_VERSION' must follow strict two-segment versioning (e.g. 1.7, 1.8)."
+            exit 1
+          fi
+          if ! grep -Fq "> **Status:** em validação na versão \`${APP_VERSION}\`." README.md; then
+            echo "::error::README.md status line must match appVersionName '\`${APP_VERSION}\`' in gradle/libs.versions.toml."
+            exit 1
+          fi
+
+          echo "9. Checking frozen .vault fixture exists for latest Room schema..."
+          SCHEMA_DIR="core/data/schemas/br.com.cido.core.data.local.CidoDatabase"
+          MAX_SCHEMA=$(find "$SCHEMA_DIR" -maxdepth 1 -type f -name '*.json' -printf '%f\n' | sed -E 's/\.json$//' | sort -n | tail -n 1)
+          if [[ ! "$MAX_SCHEMA" =~ ^[0-9]+$ ]] || [ "$MAX_SCHEMA" -lt 1 ]; then
+            echo "::error::Unable to determine MAX_SCHEMA in $SCHEMA_DIR."
+            exit 1
+          fi
+          if [ ! -s "fixtures/vault/v${MAX_SCHEMA}.vault" ]; then
+            echo "::error::Missing or empty frozen fixture fixtures/vault/v${MAX_SCHEMA}.vault for Room schema v${MAX_SCHEMA}."
+            exit 1
+          fi
+
+          echo "All static guardrails passed (appVersion=${APP_VERSION}, maxSchema=${MAX_SCHEMA})."
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -110,6 +133,25 @@ jobs:
             :app:bundleRelease \
             --no-daemon --no-build-cache --stacktrace
 
+      - name: Verify native debug symbols in Release AAB
+        shell: bash
+        run: |
+          set -euo pipefail
+          AAB="app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -s "$AAB" ]; then
+            echo "::error::Missing release AAB at $AAB"
+            exit 1
+          fi
+          echo "Release AAB size: $(stat -c%s "$AAB") bytes"
+          SYMBOLS=$(unzip -l "$AAB" | grep -E 'BUNDLE-METADATA/com\.android\.tools\.build\.debugsymbols/.*\.so\.(sym|dbg)' || true)
+          if [ -z "$SYMBOLS" ]; then
+            echo "::error::Release AAB does not contain native debug symbols under BUNDLE-METADATA/com.android.tools.build.debugsymbols/."
+            unzip -l "$AAB" | grep 'BUNDLE-METADATA' || true
+            exit 1
+          fi
+          echo "Found native debug symbol entries:"
+          echo "$SYMBOLS"
+
       - name: Upload Room exported schemas artifact
         if: always()
         uses: actions/upload-artifact@v7
@@ -130,17 +172,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for SCHEMA_FILE in \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/1.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/2.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/3.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/4.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/5.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/6.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/7.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/8.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/9.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/10.json"; do
+          SCHEMA_DIR="core/data/schemas/br.com.cido.core.data.local.CidoDatabase"
+          MAX_SCHEMA=$(find "$SCHEMA_DIR" -maxdepth 1 -type f -name '*.json' -printf '%f\n' | sed -E 's/\.json$//' | sort -n | tail -n 1)
+          for v in $(seq 1 "$MAX_SCHEMA"); do
+            SCHEMA_FILE="${SCHEMA_DIR}/${v}.json"
             if [ ! -f "$SCHEMA_FILE" ]; then
               echo "::error::Missing versioned Room schema file: $SCHEMA_FILE"
               exit 1
@@ -152,4 +187,4 @@ jobs:
             git diff core/data/schemas
             exit 1
           fi
-          echo "Room schema check passed: all versioned schemas (1.json..10.json) are up to date."
+          echo "Room schema check passed: all versioned schemas (1.json..${MAX_SCHEMA}.json) are up to date."

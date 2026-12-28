@@ -43,3 +43,24 @@ This directory contains **100% synthetic** frozen `.vault` snapshots used exclus
 - 2 `transactions` (`EXPENSE` `5180` cents + `INCOME` `450000` cents) with matching `transaction_sources`
 - 2 completed `shopping_sessions` + 2 structured `shopping_session_items` (two brands, identical `5kg` rice, `mass_mg = 5000000`)
 - 1 `product_aliases` (`SAME_PRODUCT` coffee rule)
+
+## `v10.vault`
+
+- **Format version:** `2` (`CIDOVLT\x02`, streaming `AES_256_GCM` in `65536`-byte chunks with per-chunk nonce & AAD)
+- **Room `schemaVersion`:** `10` (`identityHash = aea3117c5f858717eefac463441ecb77`)
+- **App version:** `1.7` (`appVersionCode = 10700`)
+- **KDF (production params):** Argon2id v19 (`memoryKiB = 65536`, `iterations = 3`, `parallelism = 1`)
+- **Test password:** `cido-synthetic-v10-fixture`
+- **Payload size (SQLite3 raw):** `495616` bytes (`8` chunks of `65536` bytes)
+- **Payload SHA-256:** `d548d322ef1c88fd3ffad0a404547778f926d6797180a1478c9ea2687b1c29e2`
+- **Fixture size (`.vault`):** `496190` bytes
+- **Fixture SHA-256:** `0c6619deef2c214058eede69df52929d3c1fdac5efddb00d2ea0383c90150b89`
+
+### Contents (all synthetic)
+- 1 `local_profile` (`Usuario Sintetico v10`, `SLATE_INDIGO`, `price_comparison_window = 'DAYS_30'`, `seen_tutorials_json = '["choice_v1"]'`)
+- 1 `accounts` (`acc_default` / `Conta Principal`)
+- 6 `categories` (subset of `DefaultPfCategories`)
+- 1 `budgets` (`cat_alimentacao`, `2026-12`, `150000` cents)
+- 1 `goals` (`Reserva Sintetica v10`, `800000` target / `250000` current)
+- 140 `transactions` + 140 `transaction_sources` (exercises multi-chunk `.vault v2` streaming > `64 KiB`)
+- 1 `catalog_products` (`Arroz Tio Joao 5kg`, `mass_mg = 5000000`), 1 completed `shopping_sessions` (`Mercado Sintetico Central`), 1 `shopping_session_items`, and 1 `product_price_observations` (`RETAIL`)
