@@ -216,7 +216,7 @@ fun CidoAppRoot(
         contract = ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri != null) {
-            scope.launch { sessionCoordinator.importReceiptFromUri(uri) }
+            sessionCoordinator.reviewReceiptFromUri(uri)
         }
     }
 
@@ -366,6 +366,7 @@ private fun CidoMainScaffold(
     onLaunchCsv: () -> Unit,
     onLaunchReceipt: () -> Unit,
 ) {
+    br.com.cido.ui.contas.PaymentReviewDialog(sessionCoordinator.paymentReview, activeProfile.hideBalancesDefault)
     val scope = rememberCoroutineScope()
     val market by sessionCoordinator.showMarket.collectAsStateWithLifecycle()
     val review by sessionCoordinator.marketReviewRequested.collectAsStateWithLifecycle()
@@ -387,6 +388,7 @@ private fun CidoMainScaffold(
     val resumoVm: ResumoViewModel = viewModel(key = "$vmKeyPrefix-resumo", factory = factory)
     val extratoVm: ExtratoViewModel = viewModel(key = "$vmKeyPrefix-extrato", factory = factory)
     val marketVm: MarketScannerViewModel = viewModel(key = "$vmKeyPrefix-market", factory = factory)
+    br.com.cido.ui.contas.PaymentReviewDialog(marketVm.paymentReview, activeProfile.hideBalancesDefault)
     val consultorVm: ConsultorViewModel = viewModel(key = "$vmKeyPrefix-consultor", factory = factory)
     val cofreVm: CofreViewModel = viewModel(key = "$vmKeyPrefix-cofre", factory = factory)
 

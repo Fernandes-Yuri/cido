@@ -934,22 +934,8 @@ fun OcrScannerScreen(
                 val accessKeySnapshot = parsedNfceQr?.accessKey
                 val occurredAtSnapshot = parsedFullReceipt?.occurredAtEpochMs
                 resetReceiptStitching()
-                scope.launch {
-                    val ok = viewModel.importFullReceiptItems(
-                        storeName = storeName,
-                        items = items,
-                        totalCents = totalCents,
-                        categoryId = catId,
-                        subcategoryId = subId,
-                        receipt = receiptSnapshot,
-                        nfceAccessKey = accessKeySnapshot,
-                        occurredAtEpochMs = occurredAtSnapshot,
-                    )
-                    if (ok) {
-                        historyContext = viewModel.loadPriceHistoryContext()
-                        onDismiss()
-                    }
-                }
+                viewModel.reviewFullReceiptPayment(storeName, items, totalCents, catId, subId,
+                    receiptSnapshot, accessKeySnapshot, occurredAtSnapshot)
             },
         )
     }

@@ -525,15 +525,17 @@ class CidoRepository(
         subcategoryId: String?,
         zoneOffsetMinutes: Int = clockProvider.currentOffsetMinutes(),
         nowEpochMs: Long = clockProvider.nowEpochMs(),
+        linkedTransactionId: String? = null,
     ): String? = db.withTransaction {
         val session = db.shoppingSessionDao().getById(sessionId) ?: return@withTransaction null
+        if (session.status == ShoppingSessionStatus.COMPLETED.name) return@withTransaction session.transactionId
         if (session.status != ShoppingSessionStatus.OPEN.name) return@withTransaction null
         val items = db.shoppingSessionDao().listItems(sessionId)
         val totalCents = items.sumOf { it.lineTotalCents }
         if (totalCents <= 0L) return@withTransaction null
 
         val storeName = session.storeName?.takeIf { it.isNotBlank() } ?: "Compra Mercado"
-        val ingest = ingestTransaction(
+        val ingest = PaymentLedger(db, this).record(
             request = IngestTransactionRequest(
                 accountId = accountId,
                 amountCents = totalCents,
@@ -548,7 +550,8 @@ class CidoRepository(
                 manualCategoryId = categoryId,
                 manualSubcategoryId = subcategoryId,
             ),
-            nowEpochMs = nowEpochMs,
+            linkedTransactionId = linkedTransactionId,
+            now = nowEpochMs,
         )
         val txId = when (ingest) {
             is IngestResult.Inserted -> ingest.transactionId

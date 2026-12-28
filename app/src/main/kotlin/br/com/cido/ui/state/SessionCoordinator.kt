@@ -13,6 +13,7 @@ import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.data.local.entity.CategoryEntity
 import br.com.cido.core.data.local.entity.LocalProfileEntity
 import br.com.cido.core.data.local.entity.RecurringBillEntity
+import br.com.cido.core.data.repository.PaymentLedger
 import br.com.cido.core.data.repository.IngestResult
 import br.com.cido.core.data.repository.IngestTransactionRequest
 import br.com.cido.core.domain.account.AccountLinkProfile
@@ -63,6 +64,7 @@ class SessionCoordinator(
     val messageBus = UiMessageBus()
     private val manualEntryDelegate = lazy { ManualEntryController(container, messageBus, viewModelScope) }
     val manualEntry: ManualEntryController by manualEntryDelegate
+    val paymentReview by lazy { PaymentReviewController(container, viewModelScope) }
     val statusMessage: StateFlow<String?> = messageBus.statusMessage
 
     private val _isReady = MutableStateFlow(false)
@@ -445,56 +447,38 @@ class SessionCoordinator(
             showMessage("CSV: ${it.inserted} novos, ${it.discardedExact} duplicados, ${it.skippedInvalid} rejeitados, ${it.probableDuplicates} para revisar.")
         }
 
-    suspend fun importReceiptFromUri(uri: Uri): Boolean = withDatabaseAccess(container) {
-        val extracted = runCatching { OfflineReceiptExtractor.extract(container.applicationContext, uri) }
-            .getOrElse { err ->
-                messageBus.showMessage(err.message ?: "Não foi possível ler o comprovante.")
-                return@withDatabaseAccess false
+    fun reviewReceiptFromUri(uri: Uri) {
+        paymentReview.prepare {
+            val extracted = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                OfflineReceiptExtractor.extract(container.applicationContext, uri)
             }
-
-        val parsed = ReceiptDocumentParser.parse(extracted.text)
-        if (parsed == null) {
-            messageBus.showMessage("Nenhum valor encontrado no comprovante.")
-            return@withDatabaseAccess false
-        }
-
-        val now = container.clockProvider.nowEpochMs()
-        val result = container.repository.ingestTransaction(
-            IngestTransactionRequest(
-                accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
-                amountCents = parsed.amountCents,
-                direction = parsed.direction,
-                occurredAtEpochMs = parsed.occurredAtEpochMs ?: now,
-                zoneOffsetMinutes = parsed.zoneOffsetMinutes,
-                counterpartyRaw = parsed.counterpartyRaw,
-                notes = "Comprovante importado (${extracted.pageCount} ${if (extracted.pageCount == 1) "pág." else "págs."})",
-                sourceType = SourceType.RECEIPT_OCR,
-                payloadHash = extracted.fileSha256Hex,
-                confidenceMilli = parsed.confidenceMilli,
-                initialStatus = parsed.status,
-                providerTaxId = parsed.providerTaxId,
-            ),
-            nowEpochMs = now,
-        )
-
-        messageBus.showMessage(
-            when (result) {
-                is IngestResult.DiscardedExactDuplicate ->
-                    "Este comprovante já foi importado anteriormente."
-                is IngestResult.Inserted -> when {
-                    result.duplicateCandidatesCreated > 0 ->
-                        "Comprovante salvo com ${result.duplicateCandidatesCreated} possível(is) duplicata(s) para revisar."
-                    parsed.status == TransactionStatus.PENDING_REVIEW ->
-                        "Comprovante salvo para revisão (confiança baixa)."
-                    else ->
-                        "Comprovante importado com sucesso."
+            val parsed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                requireNotNull(ReceiptDocumentParser.parse(extracted.text)) { "Nenhum valor encontrado no comprovante." }
+            }
+            val occurredAt = parsed.occurredAtEpochMs ?: container.clockProvider.nowEpochMs()
+            PaymentReviewRequest("Conferir comprovante", parsed.amountCents, parsed.direction, occurredAt) { account, linked ->
+                val result = withDatabaseAccess(container) {
+                    PaymentLedger(container.database, container.repository).record(IngestTransactionRequest(
+                        accountId = account, amountCents = parsed.amountCents, direction = parsed.direction,
+                        occurredAtEpochMs = occurredAt, zoneOffsetMinutes = parsed.zoneOffsetMinutes,
+                        counterpartyRaw = parsed.counterpartyRaw,
+                        notes = "Comprovante importado (${extracted.pageCount} pág.)",
+                        sourceType = SourceType.RECEIPT_OCR, payloadHash = extracted.fileSha256Hex,
+                        confidenceMilli = parsed.confidenceMilli, initialStatus = parsed.status, providerTaxId = parsed.providerTaxId,
+                    ), linked, container.clockProvider.nowEpochMs())
                 }
-            },
-        )
-        if (result is IngestResult.Inserted) {
-            CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+                runCatching { CidoBalanceWidgetProvider.requestUpdate(container.applicationContext) }
+                when (result) {
+                    is IngestResult.DiscardedExactDuplicate -> "Este comprovante já está registrado. Nenhum valor foi somado novamente."
+                    is IngestResult.Inserted -> when {
+                        linked != null -> "Comprovante vinculado ao lançamento existente sem somar outro valor."
+                        result.duplicateCandidatesCreated > 0 -> "Comprovante salvo. Há possíveis duplicatas para revisar no Extrato."
+                        parsed.status == TransactionStatus.PENDING_REVIEW -> "Comprovante salvo para revisão. Confira os dados reconhecidos."
+                        else -> "Comprovante importado com sucesso."
+                    }
+                }
+            }
         }
-        true
     }
 
     companion object {

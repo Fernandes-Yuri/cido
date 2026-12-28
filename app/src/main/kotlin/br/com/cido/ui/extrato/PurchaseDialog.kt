@@ -34,6 +34,7 @@ internal fun PurchaseDialog(
     onReloadPurchase: suspend (String) -> Purchase?,
     close: () -> Unit,
     onSyncReceipt: (String) -> Unit,
+    onReconcilePayment: (String) -> Unit,
 ) {
     var purchase by remember(initial) { mutableStateOf(initial) }
     val session = purchase.session
@@ -81,6 +82,10 @@ internal fun PurchaseDialog(
                     close()
                     if (txId != null) onSyncReceipt(txId)
                 }) { Text("Sincronizar com nota fiscal") }
+                TextButton(onClick = {
+                    session.transactionId?.let(onReconcilePayment)
+                    close()
+                }) { Text("Conciliar pagamento") }
                 TextButton(onClick = { target = null; editing = true }) { Text("Adicionar item manualmente") }
                 purchase.items.forEach { item ->
                     HorizontalDivider()
