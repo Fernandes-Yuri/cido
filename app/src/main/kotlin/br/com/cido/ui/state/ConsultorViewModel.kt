@@ -28,12 +28,11 @@ import br.com.cido.core.domain.report.TaxDossierData
 import br.com.cido.core.domain.rules.RuleEngine
 import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.di.AppContainer
+import br.com.cido.di.withDatabaseAccess
+import br.com.cido.di.flatMapDatabaseLatest
 import java.time.YearMonth
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConsultorViewModel(
@@ -44,27 +43,27 @@ class ConsultorViewModel(
 
     val ruleEngine: RuleEngine get() = container.ruleEngine
 
-    val allAccounts: Flow<List<AccountEntity>> = dbGen.flatMapLatest {
+    val allAccounts: Flow<List<AccountEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.accountDao().observeAll()
     }
-    val categories: Flow<List<CategoryEntity>> = dbGen.flatMapLatest {
+    val categories: Flow<List<CategoryEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.categoryDao().observeActive()
     }
-    val goals: Flow<List<GoalEntity>> = dbGen.flatMapLatest {
+    val goals: Flow<List<GoalEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.goalDao().observeActive()
     }
-    val openDuplicates: Flow<List<DuplicateCandidateEntity>> = dbGen.flatMapLatest {
+    val openDuplicates: Flow<List<DuplicateCandidateEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.duplicateCandidateDao().observeOpen()
     }
-    val installmentEntries: Flow<List<InstallmentEntryEntity>> = dbGen.flatMapLatest {
+    val installmentEntries: Flow<List<InstallmentEntryEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.installmentDao().observeAllEntries()
     }
-    val recurringOccurrences: Flow<List<RecurringOccurrenceEntity>> = dbGen.flatMapLatest {
+    val recurringOccurrences: Flow<List<RecurringOccurrenceEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.recurringDao().observeAllOccurrences()
     }
 
     fun observeSixMonthChartTransactions(yearMonthIso: String): Flow<List<TransactionEntity>> =
-        dbGen.flatMapLatest {
+        dbGen.flatMapDatabaseLatest(container) {
             val endYm = YearMonth.parse(yearMonthIso)
             val startYm = endYm.minusMonths(5)
             val (startMs, _) = CidoUiFormatters.monthBoundsUtc(startYm, container.clockProvider)
@@ -75,12 +74,12 @@ class ConsultorViewModel(
         }
 
     fun observeBudgets(yearMonthIso: String): Flow<List<BudgetEntity>> =
-        dbGen.flatMapLatest {
+        dbGen.flatMapDatabaseLatest(container) {
             container.database.budgetDao().observeByMonth(yearMonthIso)
         }
 
     fun observeTaxYearProfile(taxYear: Int): Flow<TaxYearProfileEntity?> =
-        dbGen.flatMapLatest {
+        dbGen.flatMapDatabaseLatest(container) {
             container.database.taxYearProfileDao().observe(taxYear)
         }
 
@@ -93,7 +92,7 @@ class ConsultorViewModel(
     fun showMessage(message: String) = messageBus.showMessage(message)
 
     suspend fun loadPriceHistoryContext(sinceEpochMs: Long = 0L): PriceHistoryContext =
-        PriceHistoryLoader.load(container.database, sinceEpochMs)
+        withDatabaseAccess(container) { PriceHistoryLoader.load(container.database, sinceEpochMs) }
 
     suspend fun saveTaxYearProfile(
         taxYear: Int,
@@ -102,7 +101,7 @@ class ConsultorViewModel(
         withheldTaxCents: Long,
         dependentsCount: Int,
         inssOfficialContributionCents: Long,
-    ) = withContext(Dispatchers.IO) {
+    ) = withDatabaseAccess(container) {
         container.database.taxYearProfileDao().upsert(
             TaxYearProfileEntity(
                 taxYear = taxYear,
@@ -119,19 +118,19 @@ class ConsultorViewModel(
     }
 
     suspend fun buildFinancialReport(period: ReportPeriod): FinancialReportData =
-        FinancialReportService.buildFinancialReport(container.database, period)
+        withDatabaseAccess(container) { FinancialReportService.buildFinancialReport(container.database, period) }
 
     suspend fun buildTaxDossier(
         calendarYear: Int,
         taxableIncomeReferenceCents: Long? = null,
     ): TaxDossierData =
-        FinancialReportService.buildTaxDossier(container.database, calendarYear, taxableIncomeReferenceCents)
+        withDatabaseAccess(container) { FinancialReportService.buildTaxDossier(container.database, calendarYear, taxableIncomeReferenceCents) }
 
     suspend fun buildFinancialSnapshot(
         yearMonthIso: String,
         allCategories: List<CategoryEntity>,
         openDupCount: Int,
-    ): FinancialSnapshot = withContext(Dispatchers.IO) {
+    ): FinancialSnapshot = withDatabaseAccess(container) {
         val db = container.database
         val ym = YearMonth.parse(yearMonthIso)
         val prevYm = ym.minusMonths(1)
@@ -224,7 +223,7 @@ class ConsultorViewModel(
         goals: List<GoalEntity>,
         pendingRecurringCents: Long,
         pendingInstallmentsCents: Long,
-    ): AssistantDataUniverse = withContext(Dispatchers.IO) {
+    ): AssistantDataUniverse = withDatabaseAccess(container) {
         val refMonth = YearMonth.parse(referenceMonthIso)
         val (months, years) = PtBrAssistantNlu.relevantQueryYearsAndMonths(rawQuery, refMonth, context)
         val txById = linkedMapOf<String, TransactionEntity>()

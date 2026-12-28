@@ -24,16 +24,15 @@ import br.com.cido.core.domain.recurring.RecurrenceFrequency
 import br.com.cido.core.domain.recurring.RecurrenceSeriesStatus
 import br.com.cido.core.domain.report.FinancialReportBuilder
 import br.com.cido.di.AppContainer
+import br.com.cido.di.withDatabaseAccess
+import br.com.cido.di.flatMapDatabaseLatest
 import br.com.cido.recurring.RecurringReminderScheduler
 import br.com.cido.widget.CidoBalanceWidgetProvider
 import java.time.LocalDate
 import java.time.YearMonth
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ResumoViewModel(
@@ -42,39 +41,39 @@ class ResumoViewModel(
 ) : ViewModel() {
     private val dbGen = container.databaseGeneration
 
-    val allAccounts: Flow<List<AccountEntity>> = dbGen.flatMapLatest {
+    val allAccounts: Flow<List<AccountEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.accountDao().observeAll()
     }
-    val categories: Flow<List<CategoryEntity>> = dbGen.flatMapLatest {
+    val categories: Flow<List<CategoryEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.categoryDao().observeActive()
     }
-    val installmentPlans: Flow<List<InstallmentPlanEntity>> = dbGen.flatMapLatest {
+    val installmentPlans: Flow<List<InstallmentPlanEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.installmentDao().observeAllPlans()
     }
-    val installmentEntries: Flow<List<InstallmentEntryEntity>> = dbGen.flatMapLatest {
+    val installmentEntries: Flow<List<InstallmentEntryEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.installmentDao().observeAllEntries()
     }
-    val recurringBills: Flow<List<RecurringBillEntity>> = dbGen.flatMapLatest {
+    val recurringBills: Flow<List<RecurringBillEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.recurringDao().observeAllBills()
     }
-    val recurringOccurrences: Flow<List<RecurringOccurrenceEntity>> = dbGen.flatMapLatest {
+    val recurringOccurrences: Flow<List<RecurringOccurrenceEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.recurringDao().observeAllOccurrences()
     }
-    val goals: Flow<List<GoalEntity>> = dbGen.flatMapLatest {
+    val goals: Flow<List<GoalEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.goalDao().observeActive()
     }
-    val openDuplicates: Flow<List<DuplicateCandidateEntity>> = dbGen.flatMapLatest {
+    val openDuplicates: Flow<List<DuplicateCandidateEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.duplicateCandidateDao().observeOpen()
     }
-    val openShoppingSession: Flow<ShoppingSessionEntity?> = dbGen.flatMapLatest {
+    val openShoppingSession: Flow<ShoppingSessionEntity?> = dbGen.flatMapDatabaseLatest(container) {
         container.database.shoppingSessionDao().observeCurrentOpen()
     }
-    val openShoppingItems: Flow<List<ShoppingSessionItemEntity>> = openShoppingSession.flatMapLatest { session ->
+    val openShoppingItems: Flow<List<ShoppingSessionItemEntity>> = openShoppingSession.flatMapDatabaseLatest(container) { session ->
         if (session == null) flowOf(emptyList()) else container.database.shoppingSessionDao().observeItems(session.id)
     }
 
     fun observeMonthWindowTransactions(yearMonthIso: String): Flow<List<TransactionEntity>> =
-        dbGen.flatMapLatest {
+        dbGen.flatMapDatabaseLatest(container) {
             val ym = YearMonth.parse(yearMonthIso)
             val prev = ym.minusMonths(1)
             val (prevStart, _) = CidoUiFormatters.monthBoundsUtc(prev, container.clockProvider)
@@ -85,7 +84,7 @@ class ResumoViewModel(
         }
 
     fun observeBudgets(yearMonthIso: String): Flow<List<BudgetEntity>> =
-        dbGen.flatMapLatest {
+        dbGen.flatMapDatabaseLatest(container) {
             container.database.budgetDao().observeByMonth(yearMonthIso)
         }
 
@@ -93,7 +92,7 @@ class ResumoViewModel(
         FinancialReportService.observeYearDeductibleTotalCents(container, year)
 
     suspend fun loadPriceHistoryContext(sinceEpochMs: Long = 0L): PriceHistoryContext =
-        PriceHistoryLoader.load(container.database, sinceEpochMs)
+        withDatabaseAccess(container) { PriceHistoryLoader.load(container.database, sinceEpochMs) }
 
     fun showMessage(message: String) = messageBus.showMessage(message)
 
@@ -114,7 +113,7 @@ class ResumoViewModel(
         closingDay: Int? = null,
         dueDay: Int? = null,
         closingDayGoesToNextInvoice: Boolean = true,
-    ): String = withContext(Dispatchers.IO) {
+    ): String = withDatabaseAccess(container) {
         val cleanName = name.trim()
         require(cleanName.isNotEmpty()) { "Informe um nome para a conta ou cartão." }
         val cleanLastFour = if (lastFour.isNullOrBlank()) {
@@ -154,13 +153,13 @@ class ResumoViewModel(
         id
     }
 
-    suspend fun setAccountArchived(accountId: String, archived: Boolean): Boolean = withContext(Dispatchers.IO) {
+    suspend fun setAccountArchived(accountId: String, archived: Boolean): Boolean = withDatabaseAccess(container) {
         val dao = container.database.accountDao()
         if (archived) {
             val active = dao.listActive()
             if (active.size <= 1 && active.any { it.id == accountId }) {
                 messageBus.showMessage("Mantenha ao menos uma conta ativa.")
-                return@withContext false
+                return@withDatabaseAccess false
             }
         }
         dao.setArchived(accountId, archived, container.clockProvider.nowEpochMs())
@@ -183,7 +182,7 @@ class ResumoViewModel(
         totalInstallments: Int,
         startingInstallment: Int = 1,
         amountIsRemainingOnly: Boolean = false,
-    ): String = withContext(Dispatchers.IO) {
+    ): String = withDatabaseAccess(container) {
         val planId = container.repository.createInstallmentPlan(
             accountId = accountId,
             categoryId = categoryId,
@@ -198,13 +197,13 @@ class ResumoViewModel(
         planId
     }
 
-    suspend fun reconcileInstallment(entryId: String, transactionId: String) = withContext(Dispatchers.IO) {
+    suspend fun reconcileInstallment(entryId: String, transactionId: String) = withDatabaseAccess(container) {
         container.repository.reconcileInstallmentWithTransaction(entryId, transactionId)
         messageBus.showMessage("Parcela conciliada sem duplicação.")
     }
 
     suspend fun markInvoicePaid(accountId: String, invoiceYearMonth: String, existingTransactionId: String?) =
-        withContext(Dispatchers.IO) {
+        withDatabaseAccess(container) {
             val card = container.database.accountDao().getById(accountId)
             val paymentAccountId = card?.parentAccountId ?: CidoInitialSeeder.DEFAULT_ACCOUNT_ID
             val txId = container.repository.markInvoicePaid(
@@ -226,12 +225,12 @@ class ResumoViewModel(
             }
         }
 
-    suspend fun updateFutureInstallments(planId: String, newAmountCents: Long) = withContext(Dispatchers.IO) {
+    suspend fun updateFutureInstallments(planId: String, newAmountCents: Long) = withDatabaseAccess(container) {
         container.repository.updateFutureInstallments(planId, newAmountCents)
         messageBus.showMessage("Parcelas futuras atualizadas.")
     }
 
-    suspend fun cancelFutureInstallments(planId: String) = withContext(Dispatchers.IO) {
+    suspend fun cancelFutureInstallments(planId: String) = withDatabaseAccess(container) {
         container.repository.cancelFutureInstallments(planId)
         messageBus.showMessage("Parcelas futuras canceladas (pagas preservadas).")
     }
@@ -247,7 +246,7 @@ class ResumoViewModel(
         startDate: LocalDate,
         reminderDaysBefore: Int?,
         selectedYearMonthIso: String,
-    ): String = withContext(Dispatchers.IO) {
+    ): String = withDatabaseAccess(container) {
         val now = container.clockProvider.nowEpochMs()
         val dao = container.database.recurringDao()
         val existing = existingId?.let { dao.getBillById(it) }
@@ -280,7 +279,7 @@ class ResumoViewModel(
         id
     }
 
-    suspend fun setRecurringBillStatus(billId: String, status: RecurrenceSeriesStatus) = withContext(Dispatchers.IO) {
+    suspend fun setRecurringBillStatus(billId: String, status: RecurrenceSeriesStatus) = withDatabaseAccess(container) {
         val now = container.clockProvider.nowEpochMs()
         container.repository.setRecurringBillStatus(billId, status, now)
         val dao = container.database.recurringDao()
@@ -302,7 +301,7 @@ class ResumoViewModel(
     }
 
     suspend fun markRecurringOccurrencePaid(occurrenceId: String, existingTxId: String?) =
-        withContext(Dispatchers.IO) {
+        withDatabaseAccess(container) {
             val txId = container.repository.markRecurringOccurrencePaid(occurrenceId, existingTxId)
             RecurringReminderScheduler.cancelOccurrence(container.applicationContext, occurrenceId)
             messageBus.showMessage(
@@ -320,7 +319,7 @@ class ResumoViewModel(
     suspend fun saveBudget(categoryId: String, yearMonth: String, limitCents: Long) =
         TransactionQuickActions.saveBudget(container, messageBus, categoryId, yearMonth, limitCents)
 
-    suspend fun deleteBudget(budgetId: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteBudget(budgetId: String) = withDatabaseAccess(container) {
         container.database.budgetDao().deleteById(budgetId)
         messageBus.showMessage("Limite mensal removido.")
     }
@@ -328,7 +327,7 @@ class ResumoViewModel(
     suspend fun createGoal(name: String, targetCents: Long) =
         TransactionQuickActions.createGoal(container, messageBus, name, targetCents)
 
-    suspend fun updateGoal(goal: GoalEntity, name: String, targetCents: Long) = withContext(Dispatchers.IO) {
+    suspend fun updateGoal(goal: GoalEntity, name: String, targetCents: Long) = withDatabaseAccess(container) {
         require(targetCents > 0L) { "targetCents must be positive" }
         val status = if (goal.currentCents >= targetCents) GoalStatus.COMPLETED.name else GoalStatus.ACTIVE.name
         container.database.goalDao().updateDetails(
@@ -341,12 +340,12 @@ class ResumoViewModel(
         messageBus.showMessage("Meta atualizada.")
     }
 
-    suspend fun deleteGoal(goalId: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteGoal(goalId: String) = withDatabaseAccess(container) {
         container.database.goalDao().deleteById(goalId)
         messageBus.showMessage("Meta excluída.")
     }
 
-    suspend fun contributeToGoal(goal: GoalEntity, addCents: Long) = withContext(Dispatchers.IO) {
+    suspend fun contributeToGoal(goal: GoalEntity, addCents: Long) = withDatabaseAccess(container) {
         val next = (goal.currentCents + addCents).coerceAtLeast(0L)
         val status = if (next >= goal.targetCents) GoalStatus.COMPLETED.name else GoalStatus.ACTIVE.name
         container.database.goalDao().updateProgress(

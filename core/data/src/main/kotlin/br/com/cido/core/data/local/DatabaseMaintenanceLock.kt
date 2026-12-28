@@ -5,6 +5,8 @@ import kotlin.coroutines.CoroutineContext
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Reentrant, fair coroutine reader-writer lock protecting SQLCipher database lifetime.
@@ -16,6 +18,11 @@ import kotlinx.coroutines.withContext
  * - Writer-preference avoids writer starvation under continuous notification bursts.
  */
 class DatabaseMaintenanceLock {
+    private val _inMaintenance = MutableStateFlow(false)
+    val inMaintenance = _inMaintenance.asStateFlow()
+    private val _recoveryFailure = MutableStateFlow<String?>(null)
+    val recoveryFailure = _recoveryFailure.asStateFlow()
+    fun reportRecoveryFailure(message: String?) { _recoveryFailure.value = message }
     private enum class Mode { SHARED, EXCLUSIVE }
 
     private class LockContextElement(
@@ -33,7 +40,9 @@ class DatabaseMaintenanceLock {
     private class Waiter(
         val mode: Mode,
         val gate: CompletableDeferred<Unit> = CompletableDeferred(),
-    )
+    ) {
+        var granted = false // Guarded by stateMonitor, including the gap before gate.complete().
+    }
 
     suspend fun <T> withSharedAccess(block: suspend () -> T): T {
         val held = coroutineContext[LockContextElement]
@@ -60,11 +69,13 @@ class DatabaseMaintenanceLock {
             error("Cannot upgrade SHARED database access to EXCLUSIVE maintenance on the same coroutine.")
         }
         acquireExclusive()
+        _inMaintenance.value = true
         return try {
             withContext(LockContextElement(this, Mode.EXCLUSIVE)) {
                 block()
             }
         } finally {
+            _inMaintenance.value = false
             releaseExclusive()
         }
     }
@@ -132,7 +143,8 @@ class DatabaseMaintenanceLock {
         val toResume = mutableListOf<CompletableDeferred<Unit>>()
         synchronized(stateMonitor) {
             val removed = waitQueue.remove(waiter)
-            if (!removed && waiter.gate.isCompleted) {
+            if (!removed && waiter.granted) {
+                waiter.granted = false
                 if (waiter.mode == Mode.SHARED) {
                     activeReaders--
                 } else {
@@ -150,12 +162,14 @@ class DatabaseMaintenanceLock {
         if (first.mode == Mode.EXCLUSIVE) {
             if (activeReaders == 0) {
                 waitQueue.removeFirst()
+                first.granted = true
                 activeWriter = true
                 toResume.add(first.gate)
             }
         } else {
             while (waitQueue.firstOrNull()?.mode == Mode.SHARED) {
                 val next = waitQueue.removeFirst()
+                next.granted = true
                 activeReaders++
                 toResume.add(next.gate)
             }

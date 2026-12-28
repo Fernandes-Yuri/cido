@@ -28,6 +28,8 @@ import br.com.cido.core.domain.recurring.RecurrenceFrequency
 import br.com.cido.core.domain.recurring.RecurrenceSeriesStatus
 import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.di.AppContainer
+import br.com.cido.di.withDatabaseAccess
+import br.com.cido.di.flatMapDatabaseLatest
 import br.com.cido.importing.OfflineReceiptExtractor
 import br.com.cido.recurring.RecurringReminderScheduler
 import br.com.cido.ui.onboarding.Appearance
@@ -39,17 +41,14 @@ import br.com.cido.security.SessionAccessGate
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * Lightweight session & navigation coordinator surviving rotation and process death via
@@ -102,9 +101,9 @@ class SessionCoordinator(
 
     private val readyDatabaseGeneration: Flow<Int> = _isReady
         .filter { it }
-        .flatMapLatest { container.databaseGeneration }
+        .flatMapDatabaseLatest(container) { container.databaseGeneration }
 
-    val profile: Flow<LocalProfileEntity?> = readyDatabaseGeneration.flatMapLatest {
+    val profile: Flow<LocalProfileEntity?> = readyDatabaseGeneration.flatMapDatabaseLatest(container) {
         container.database.localProfileDao().observe()
     }.onEach { current ->
         if (current != null) {
@@ -114,22 +113,46 @@ class SessionCoordinator(
     }
 
     // Collected strictly on-demand when global dialogs (manual tx, installment, recurring, OFX/CSV) open.
-    val allAccounts: Flow<List<AccountEntity>> = readyDatabaseGeneration.flatMapLatest {
+    val allAccounts: Flow<List<AccountEntity>> = readyDatabaseGeneration.flatMapDatabaseLatest(container) {
         container.database.accountDao().observeAll()
     }
 
-    val categories: Flow<List<CategoryEntity>> = readyDatabaseGeneration.flatMapLatest {
+    val categories: Flow<List<CategoryEntity>> = readyDatabaseGeneration.flatMapDatabaseLatest(container) {
         container.database.categoryDao().observeActive()
     }
 
-    val recurringBills: Flow<List<RecurringBillEntity>> = readyDatabaseGeneration.flatMapLatest {
+    val recurringBills: Flow<List<RecurringBillEntity>> = readyDatabaseGeneration.flatMapDatabaseLatest(container) {
         container.database.recurringDao().observeAllBills()
     }
 
-    suspend fun ensureInitialized() = withContext(Dispatchers.IO) {
-        if (!_isReady.value) {
-            CidoInitialSeeder.seedIfNeeded(container.database)
-            _isReady.value = true
+    suspend fun ensureInitialized() {
+        try {
+            withDatabaseAccess(container) {
+                if (!_isReady.value) {
+                    CidoInitialSeeder.seedIfNeeded(container.database)
+                    _isReady.value = true
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            container.maintenanceLock.reportRecoveryFailure(
+                "Não foi possível abrir seus dados. Os arquivos foram preservados. Tente novamente.",
+            )
+        }
+    }
+
+    suspend fun retryDatabaseRecovery() = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        try {
+            container.maintenanceLock.withExclusiveMaintenance {
+                container.reopenDatabase()
+                _isReady.value = false
+                ensureInitialized()
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            container.maintenanceLock.reportRecoveryFailure("Recuperação ainda pendente. Seus arquivos foram preservados.")
         }
     }
 
@@ -250,10 +273,10 @@ class SessionCoordinator(
     suspend fun completeOnboarding(
         choice: Appearance,
         biometricLockEnabled: Boolean,
-    ) = withContext(Dispatchers.IO) {
+    ) = withDatabaseAccess(container) {
         val db = container.database
         CidoInitialSeeder.seedIfNeeded(db)
-        val current = db.localProfileDao().get() ?: return@withContext
+        val current = db.localProfileDao().get() ?: return@withDatabaseAccess
         val now = container.clockProvider.nowEpochMs()
         db.localProfileDao().upsert(
             choice.applyTo(current).copy(
@@ -272,7 +295,7 @@ class SessionCoordinator(
 
     suspend fun toggleHideBalances() = ProfilePreferencesUpdater.toggleHideBalances(container)
 
-    suspend fun ensureRecurringOccurrencesForMonth(yearMonthIso: String) = withContext(Dispatchers.IO) {
+    suspend fun ensureRecurringOccurrencesForMonth(yearMonthIso: String) = withDatabaseAccess(container) {
         val ym = YearMonth.parse(yearMonthIso)
         container.repository.ensureRecurringOccurrencesForMonth(ym)
         val db = container.database
@@ -321,7 +344,7 @@ class SessionCoordinator(
         totalInstallments: Int,
         startingInstallment: Int = 1,
         amountIsRemainingOnly: Boolean = false,
-    ): String = withContext(Dispatchers.IO) {
+    ): String = withDatabaseAccess(container) {
         val planId = container.repository.createInstallmentPlan(
             accountId = accountId,
             categoryId = categoryId,
@@ -347,7 +370,7 @@ class SessionCoordinator(
         startDate: LocalDate,
         reminderDaysBefore: Int?,
         selectedYearMonthIso: String,
-    ): String = withContext(Dispatchers.IO) {
+    ): String = withDatabaseAccess(container) {
         val now = container.clockProvider.nowEpochMs()
         val dao = container.database.recurringDao()
         val existing = existingId?.let { dao.getBillById(it) }
@@ -395,9 +418,9 @@ class SessionCoordinator(
             )
         }
 
-    suspend fun previewOfxFromUri(uri: Uri): PendingOfxImport? = withContext(Dispatchers.IO) {
+    suspend fun previewOfxFromUri(uri: Uri): PendingOfxImport? = withDatabaseAccess(container) {
         val bytes = container.applicationContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: return@withContext null
+            ?: return@withDatabaseAccess null
         val parsed = OfxParser.parse(OfxParser.decodeBytes(bytes))
         val match = AccountMatcher.matchFromOfx(
             accounts = activeAccountLinkProfiles(),
@@ -411,7 +434,7 @@ class SessionCoordinator(
     suspend fun commitOfxImport(
         preview: PendingOfxImport,
         selectedAccountId: String,
-    ): ImportSummary = withContext(Dispatchers.IO) {
+    ): ImportSummary = withDatabaseAccess(container) {
         var inserted = 0
         var discarded = 0
         var probables = 0
@@ -446,10 +469,10 @@ class SessionCoordinator(
         summary
     }
 
-    suspend fun previewCsvFromUri(uri: Uri): PendingCsvImport? = withContext(Dispatchers.IO) {
+    suspend fun previewCsvFromUri(uri: Uri): PendingCsvImport? = withDatabaseAccess(container) {
         val text = container.applicationContext.contentResolver.openInputStream(uri)?.use {
             it.readBytes().toString(Charsets.UTF_8)
-        } ?: return@withContext null
+        } ?: return@withDatabaseAccess null
         PendingCsvImport(rawContent = text, inspection = CsvParser.inspect(text))
     }
 
@@ -457,7 +480,7 @@ class SessionCoordinator(
         preview: PendingCsvImport,
         mapping: CsvImportMapping,
         fallbackAccountId: String,
-    ): ImportSummary = withContext(Dispatchers.IO) {
+    ): ImportSummary = withDatabaseAccess(container) {
         val parsed = CsvParser.parse(preview.rawContent, mapping)
         val profiles = activeAccountLinkProfiles()
         var inserted = 0
@@ -501,17 +524,17 @@ class SessionCoordinator(
         summary
     }
 
-    suspend fun importReceiptFromUri(uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    suspend fun importReceiptFromUri(uri: Uri): Boolean = withDatabaseAccess(container) {
         val extracted = runCatching { OfflineReceiptExtractor.extract(container.applicationContext, uri) }
             .getOrElse { err ->
                 messageBus.showMessage(err.message ?: "Não foi possível ler o comprovante.")
-                return@withContext false
+                return@withDatabaseAccess false
             }
 
         val parsed = ReceiptDocumentParser.parse(extracted.text)
         if (parsed == null) {
             messageBus.showMessage("Nenhum valor encontrado no comprovante.")
-            return@withContext false
+            return@withDatabaseAccess false
         }
 
         val now = container.clockProvider.nowEpochMs()

@@ -32,6 +32,8 @@ import br.com.cido.core.domain.report.TaxDossierData
 import br.com.cido.core.domain.tax.BrazilianTaxIdValidator
 import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.di.AppContainer
+import br.com.cido.di.withDatabaseAccess
+import br.com.cido.di.flatMapDatabaseLatest
 import br.com.cido.widget.CidoBalanceWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -118,7 +120,7 @@ object PriceHistoryLoader {
 @OptIn(ExperimentalCoroutinesApi::class)
 object FinancialReportService {
     fun observeYearTransactions(container: AppContainer, year: Int): Flow<List<TransactionEntity>> =
-        container.databaseGeneration.flatMapLatest {
+        container.databaseGeneration.flatMapDatabaseLatest(container) {
             val (padStart, padEnd) = FinancialReportBuilder.queryBoundsWithTzPadding(ReportPeriod.Annual(year))
             container.database.transactionDao().observeNonMergedInPeriod(padStart, padEnd)
                 .map { rows ->
@@ -192,7 +194,7 @@ object ProfilePreferencesUpdater {
     suspend fun updateProfile(
         container: AppContainer,
         transform: (LocalProfileEntity) -> LocalProfileEntity,
-    ) = withContext(Dispatchers.IO) {
+    ) = withDatabaseAccess(container) {
         val db = container.database
         db.withTransaction {
             val current = db.localProfileDao().get() ?: return@withTransaction
@@ -201,7 +203,7 @@ object ProfilePreferencesUpdater {
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
-    suspend fun markTutorial(container: AppContainer, id: String?) = withContext(Dispatchers.IO) {
+    suspend fun markTutorial(container: AppContainer, id: String?) = withDatabaseAccess(container) {
         container.database.withTransaction {
             val dao = container.database.localProfileDao()
             val profile = dao.get() ?: return@withTransaction
@@ -232,7 +234,7 @@ object TransactionQuickActions {
         taxDeductibleKind: TaxDeductibleKind? = null,
         providerTaxId: String? = null,
         taxBeneficiaryName: String? = null,
-    ): IngestResult = withContext(Dispatchers.IO) {
+    ): IngestResult = withDatabaseAccess(container) {
         val now = container.clockProvider.nowEpochMs()
         val effectiveTime = occurredAtEpochMs ?: now
         val effectiveTaxKind = if (direction == TransactionDirection.EXPENSE) taxDeductibleKind else null
@@ -272,7 +274,7 @@ object TransactionQuickActions {
         categoryId: String,
         yearMonth: String,
         limitCents: Long,
-    ) = withContext(Dispatchers.IO) {
+    ) = withDatabaseAccess(container) {
         val dao = container.database.budgetDao()
         val existing = dao.get(categoryId, yearMonth)
         dao.upsert(
@@ -294,7 +296,7 @@ object TransactionQuickActions {
         messageBus: UiMessageBus,
         name: String,
         targetCents: Long,
-    ) = withContext(Dispatchers.IO) {
+    ) = withDatabaseAccess(container) {
         val now = container.clockProvider.nowEpochMs()
         container.database.goalDao().upsert(
             GoalEntity(
