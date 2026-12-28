@@ -94,9 +94,9 @@ class BiometricBackupCredentialDeviceTest {
                 manager.commitRestore(prepared = candidate, localDek = targetKey.copyOf(),
                     targetDatabaseName = targetName, activeDatabase = target,
                     closeActiveDatabase = { target.close() }, appVersion = "1.8", fileName = "synthetic.vault")
-                CidoDatabaseFactory.open(context, targetKey.copyOf(), targetName).use { restored ->
-                    assertEquals("Portable synthetic profile", restored.localProfileDao().get()?.displayName)
-                }
+                val restored = CidoDatabaseFactory.open(context, targetKey.copyOf(), targetName)
+                try { assertEquals("Portable synthetic profile", restored.localProfileDao().get()?.displayName) }
+                finally { restored.close() }
             } finally { candidate.close(); target.close() }
         } finally {
             credentials.clear()
