@@ -83,7 +83,7 @@ fun InstallmentPurchaseDialog(
     var amountText by remember { mutableStateOf("") }
     var totalCountText by remember { mutableStateOf("1") }
     var startingText by remember { mutableStateOf("1") }
-    var dateText by remember { mutableStateOf(LocalDate.now(ZoneOffset.ofHours(-3)).toString()) }
+    var dateText by remember { mutableStateOf(br.com.cido.core.domain.time.SystemClockProvider.today().toString()) }
     var amountIsRemaining by remember { mutableStateOf(false) }
     var cardExpanded by remember { mutableStateOf(false) }
     var catExpanded by remember { mutableStateOf(false) }

@@ -159,7 +159,7 @@ fun ResumoScreen(
             .groupBy { it.categoryId }
             .mapValues { (_, list) -> list.sumOf { it.amountCents } }
     }
-    val today = java.time.LocalDate.now(java.time.ZoneOffset.ofHours(-3))
+    val today = br.com.cido.core.domain.time.SystemClockProvider.today()
     val elapsed = when {
         month == YearMonth.from(today) -> today.dayOfMonth
         month < YearMonth.from(today) -> month.lengthOfMonth()

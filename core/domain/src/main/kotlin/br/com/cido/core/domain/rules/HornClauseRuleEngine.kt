@@ -93,6 +93,7 @@ data class HornClause(
     val hitCount: Int = 0,
     val matchKind: RuleMatchType = RuleMatchType.CONTAINS,
     val reasonLabel: String? = null,
+    val patternLength: Int = 0,
 ) {
     /**
      * Proves the clause against [facts] by satisfying every predicate in [body] (conjunction).
@@ -160,6 +161,7 @@ class HornClauseRuleEngine(
                 .sortedWith(
                     compareByDescending<HornClause> { it.priority }
                         .thenByDescending { it.hitCount }
+                        .thenByDescending { it.patternLength }
                         .thenByDescending { it.body.size },
                 ),
             facts = facts,
@@ -171,6 +173,7 @@ class HornClauseRuleEngine(
                 .sortedWith(
                     compareByDescending<HornClause> { it.hitCount }
                         .thenByDescending { it.priority }
+                        .thenByDescending { it.patternLength }
                         .thenByDescending { it.body.size },
                 ),
             facts = facts,
@@ -181,6 +184,7 @@ class HornClauseRuleEngine(
             clauses = allClauses.filter { it.source == RuleSource.SYSTEM }
                 .sortedWith(
                     compareByDescending<HornClause> { it.priority }
+                        .thenByDescending { it.patternLength }
                         .thenByDescending { it.body.size },
                 ),
             facts = facts,
@@ -279,6 +283,7 @@ class HornClauseRuleEngine(
                 hitCount = rule.hitCount,
                 matchKind = rule.matchType,
                 reasonLabel = rule.reasonLabel,
+                patternLength = rule.pattern.length,
             )
         }
     }

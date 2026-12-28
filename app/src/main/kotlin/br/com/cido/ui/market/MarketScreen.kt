@@ -40,7 +40,6 @@ import br.com.cido.ui.state.PriceHistoryContext
 import java.math.BigDecimal
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 private enum class Page(val label: String) { CART("Cupom"), PLAN("Lista"), MORE("Opções") }
 
@@ -63,7 +62,7 @@ internal fun MarketScreen(
     val session = current
     val cart = rows.filter { it.sessionId == session?.id }
     val prefs = remember(profile.marketPreferencesJson) {
-        runCatching { JSONObject(profile.marketPreferencesJson) }.getOrDefault(JSONObject())
+        parseMarketPreferences(profile.marketPreferencesJson)
     }
     val plan = remember(session?.plannedItemsJson) { parsePlan(session?.plannedItemsJson ?: "[]") }
     var page by rememberSaveable { mutableStateOf(Page.CART) }
@@ -109,9 +108,9 @@ internal fun MarketScreen(
             }
         }
     }
-    fun preferences(update: (JSONObject) -> Unit) = change {
+    fun preferences(update: (MarketPreferences) -> MarketPreferences) = change {
         app.updateProfile { old ->
-            old.copy(marketPreferencesJson = JSONObject(old.marketPreferencesJson).apply { update(this) }.toString())
+            old.copy(marketPreferencesJson = update(parseMarketPreferences(old.marketPreferencesJson)).encode())
         }
     }
     fun savePlan(next: List<Planned>) = change {
@@ -136,8 +135,8 @@ internal fun MarketScreen(
         removed = null
         draft = ""
         feedback = "Anotado no cupom"
-        if (prefs.optBoolean("vibrate")) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-        if (prefs.optBoolean("sound")) view.playSoundEffect(SoundEffectConstants.CLICK)
+        if (prefs.vibrate) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        if (prefs.sound) view.playSoundEffect(SoundEffectConstants.CLICK)
     }
     fun submit(text: String): Boolean {
         if (busy || blocked || text.isBlank()) return false
@@ -316,7 +315,12 @@ internal fun MarketScreen(
                             Text("Ao anotar um item", style = MaterialTheme.typography.titleMedium)
                             for ((key, label) in listOf("vibrate" to "Vibrar", "sound" to "Tocar som")) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Switch(prefs.optBoolean(key), { checked -> preferences { it.put(key, checked) } })
+                                    val checked = if (key == "vibrate") prefs.vibrate else prefs.sound
+                                    Switch(checked, { next ->
+                                        preferences {
+                                            if (key == "vibrate") it.copy(vibrate = next) else it.copy(sound = next)
+                                        }
+                                    })
                                     Text(label, Modifier.padding(start = 10.dp))
                                 }
                             }
@@ -385,15 +389,14 @@ internal fun MarketScreen(
         }
     }
     nickname?.let { row ->
-        val aliases = prefs.optJSONObject("aliases")
-        val previous = aliases?.keys()?.asSequence()?.firstOrNull { aliases.optString(it) == row.label }.orEmpty()
+        val previous = prefs.aliases.entries.firstOrNull { it.value == row.label }?.key.orEmpty()
         var name by remember { mutableStateOf(previous) }
         AlertDialog(onDismissRequest = { nickname = null }, title = { Text("Apelido neste aparelho") },
             text = { OutlinedTextField(name, { name = it.take(80) }, label = { Text(row.label) }) },
             confirmButton = { TextButton({
                 preferences {
-                    if (previous.isNotBlank()) it.withNickname(previous, "")
-                    it.withNickname(name, row.label)
+                    val base = if (previous.isNotBlank()) it.withNickname(previous, "") else it
+                    base.withNickname(name, row.label)
                 }
                 nickname = null
             }, enabled = name.isNotBlank() && !busy) { Text("Salvar") } },

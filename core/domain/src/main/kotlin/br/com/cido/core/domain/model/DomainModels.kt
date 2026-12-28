@@ -2,6 +2,7 @@ package br.com.cido.core.domain.model
 
 import br.com.cido.core.domain.account.PaymentModality
 import java.util.UUID
+import kotlinx.serialization.Serializable
 
 /**
  * Pure UUIDv4 helpers for locally generated primary keys.
@@ -195,10 +196,11 @@ data class MerchantRule(
     val reasonLabel: String? = null,
 )
 
+@Serializable
 data class RuleExplanation(
-    val ruleId: String?,
-    val source: RuleSource,
-    val matchedToken: String?,
+    val ruleId: String? = null,
+    val source: RuleSource = RuleSource.FALLBACK,
+    val matchedToken: String? = null,
     val reasonText: String,
 )
 

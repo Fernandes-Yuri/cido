@@ -48,9 +48,12 @@ import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.tax.BrazilianTaxIdValidator
 import br.com.cido.core.domain.tax.TaxDeductibleKind
-import br.com.cido.core.domain.rules.DeclarativeKotlinRuleEngine
+import br.com.cido.core.domain.json.RuleExplanationJson
+import br.com.cido.core.domain.rules.HornClauseRuleEngine
 import br.com.cido.core.domain.rules.RuleContext
 import br.com.cido.core.domain.rules.RuleEngine
+import br.com.cido.core.domain.time.ClockProvider
+import br.com.cido.core.domain.time.SystemClockProvider
 import java.security.MessageDigest
 
 data class IngestTransactionRequest(
@@ -91,7 +94,8 @@ sealed interface IngestResult {
  */
 class CidoRepository(
     private val db: CidoDatabase,
-    private val ruleEngine: RuleEngine = DeclarativeKotlinRuleEngine(),
+    private val ruleEngine: RuleEngine = HornClauseRuleEngine(),
+    private val clockProvider: ClockProvider = SystemClockProvider,
 ) {
     suspend fun catalogProduct(key: String) = db.catalogDao().product(key)
 
@@ -335,8 +339,8 @@ class CidoRepository(
         accountId: String,
         categoryId: String,
         subcategoryId: String?,
-        zoneOffsetMinutes: Int = -180,
-        nowEpochMs: Long = System.currentTimeMillis(),
+        zoneOffsetMinutes: Int = clockProvider.currentOffsetMinutes(),
+        nowEpochMs: Long = clockProvider.nowEpochMs(),
     ): String? = db.withTransaction {
         val session = db.shoppingSessionDao().getById(sessionId) ?: return@withTransaction null
         if (session.status != ShoppingSessionStatus.OPEN.name) return@withTransaction null
@@ -546,7 +550,7 @@ class CidoRepository(
             existingTransactionId
         } else {
             val ym = YearMonth.parse(invoiceYearMonth)
-            val anchoredMs = ym.atDay(1).atTime(12, 0).toInstant(ZoneOffset.ofHours(-3)).toEpochMilli()
+            val anchoredMs = ym.atDay(1).atTime(12, 0).atZone(clockProvider.zoneId()).toInstant().toEpochMilli()
             val externalKey = "INV|$accountId|$invoiceYearMonth"
             val ingest = ingestTransaction(
                 request = IngestTransactionRequest(
@@ -554,6 +558,7 @@ class CidoRepository(
                     amountCents = totalCents,
                     direction = TransactionDirection.EXPENSE,
                     occurredAtEpochMs = nowEpochMs.coerceAtLeast(anchoredMs),
+                    zoneOffsetMinutes = clockProvider.currentOffsetMinutes(nowEpochMs.coerceAtLeast(anchoredMs)),
                     counterpartyRaw = "Fatura ${card?.name ?: "Cartão"} ($invoiceYearMonth)",
                     notes = "${openEntries.size} parcela(s) liquidada(s)",
                     sourceType = SourceType.MANUAL,
@@ -683,6 +688,7 @@ class CidoRepository(
                     amountCents = occ.expectedAmountCents,
                     direction = TransactionDirection.EXPENSE,
                     occurredAtEpochMs = nowEpochMs,
+                    zoneOffsetMinutes = clockProvider.currentOffsetMinutes(nowEpochMs),
                     counterpartyRaw = bill.name,
                     notes = "Conta fixa (${occ.periodKey})",
                     sourceType = SourceType.MANUAL,
@@ -737,28 +743,7 @@ class CidoRepository(
             }
         }
 
-        fun encodeExplanationJson(explanation: RuleExplanation): String {
-            val ruleIdJson = explanation.ruleId?.let { "\"${escapeJson(it)}\"" } ?: "null"
-            val tokenJson = explanation.matchedToken?.let { "\"${escapeJson(it)}\"" } ?: "null"
-            return "{" +
-                "\"ruleId\":$ruleIdJson," +
-                "\"source\":\"${escapeJson(explanation.source.name)}\"," +
-                "\"matchedToken\":$tokenJson," +
-                "\"reasonText\":\"${escapeJson(explanation.reasonText)}\"" +
-                "}"
-        }
-
-        private fun escapeJson(value: String): String = buildString(value.length + 8) {
-            for (ch in value) {
-                when (ch) {
-                    '\\' -> append("\\\\")
-                    '"' -> append("\\\"")
-                    '\n' -> append("\\n")
-                    '\r' -> append("\\r")
-                    '\t' -> append("\\t")
-                    else -> append(ch)
-                }
-            }
-        }
+        fun encodeExplanationJson(explanation: RuleExplanation): String =
+            RuleExplanationJson.encode(explanation)
     }
 }

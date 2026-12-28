@@ -70,7 +70,14 @@ import br.com.cido.ui.onboarding.Appearance
 import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.model.TransactionStatus
 import br.com.cido.core.domain.model.TransactionSummaryItem
+import br.com.cido.core.domain.json.CidoJson
+import br.com.cido.core.domain.json.RuleExplanationJson
+import br.com.cido.core.domain.json.SeenTutorialsJson
+import br.com.cido.core.domain.json.StoredOcrCandidateJson
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.time.ClockProvider
+import br.com.cido.core.domain.time.SystemClockProvider
+import kotlinx.serialization.encodeToString
 import br.com.cido.core.domain.price.DosageUnit
 import br.com.cido.core.domain.price.HistoricalProductPrice
 import br.com.cido.core.domain.price.ParsedProductIdentity
@@ -518,10 +525,8 @@ class CidoAppState(
     suspend fun markTutorial(id: String?) = container.database.withTransaction {
         val dao = container.database.localProfileDao()
         val profile = dao.get() ?: return@withTransaction
-        val values = runCatching { org.json.JSONArray(profile.seenTutorialsJson) }.getOrDefault(org.json.JSONArray())
-        if (id != null && (0 until values.length()).none { values.optString(it) == id }) values.put(id)
-        dao.upsert(profile.copy(seenTutorialsJson = if (id == null) "[]" else values.toString(),
-            updatedAt = System.currentTimeMillis()))
+        val nextJson = if (id == null) "[]" else SeenTutorialsJson.add(profile.seenTutorialsJson, id)
+        dao.upsert(profile.copy(seenTutorialsJson = nextJson, updatedAt = container.clockProvider.nowEpochMs()))
     }
 
     suspend fun toggleHideBalances() = updateProfile { it.copy(hideBalancesDefault = !it.hideBalancesDefault) }
@@ -758,7 +763,7 @@ class CidoAppState(
         providerTaxId: String? = null,
         taxBeneficiaryName: String? = null,
     ): IngestResult = withContext(Dispatchers.IO) {
-        val now = System.currentTimeMillis()
+        val now = container.clockProvider.nowEpochMs()
         val effectiveTime = occurredAtEpochMs ?: now
         val effectiveTaxKind = if (direction == TransactionDirection.EXPENSE) taxDeductibleKind else null
         val effectiveBeneficiary = if (effectiveTaxKind != null) {
@@ -773,6 +778,7 @@ class CidoAppState(
                 amountCents = amountCents,
                 direction = direction,
                 occurredAtEpochMs = effectiveTime,
+                zoneOffsetMinutes = container.clockProvider.currentOffsetMinutes(effectiveTime),
                 counterpartyRaw = counterpartyRaw,
                 notes = notes?.takeIf { it.isNotBlank() },
                 sourceType = SourceType.MANUAL,
@@ -1571,6 +1577,7 @@ class CidoAppState(
                     amountCents = totalCents,
                     direction = TransactionDirection.EXPENSE,
                     occurredAtEpochMs = effectiveTime,
+                    zoneOffsetMinutes = container.clockProvider.currentOffsetMinutes(effectiveTime),
                     counterpartyRaw = cleanStore,
                     notes = "${items.size} ${if (items.size == 1) "item" else "itens"} (NFC-e / Cupom)",
                     sourceType = SourceType.RECEIPT_OCR,
@@ -1856,7 +1863,7 @@ class CidoAppState(
             )
         }
 
-        val today = LocalDate.now(ZoneOffset.ofHours(-3))
+        val today = container.clockProvider.today()
         val daysElapsed = when {
             ym == YearMonth.from(today) -> today.dayOfMonth
             ym.isBefore(YearMonth.from(today)) -> ym.lengthOfMonth()
@@ -1890,41 +1897,36 @@ class CidoAppState(
             return "%$cleaned%"
         }
 
-        fun currentYearMonthIso(): String = YearMonth.now(ZoneOffset.ofHours(-3)).toString()
+        fun currentYearMonthIso(clock: ClockProvider = SystemClockProvider): String =
+            clock.currentYearMonth().toString()
 
-        fun monthBoundsUtc(ym: YearMonth): Pair<Long, Long> {
-            val offset = ZoneOffset.ofHours(-3)
-            val start = ym.atDay(1).atStartOfDay().toInstant(offset).toEpochMilli()
-            val end = ym.atEndOfMonth().atTime(23, 59, 59).toInstant(offset).toEpochMilli() + 999L
+        fun monthBoundsUtc(ym: YearMonth, clock: ClockProvider = SystemClockProvider): Pair<Long, Long> {
+            val zone = clock.zoneId()
+            val start = ym.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = ym.atEndOfMonth().atTime(23, 59, 59, 999_000_000).atZone(zone).toInstant().toEpochMilli()
             return start to end
         }
 
-        fun formatShortDatePtBr(epochMs: Long): String {
-            val date = Instant.ofEpochMilli(epochMs).atOffset(ZoneOffset.ofHours(-3)).toLocalDate()
+        fun formatShortDatePtBr(epochMs: Long, clock: ClockProvider = SystemClockProvider): String {
+            val date = Instant.ofEpochMilli(epochMs).atZone(clock.zoneId()).toLocalDate()
             return "${date.dayOfMonth.toString().padStart(2, '0')}/${date.monthValue.toString().padStart(2, '0')}/${date.year}"
         }
 
-        private val REASON_REGEX = Regex("\"reasonText\":\"((?:\\\\.|[^\"])*)\"")
-        private val SOURCE_REGEX = Regex("\"source\":\"([A-Z_]+)\"")
-
-        fun decodeReasonText(json: String): RuleExplanation? {
-            val reason = REASON_REGEX.find(json)?.groupValues?.get(1)
-                ?.replace("\\\"", "\"")
-                ?.replace("\\\\", "\\")
-                ?: return null
-            val sourceStr = SOURCE_REGEX.find(json)?.groupValues?.get(1)
-            val source = sourceStr?.let { runCatching { RuleSource.valueOf(it) }.getOrNull() }
-                ?: RuleSource.FALLBACK
-            return RuleExplanation(ruleId = null, source = source, matchedToken = null, reasonText = reason)
-        }
+        fun decodeReasonText(json: String): RuleExplanation? =
+            RuleExplanationJson.decode(json)
 
         private fun encodeOcrCandidatesJson(candidates: List<OcrPriceCandidate>): String? {
             if (candidates.isEmpty()) return null
-            return candidates.joinToString(prefix = "[", postfix = "]") { c ->
-                val rawEscaped = c.rawText.replace("\\", "\\\\").replace("\"", "\\\"")
-                "{\"priceCents\":${c.priceCents},\"priceKind\":\"${c.priceKind.name}\"," +
-                    "\"minQtyMilli\":${c.minQuantityMilli},\"rawText\":\"$rawEscaped\"}"
+            val dtos = candidates.map { c ->
+                StoredOcrCandidateJson(
+                    priceCents = c.priceCents,
+                    priceKind = c.priceKind.name,
+                    minQtyMilli = c.minQuantityMilli,
+                    rawText = c.rawText,
+                    programName = c.programName,
+                )
             }
+            return CidoJson.encodeToString(dtos)
         }
     }
 }

@@ -13,8 +13,6 @@ import br.com.cido.R
 import br.com.cido.core.domain.model.TransactionDirection
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.ui.state.CidoAppState
-import java.time.YearMonth
-import java.time.ZoneOffset
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -68,8 +66,8 @@ class CidoBalanceWidgetProvider : AppWidgetProvider() {
             val container = (context.applicationContext as CidoApplication).container
             val db = container.database
             val profile = db.localProfileDao().get()
-            val ym = YearMonth.now(ZoneOffset.ofHours(-3))
-            val (startMs, endMs) = CidoAppState.monthBoundsUtc(ym)
+            val ym = container.clockProvider.currentYearMonth()
+            val (startMs, endMs) = CidoAppState.monthBoundsUtc(ym, container.clockProvider)
             val income = db.transactionDao().sumByDirectionInPeriod(TransactionDirection.INCOME.name, startMs, endMs)
             val expense = db.transactionDao().sumByDirectionInPeriod(TransactionDirection.EXPENSE.name, startMs, endMs)
             val monthShort = PtBrNormalizer.formatYearMonthPtBr(ym.toString()).take(3) + " " + ym.year
