@@ -538,9 +538,9 @@ class VaultBackupManagerInstrumentedTest {
             sourceDb.close()
         }
 
-        // Verify zero-knowledge: uploaded payload is encrypted .vault, never plaintext SQLite.
+        // Verify zero-knowledge: uploaded payload is encrypted .vault v2, never plaintext SQLite.
         val uploadedBytes = storedFiles["gdrive_test_1"]!!.second
-        assertEquals("CIDOVLT\u0001", String(uploadedBytes, 0, 8, StandardCharsets.ISO_8859_1))
+        assertEquals("CIDOVLT\u0002", String(uploadedBytes, 0, 8, StandardCharsets.ISO_8859_1))
         assertFalse(String(uploadedBytes, 0, 16, StandardCharsets.ISO_8859_1).startsWith("SQLite format 3"))
 
         val refs = provider.listAvailable()

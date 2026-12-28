@@ -1761,18 +1761,28 @@ class CidoAppState(
         password: CharArray,
     ): PreparedVaultRestore = withContext(Dispatchers.IO) {
         val provider = requireGoogleDriveProvider()
-        val out = ByteArrayOutputStream()
+        val stagingRoot = java.io.File(container.applicationContext.noBackupFilesDir, "vault_staging")
+            .apply { if (!exists()) mkdirs() }
+        val tempFile = java.io.File(stagingRoot, "gdrive_dl_${EntityId.newUuidV4()}.vault")
         try {
-            provider.read(ref, out)
-        } catch (_: DriveProviderException.AuthExpired) {
-            val message = "Sessão expirada. Toque em Conectar Google Drive para renovar o acesso."
-            disconnectGoogleDrive(message)
-            throw DriveProviderException.AuthExpired(message)
+            try {
+                tempFile.outputStream().buffered(65_536).use { out ->
+                    provider.read(ref, out)
+                }
+            } catch (_: DriveProviderException.AuthExpired) {
+                val message = "Sessão expirada. Toque em Conectar Google Drive para renovar o acesso."
+                disconnectGoogleDrive(message)
+                throw DriveProviderException.AuthExpired(message)
+            }
+            tempFile.inputStream().buffered(65_536).use { input ->
+                container.vaultBackupManager.prepareRestore(
+                    vaultStream = input,
+                    password = password,
+                )
+            }
+        } finally {
+            tempFile.delete()
         }
-        container.vaultBackupManager.prepareRestore(
-            vaultStream = ByteArrayInputStream(out.toByteArray()),
-            password = password,
-        )
     }
 
     suspend fun commitVaultRestore(

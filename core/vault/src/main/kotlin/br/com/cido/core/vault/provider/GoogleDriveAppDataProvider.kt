@@ -64,6 +64,32 @@ data class DriveHttpResponse(
  */
 interface DriveHttpTransport {
     suspend fun execute(request: DriveHttpRequest): DriveHttpResponse
+
+    suspend fun executeStreamUpload(
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        writer: (OutputStream) -> Long,
+    ): Pair<DriveHttpResponse, Long> {
+        val out = ByteArrayOutputStream()
+        val payloadSize = writer(out)
+        val response = execute(DriveHttpRequest(method, url, headers, out.toByteArray()))
+        return response to payloadSize
+    }
+
+    suspend fun executeStreamDownload(
+        url: String,
+        headers: Map<String, String>,
+        targetStream: OutputStream,
+    ): Pair<DriveHttpResponse, Long> {
+        val response = execute(DriveHttpRequest("GET", url, headers))
+        if (response.statusCode in 200..299) {
+            targetStream.write(response.body)
+            targetStream.flush()
+            return response to response.body.size.toLong()
+        }
+        return response to 0L
+    }
 }
 
 /**
@@ -132,6 +158,86 @@ class HttpUrlConnectionDriveTransport(
                 connection.disconnect()
             }
         }
+
+    override suspend fun executeStreamUpload(
+        method: String,
+        url: String,
+        headers: Map<String, String>,
+        writer: (OutputStream) -> Long,
+    ): Pair<DriveHttpResponse, Long> = withContext(Dispatchers.IO) {
+        require(url.startsWith("https://")) {
+            "Somente URLs HTTPS são permitidas para backup no Google Drive."
+        }
+        val connection = try {
+            (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                useCaches = false
+                instanceFollowRedirects = true
+                doOutput = true
+                setChunkedStreamingMode(65_536)
+                headers.forEach { (key, value) -> setRequestProperty(key, value) }
+            }
+        } catch (e: IOException) {
+            throw DriveProviderException.NetworkFailure("Falha de rede ao conectar ao Google Drive.", e)
+        }
+        try {
+            val payloadSize = connection.outputStream.buffered(65_536).use { out ->
+                val n = writer(out)
+                out.flush()
+                n
+            }
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
+            DriveHttpResponse(statusCode = status, body = bytes) to payloadSize
+        } catch (e: IOException) {
+            throw DriveProviderException.NetworkFailure("Falha de rede ao enviar backup para o Google Drive.", e)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    override suspend fun executeStreamDownload(
+        url: String,
+        headers: Map<String, String>,
+        targetStream: OutputStream,
+    ): Pair<DriveHttpResponse, Long> = withContext(Dispatchers.IO) {
+        require(url.startsWith("https://")) {
+            "Somente URLs HTTPS são permitidas para backup no Google Drive."
+        }
+        val connection = try {
+            (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                useCaches = false
+                instanceFollowRedirects = true
+                headers.forEach { (key, value) -> setRequestProperty(key, value) }
+            }
+        } catch (e: IOException) {
+            throw DriveProviderException.NetworkFailure("Falha de rede ao conectar ao Google Drive.", e)
+        }
+        try {
+            val status = connection.responseCode
+            if (status in 200..299) {
+                val copied = connection.inputStream.buffered(65_536).use { input ->
+                    val n = input.copyTo(targetStream, bufferSize = 65_536)
+                    targetStream.flush()
+                    n
+                }
+                DriveHttpResponse(statusCode = status, body = ByteArray(0)) to copied
+            } else {
+                val bytes = connection.errorStream?.use { it.readBytes() } ?: ByteArray(0)
+                DriveHttpResponse(statusCode = status, body = bytes) to 0L
+            }
+        } catch (e: IOException) {
+            throw DriveProviderException.NetworkFailure("Falha de rede ao baixar backup do Google Drive.", e)
+        } finally {
+            connection.disconnect()
+        }
+    }
 }
 
 /**
@@ -152,23 +258,33 @@ class GoogleDriveAppDataProvider(
         suggestedName: String,
         sourceStream: InputStream,
     ): BackupWriteResult = withContext(Dispatchers.IO) {
-        val payloadBytes = sourceStream.readBytes()
-        require(payloadBytes.isNotEmpty()) { "Arquivo .vault vazio não pode ser enviado ao Google Drive." }
         val safeFileName = sanitizeFileName(suggestedName)
         val token = fetchRequiredToken()
-        val multipartBody = buildMultipartRelatedBody(safeFileName, payloadBytes)
+        val metadataJson =
+            "{\"name\":\"${escapeJson(safeFileName)}\",\"parents\":[\"appDataFolder\"],\"mimeType\":\"$MIME_OCTET_STREAM\"}"
+        val prefix = (
+            "--$MULTIPART_BOUNDARY\r\n" +
+                "Content-Type: application/json; charset=UTF-8\r\n\r\n" +
+                metadataJson + "\r\n" +
+                "--$MULTIPART_BOUNDARY\r\n" +
+                "Content-Type: $MIME_OCTET_STREAM\r\n\r\n"
+            ).toByteArray(StandardCharsets.UTF_8)
+        val suffix = "\r\n--$MULTIPART_BOUNDARY--\r\n".toByteArray(StandardCharsets.UTF_8)
 
-        val response = transport.execute(
-            DriveHttpRequest(
-                method = "POST",
-                url = UPLOAD_MULTIPART_URL,
-                headers = mapOf(
-                    "Authorization" to "Bearer $token",
-                    "Content-Type" to "multipart/related; boundary=$MULTIPART_BOUNDARY",
-                ),
-                body = multipartBody,
+        val (response, payloadBytesCount) = transport.executeStreamUpload(
+            method = "POST",
+            url = UPLOAD_MULTIPART_URL,
+            headers = mapOf(
+                "Authorization" to "Bearer $token",
+                "Content-Type" to "multipart/related; boundary=$MULTIPART_BOUNDARY",
             ),
-        )
+        ) { out ->
+            out.write(prefix)
+            val copied = sourceStream.copyTo(out, bufferSize = 65_536)
+            require(copied > 0L) { "Arquivo .vault vazio não pode ser enviado ao Google Drive." }
+            out.write(suffix)
+            copied
+        }
         ensureSuccess(response, token)
 
         val responseJson = response.body.toString(StandardCharsets.UTF_8)
@@ -182,7 +298,7 @@ class GoogleDriveAppDataProvider(
         BackupWriteResult(
             uriString = "gdrive://appDataFolder/$remoteId",
             fileName = remoteName,
-            byteSize = payloadBytes.size.toLong(),
+            byteSize = payloadBytesCount,
         )
     }
 
@@ -234,23 +350,18 @@ class GoogleDriveAppDataProvider(
     ): BackupReadResult = withContext(Dispatchers.IO) {
         val token = fetchRequiredToken()
         val encodedId = URLEncoder.encode(ref.id, StandardCharsets.UTF_8.name())
-        val response = transport.execute(
-            DriveHttpRequest(
-                method = "GET",
-                url = "$DRIVE_FILES_BASE_URL/$encodedId?alt=media",
-                headers = mapOf(
-                    "Authorization" to "Bearer $token",
-                ),
+        val (response, byteSize) = transport.executeStreamDownload(
+            url = "$DRIVE_FILES_BASE_URL/$encodedId?alt=media",
+            headers = mapOf(
+                "Authorization" to "Bearer $token",
             ),
+            targetStream = targetStream,
         )
         ensureSuccess(response, token)
 
-        targetStream.write(response.body)
-        targetStream.flush()
-
         BackupReadResult(
             ref = ref,
-            byteSize = response.body.size.toLong(),
+            byteSize = byteSize,
         )
     }
 
@@ -291,26 +402,6 @@ class GoogleDriveAppDataProvider(
         return when {
             base.isEmpty() || base == "." || base == ".." -> "backup.vault"
             else -> base
-        }
-    }
-
-    private fun buildMultipartRelatedBody(fileName: String, payloadBytes: ByteArray): ByteArray {
-        val metadataJson =
-            "{\"name\":\"${escapeJson(fileName)}\",\"parents\":[\"appDataFolder\"],\"mimeType\":\"$MIME_OCTET_STREAM\"}"
-        val prefix = (
-            "--$MULTIPART_BOUNDARY\r\n" +
-                "Content-Type: application/json; charset=UTF-8\r\n\r\n" +
-                metadataJson + "\r\n" +
-                "--$MULTIPART_BOUNDARY\r\n" +
-                "Content-Type: $MIME_OCTET_STREAM\r\n\r\n"
-            ).toByteArray(StandardCharsets.UTF_8)
-        val suffix = "\r\n--$MULTIPART_BOUNDARY--\r\n".toByteArray(StandardCharsets.UTF_8)
-
-        return ByteArrayOutputStream(prefix.size + payloadBytes.size + suffix.size).use { out ->
-            out.write(prefix)
-            out.write(payloadBytes)
-            out.write(suffix)
-            out.toByteArray()
         }
     }
 

@@ -16,11 +16,12 @@ import br.com.cido.core.vault.format.VaultPasswordPolicy
 import br.com.cido.core.vault.kdf.KdfParams
 import br.com.cido.core.vault.provider.BackupProvider
 import br.com.cido.core.vault.provider.BackupWriteResult
-import java.io.ByteArrayInputStream
 import java.io.Closeable
 import java.io.File
 import java.io.InputStream
 import java.nio.charset.StandardCharsets
+import java.security.DigestInputStream
+import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import net.zetetic.database.sqlcipher.SQLiteDatabase as CipherSQLiteDatabase
@@ -93,30 +94,38 @@ class VaultBackupManager(
 
         val stagingDir = createStagingSubdir("export")
         val plainFile = File(stagingDir, "snapshot.sqlite")
-        var plainBytes: ByteArray? = null
+        val vaultFile = File(stagingDir, "export.vault")
 
         try {
             val supportDb = db.openHelper.writableDatabase
             val userVersion = exportPlaintextSnapshot(supportDb, plainFile)
             verifyQuickCheck(plainFile)
 
-            plainBytes = plainFile.readBytes()
-            val encoded = codec.encode(
-                payloadPlainBytes = plainBytes,
-                password = password,
-                schemaVersion = userVersion,
-                appVersion = appVersion,
-                appVersionCode = appVersionCode,
-                kdfParams = kdfParams,
-                createdAtEpochMs = nowEpochMs,
-                enforcePasswordPolicy = enforcePasswordPolicy,
-            )
+            val plainSizeBytes = plainFile.length()
+            val plainSha256Hex = computeFileSha256Hex(plainFile)
+            val encoded = plainFile.inputStream().buffered(STREAM_BUFFER_BYTES).use { plainIn ->
+                vaultFile.outputStream().buffered(STREAM_BUFFER_BYTES).use { vaultOut ->
+                    codec.encodeStream(
+                        plainInput = plainIn,
+                        payloadPlainSizeBytes = plainSizeBytes,
+                        payloadSha256Hex = plainSha256Hex,
+                        vaultOutput = vaultOut,
+                        password = password,
+                        schemaVersion = userVersion,
+                        appVersion = appVersion,
+                        appVersionCode = appVersionCode,
+                        kdfParams = kdfParams,
+                        createdAtEpochMs = nowEpochMs,
+                        enforcePasswordPolicy = enforcePasswordPolicy,
+                    )
+                }
+            }
 
             val suggestedName = VaultCodec.suggestedVaultFileName(
                 schemaVersion = userVersion,
                 epochMs = nowEpochMs,
             )
-            val writeResult = ByteArrayInputStream(encoded.vaultBytes).use { stream ->
+            val writeResult = vaultFile.inputStream().buffered(STREAM_BUFFER_BYTES).use { stream ->
                 provider.write(suggestedName, stream)
             }
 
@@ -140,14 +149,14 @@ class VaultBackupManager(
                 vaultSha256Hex = encoded.vaultSha256Hex,
             )
         } finally {
-            plainBytes?.fill(0)
             stagingDir.deleteRecursively()
         }
     }
 
     /**
-     * Restore steps 1–5: inspect header, reject future schema before KDF, decrypt into staging,
-     * verify SQLite magic + `integrity_check` + `foreign_key_check`, and return preview.
+     * Restore steps 1–5: inspect header, reject future schema before KDF, decrypt into staging
+     * via constant-memory streaming, verify SQLite magic + `integrity_check` + `foreign_key_check`,
+     * and return preview.
      *
      * Callers must close the returned [PreparedVaultRestore] if cancelling, or pass it to
      * [commitRestore] (which always closes it in `finally`).
@@ -158,26 +167,29 @@ class VaultBackupManager(
         maxSupportedSchemaVersion: Int = CidoDatabase.CURRENT_SCHEMA_VERSION,
     ): PreparedVaultRestore = withContext(Dispatchers.IO) {
         val stagingDir = createStagingSubdir("restore")
-        var plainBytes: ByteArray? = null
         try {
-            val vaultBytes = vaultStream.readBytes()
-            val vaultSha = VaultCodec.sha256Hex(vaultBytes)
-
-            val decoded = codec.decode(
-                vaultBytes = vaultBytes,
-                password = password,
-                maxSupportedSchemaVersion = maxSupportedSchemaVersion,
-            )
-            plainBytes = decoded.payloadPlainBytes
-
-            verifySqliteHeader(plainBytes)
-
+            val vaultDigest = MessageDigest.getInstance("SHA-256")
+            val digestInput = DigestInputStream(vaultStream.buffered(STREAM_BUFFER_BYTES), vaultDigest)
             val plainFile = File(stagingDir, "plain.sqlite")
-            plainFile.writeBytes(plainBytes)
+
+            val header = plainFile.outputStream().buffered(STREAM_BUFFER_BYTES).use { plainOut ->
+                codec.decodeStream(
+                    vaultInput = digestInput,
+                    plainOutput = plainOut,
+                    password = password,
+                    maxSupportedSchemaVersion = maxSupportedSchemaVersion,
+                )
+            }
+            // Drain any remaining unread bytes (e.g. legacy v1 trailing check already consumed)
+            val drain = ByteArray(4_096)
+            while (digestInput.read(drain) != -1) { /* ensure full hash */ }
+            val vaultSha = VaultCodec.bytesToHex(vaultDigest.digest())
+
+            verifySqliteHeader(plainFile)
 
             val preview = inspectAndVerifyPlaintext(
                 plainFile = plainFile,
-                header = decoded.header,
+                header = header,
                 appSchemaVersion = maxSupportedSchemaVersion,
             )
 
@@ -190,8 +202,6 @@ class VaultBackupManager(
         } catch (e: Throwable) {
             stagingDir.deleteRecursively()
             throw e
-        } finally {
-            plainBytes?.fill(0)
         }
     }
 
@@ -355,14 +365,36 @@ class VaultBackupManager(
         }
     }
 
-    private fun verifySqliteHeader(plainBytes: ByteArray) {
-        if (plainBytes.size < SQLITE_HEADER_MAGIC.size) {
+    private fun verifySqliteHeader(plainFile: File) {
+        val prefix = ByteArray(SQLITE_HEADER_MAGIC.size)
+        val read = plainFile.inputStream().use { input ->
+            var offset = 0
+            while (offset < prefix.size) {
+                val n = input.read(prefix, offset, prefix.size - offset)
+                if (n == -1) break
+                offset += n
+            }
+            offset
+        }
+        if (read < SQLITE_HEADER_MAGIC.size) {
             throw VaultException.IntegrityCheckFailed("Payload decifrado não é um arquivo SQLite válido.")
         }
-        val prefix = plainBytes.copyOfRange(0, SQLITE_HEADER_MAGIC.size)
         if (!prefix.contentEquals(SQLITE_HEADER_MAGIC)) {
             throw VaultException.IntegrityCheckFailed("Cabeçalho SQLite inválido no payload decifrado.")
         }
+    }
+
+    private fun computeFileSha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(STREAM_BUFFER_BYTES)
+        file.inputStream().use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return VaultCodec.bytesToHex(digest.digest())
     }
 
     private fun inspectAndVerifyPlaintext(
@@ -541,5 +573,6 @@ class VaultBackupManager(
     companion object {
         private val SQLITE_HEADER_MAGIC: ByteArray = "SQLite format 3\u0000".toByteArray(StandardCharsets.US_ASCII)
         private val SIDE_SUFFIXES = listOf("", "-wal", "-shm")
+        private const val STREAM_BUFFER_BYTES = 65_536
     }
 }
