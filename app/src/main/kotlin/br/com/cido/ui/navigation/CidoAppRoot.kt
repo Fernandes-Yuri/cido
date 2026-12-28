@@ -277,7 +277,7 @@ fun CidoAppRoot(
                         try {
                             openDeviceSecuritySettings(activity)
                         } catch (_: Exception) {
-                            sessionCoordinator.showMessage("Abra as configurações de segurança do aparelho para cadastrar seu bloqueio.")
+                            sessionCoordinator.showAuthenticationMessage("Abra as configurações de segurança do aparelho para cadastrar seu bloqueio.")
                         }
                     },
                 )
@@ -286,6 +286,7 @@ fun CidoAppRoot(
             profile!!.onboardingCompletedAt == null -> {
                 OnboardingScreen(
                     profile = profile!!,
+                    authenticationMessage = authenticationMessage,
                     onComplete = { choice, bio ->
                         if (bio) {
                             sessionCoordinator.requestAuthentication("Ativar bloqueio do Cido") {

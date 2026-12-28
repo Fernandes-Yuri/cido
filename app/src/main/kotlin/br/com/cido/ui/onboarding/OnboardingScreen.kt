@@ -36,8 +36,9 @@ fun OnboardingScreen(
     profile: LocalProfileEntity,
     onComplete: (Appearance, Boolean) -> Unit,
     onRestoreBackup: () -> Unit,
+    authenticationMessage: String? = null,
 ) {
-    Editor(profile, emptyList(), onComplete, onRestoreBackup, null)
+    Editor(profile, emptyList(), onComplete, onRestoreBackup, null, authenticationMessage = authenticationMessage)
 }
 
 @Composable
@@ -73,6 +74,7 @@ private fun Editor(
     restore: (() -> Unit)?,
     close: (() -> Unit)?,
     organize: (() -> Unit)? = null,
+    authenticationMessage: String? = null,
 ) {
     val onboarding = close == null
     var draft by remember(profile.id) { mutableStateOf(profile.appearance()) }
@@ -94,6 +96,7 @@ private fun Editor(
                         if (close != null) TextButton(onClick = close) { Text("Voltar") }
                         else TextButton(onClick = { save(profile.appearance(), false) }) { Text("Pular") }
                     }
+                    authenticationMessage?.let { Text(it, style = CidoTextStyles.body) }
                     if (keepPreview) PreviewCard(draft.name, transactions, profile.hideBalancesDefault)
                     Column(
                         Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(vertical = 16.dp),

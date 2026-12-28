@@ -202,6 +202,11 @@ class SessionCoordinator(
         publishAccessGate()
     }
 
+    fun showAuthenticationMessage(message: String) {
+        _authenticationMessage.value = message
+        showMessage(message)
+    }
+
     fun requestAuthentication(title: String, action: suspend () -> Unit) {
         if (_authenticationRequest.value != null) return
         _authenticationMessage.value = null
@@ -221,8 +226,7 @@ class SessionCoordinator(
         _authenticationRequest.value = null
         when (result) {
             is DeviceAuthenticationResult.Denied -> {
-                _authenticationMessage.value = result.message
-                showMessage(result.message)
+                showAuthenticationMessage(result.message)
             }
             DeviceAuthenticationResult.Authenticated -> {
                 // Reject unsolicited/late success, including a restored external Activity result
