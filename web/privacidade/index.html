@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Política de Privacidade — Cido</title>
-  <meta name="description" content="Política de Privacidade oficial do aplicativo Android Cido (br.com.cido): zero servidores próprios, zero coleta de dados pessoais ou financeiros, zero anúncios e zero telemetria.">
+  <meta name="description" content="Política de Privacidade oficial do aplicativo Android Cido (br.com.cido): dados locais cifrados, backups opcionais, diagnósticos dos SDKs e controle de exclusão.">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f6">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#181b1e">
@@ -47,9 +47,9 @@
       <article class="legal" aria-label="Política de Privacidade">
         <h2 id="secao-1">Princípios de Privacidade</h2>
         <ul>
-          <li><strong>Sem servidores próprios.</strong> Não há backend, criação de conta, login ou sincronização automática.</li>
-          <li><strong>Sem coleta de dados.</strong> Seus lançamentos, saldos, notas fiscais, fotos e histórico de preços permanecem exclusivamente no seu aparelho.</li>
-          <li><strong>Sem telemetria ou anúncios.</strong> Não incluímos SDKs de analytics, rastreadores de terceiros, crash reporting remoto ou publicidade.</li>
+          <li><strong>Sem servidores próprios.</strong> Não há backend financeiro nem conta própria. Drive e Gemini são serviços opcionais.</li>
+          <li><strong>Dados locais sob seu controle.</strong> Seu banco fica cifrado no aparelho. Você pode exportar cópias e autorizar envios ao Drive ou Gemini.</li>
+          <li><strong>Sem anúncios ou analytics próprios.</strong> Os SDKs Google declaram diagnósticos técnicos, descritos abaixo.</li>
           <li><strong>Criptografia em repouso.</strong> O banco de dados local usa <strong>SQLCipher (AES-256)</strong> com chave envelopada pelo <strong>Android Keystore</strong>.</li>
           <li><strong>Backup automático desativado.</strong> O aplicativo declara <code>android:allowBackup="false"</code> e <code>android:fullBackupContent="false"</code>.</li>
         </ul>
@@ -70,7 +70,7 @@
                 <th scope="row"><code>CAMERA</code></th>
                 <td data-field="Tipo">Execução (opt-in)</td>
                 <td data-field="Finalidade">Leitura offline de etiquetas (preço e código de barras <code>EAN-13</code>/<code>EAN-8</code>/<code>UPC-A</code>), cupons fiscais (inclusive costura multi-trecho <code>001..N</code>) e QR Code NFC-e via ML Kit local.</td>
-                <td data-field="Sai do aparelho?"><strong>Não.</strong> Imagens são lidas em memória e descartadas.</td>
+                <td data-field="Sai do aparelho?">O reconhecimento ocorre no aparelho. O ML Kit também declara diagnósticos técnicos.</td>
               </tr>
               <tr>
                 <th scope="row"><code>BIND_NOTIFICATION_LISTENER_SERVICE</code></th>
@@ -87,8 +87,8 @@
               <tr>
                 <th scope="row"><code>INTERNET</code></th>
                 <td data-field="Tipo">Normal</td>
-                <td data-field="Finalidade">Usada <strong>exclusivamente</strong> após ativação voluntária para: (a) backup zero-knowledge no Google Drive (<code>drive.appdata</code>) ou (b) IA opcional <strong>BYOK</strong> com sua própria chave Gemini.</td>
-                <td data-field="Sai do aparelho?">No Drive, somente o <code>.vault</code> cifrado (Argon2id + AES-256-GCM). No BYOK, apenas resumos agregados após consentimento explícito; a chave fica no Android Keystore fora do <code>.vault</code>.</td>
+                <td data-field="Finalidade">Backups opcionais no Drive (<code>drive.appdata</code>), Gemini BYOK e comunicações técnicas dos SDKs Google.</td>
+                <td data-field="Sai do aparelho?">Drive recebe o <code>.vault</code> cifrado. Gemini recebe resumos numéricos autorizados e a chave para autenticar a chamada. Os diagnósticos dos SDKs são descritos abaixo.</td>
               </tr>
               <tr>
                 <th scope="row">Widget na tela inicial (opcional)</th>
@@ -99,25 +99,33 @@
               <tr>
                 <th scope="row">Biometria (<code>BiometricPrompt</code>)</th>
                 <td data-field="Tipo">Sistema</td>
-                <td data-field="Finalidade">Desbloqueio opcional do aplicativo após o tempo de carência configurado.</td>
+                <td data-field="Finalidade">Desbloqueio, ações sensíveis e conveniência manual de backup. Substituir dados exige nova confirmação.</td>
                 <td data-field="Sai do aparelho?"><strong>Não.</strong> Gerenciada integralmente pelo Android.</td>
               </tr>
             </tbody>
           </table>
         </div>
 
+        <p>O Google ML Kit processa imagens e texto no aparelho. O fornecedor declara métricas técnicas, informações do app/aparelho e identificadores por instalação para diagnóstico e análise de uso. Consulte os <a href="https://developers.google.com/ml-kit/android-data-disclosure">dados tratados pelo SDK</a> e os <a href="https://developers.google.com/ml-kit/terms#privacy">termos de privacidade</a>.</p>
+        <p>O Gemini BYOK exige ativação e consentimento para resumos numéricos/códigos; perguntas em texto livre, nomes e credenciais bancárias ficam fora do envio. A chave de API é enviada por HTTPS para autenticar com o provedor e guardada cifrada fora do backup. O tratamento remoto segue os termos e a modalidade da sua conta.</p>
+        <p>O Cido exige suporte local do Android para ditado e voz sem rede para leitura; sem suporte, o resultado continua em texto. Não grava áudio. No Consultor, leitura e escuta são encerradas quando a tela perde atividade.</p>
+
         <h2 id="secao-3">Backup <code>.vault</code> e Google Drive Opcional</h2>
         <ul>
           <li>Os backups locais usam o formato <code>.vault</code> v2 (streaming autenticado em blocos de <code>64 KiB</code>) via Storage Access Framework (SAF), cifrados com <strong>Argon2id + AES-256-GCM</strong> a partir da sua senha-mestre. A restauração mantém compatibilidade retroativa com cópias <code>v1</code>.</li>
-          <li>A senha-mestre <strong>nunca é armazenada</strong> pelo aplicativo nem pelo desenvolvedor e não pode ser recuperada caso seja perdida.</li>
-          <li>Se você optar por conectar o Google Drive, o Cido solicita apenas o escopo restrito <code>https://www.googleapis.com/auth/drive.appdata</code> (pasta oculta privada do app). O token OAuth fica apenas em memória durante a sessão e o arquivo sai do aparelho já cifrado ponta a ponta (zero-knowledge).</li>
+          <li>A senha-mestre não é enviada ao desenvolvedor. Se você autorizar biometria no backup manual, uma cópia fica cifrada no aparelho sob chave do Android Keystore com autenticação obrigatória e janela técnica de 30 segundos. Cada exportação pede confirmação nativa.</li>
+          <li>Se você optar por conectar o Google Drive, o Cido solicita apenas o escopo limitado <code>https://www.googleapis.com/auth/drive.appdata</code> (pasta oculta privada do app). O Cido usa tokens somente em memória, inclusive ao renovar a autorização do agendamento; os serviços Google administram a autorização da conta. O arquivo é cifrado com sua senha antes do envio.</li>
         </ul>
+
+        <p>O backup automático tem autorização separada para guardar a senha cifrada e executar sem presença. Desative cada autorização no Cofre quando desejar. Guarde a senha fora do aparelho: biometria não substitui a senha em outro celular ou reinstalação. Revogar a conveniência não invalida arquivos já exportados.</p>
 
         <h2 id="secao-4">Retenção, Exportação e Exclusão</h2>
         <ul>
           <li>Gere um snapshot <code>.vault</code> local no Cofre quando quiser.</li>
           <li>Edite ou exclua lançamentos, limites, metas e sessões diretamente no app.</li>
-          <li>Para apagar todos os dados locais, limpe os dados do aplicativo nas Configurações do Android ou desinstale o Cido. Como não há servidores próprios, nenhum dado permanece em nossa infraestrutura.</li>
+          <li>O rascunho do novo lançamento manual fica cifrado fora de Bundle e backup; pode ser descartado no formulário e é removido ao reabrir após sete dias.</li>
+          <li>O diagnóstico bancário mantém até 25 resultados cifrados, com conteúdo mínimo. Detalhes exigem autorização por 15 minutos; a expiração é aplicada e o conteúdo é saneado no próximo acesso/início do app. Limpar desativa os detalhes. Não há envio automático do log.</li>
+          <li>Limpar armazenamento ou desinstalar apaga dados locais. Faça e confira um backup antes; não use essas ações para trocar de teste. Arquivos exportados e registros de provedores têm exclusão independente.</li>
           <li>Você pode desconectar o Google Drive no Cofre. Para apagar as cópias, remova os dados ocultos do app nas configurações da sua Conta Google. Exclua separadamente os arquivos <code>.vault</code> exportados para outros locais.</li>
         </ul>
 
@@ -131,7 +139,7 @@
 
         <h2 id="secao-6">Segurança, Código Aberto e Contato</h2>
         <p>
-          O código-fonte está disponível sob a licença <strong>Apache License 2.0</strong>. Para dúvidas de privacidade, LGPD ou relato de vulnerabilidades, abra uma issue em
+          O código-fonte está disponível sob a licença <strong>Apache License 2.0</strong>. Relatos são públicos: use dados fictícios e não envie registros financeiros, backups ou credenciais. Para dúvidas, utilize
           <a href="https://github.com/Fernandes-Yuri/cido/issues" target="_blank" rel="noopener noreferrer">github.com/Fernandes-Yuri/cido/issues</a>.
         </p>
 
@@ -139,14 +147,16 @@
           <h2 id="secao-7">English Summary (Google Play Data Safety)</h2>
           <p>
             <strong>Cido</strong> (<code>br.com.cido</code>) is a free, open-source (<strong>Apache-2.0</strong>), 100% on-device Android personal finance app.
-            <strong>No personal or financial data is collected, shared, or transmitted to developer servers.</strong> There are no user accounts, no ads, and no analytics/telemetry SDKs.
+            There is no developer financial backend or advertising. ML Kit processes images/text on-device and declares technical diagnostics, app/device information and installation identifiers sent to Google; see the linked SDK disclosure.
           </p>
           <ul>
+            <li>Optional manual biometric convenience and unattended scheduling separately store encrypted password copies on this device, outside <code>.vault</code>. Keep the master password elsewhere for another phone/reinstallation; revoking local convenience does not invalidate exported files.</li>
+            <li>New manual drafts are encrypted outside Bundles/backups and expire on reopening after seven days. Bank diagnostic details are local, encrypted and time-limited. Third-party service records have separate deletion controls.</li>
             <li>All records are stored locally in an encrypted <strong>Room + SQLCipher</strong> database protected by the Android Keystore, with Android auto-backup disabled.</li>
             <li><code>CAMERA</code> (runtime opt-in) performs on-device ML Kit scanning for shelf labels (simultaneous <code>EAN-13</code>/<code>EAN-8</code>/<code>UPC-A</code> + price OCR), multi-photo receipts (<code>001..N</code>), and NFC-e QR codes. Images stay in memory and are discarded.</li>
             <li><code>BIND_NOTIFICATION_LISTENER_SERVICE</code> is strictly opt-in and processed entirely on-device.</li>
             <li><code>RECORD_AUDIO</code> (runtime opt-in): Tap <strong>Ditar</strong> in Mercado (with live partial transcript) or <strong>Falar</strong> in the assistant to start on-device dictation. Mercado supports successive phrases while visible. You can stop at any time or type instead. Cido does not save or send audio.</li>
-            <li><code>INTERNET</code> is used solely for explicit user opt-in to (a) zero-knowledge Google Drive <code>drive.appdata</code> backups (client-side <code>.vault</code> v2 streaming Argon2id + AES-256-GCM with <code>v1</code> backward restore compatibility, OAuth token in memory only) or (b) optional <strong>BYOK</strong> AI integration using the user's own Gemini API key stored encrypted in Android Keystore outside <code>.vault</code> backups, sending only minimal aggregated summaries after explicit consent.</li>
+            <li><code>INTERNET</code> supports SDK diagnostics and explicit user opt-in to (a) zero-knowledge Google Drive <code>drive.appdata</code> backups (client-side <code>.vault</code> v2 streaming Argon2id + AES-256-GCM with <code>v1</code> backward restore compatibility, OAuth token in memory only) or (b) optional <strong>BYOK</strong> AI integration using the user's own Gemini API key stored encrypted in Android Keystore outside <code>.vault</code> backups, sending only minimal aggregated summaries after explicit consent.</li>
             <li>The offline read-only barcode index (<code>br_ean_seed.bin</code>) is derived from Open Food Facts, Open Beauty Facts, and Open Products Facts under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a> license and queried locally with zero network requests (copy-on-use).</li>
             <li>The optional Home Screen Widget displays local monthly balance masked whenever hide-balance or biometric lock is enabled, with zero network usage.</li>
             <li>Uninstalling the app or clearing app storage permanently deletes all local data.</li>
