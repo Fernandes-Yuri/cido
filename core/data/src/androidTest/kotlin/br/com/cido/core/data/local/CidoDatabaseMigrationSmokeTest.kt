@@ -5,6 +5,7 @@ import br.com.cido.core.data.repository.PurchaseEdit
 import br.com.cido.core.domain.receipt.FullReceiptItemParser
 import br.com.cido.core.data.local.entity.CatalogProductEntity
 import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
+import br.com.cido.core.data.local.entity.StoreProductCodeEntity
 import android.database.sqlite.SQLiteConstraintException
 import androidx.room.testing.MigrationTestHelper
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -67,17 +68,120 @@ class CidoDatabaseMigrationSmokeTest {
     }
 
     @Test
-    fun allLegacySchemasMigrateToV10WithSqlCipher() {
+    fun allLegacySchemasMigrateToV11WithSqlCipher() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        for (version in 1..9) {
-            val name = "cido-chain-$version-10.db"
+        for (version in 1..10) {
+            val name = "cido-chain-$version-11.db"
             context.deleteDatabase(name)
             try {
                 helper.createDatabase(name, version).close()
-                helper.runMigrationsAndValidate(name, 10, true, *CidoMigrations.ALL).close()
+                helper.runMigrationsAndValidate(name, 11, true, *CidoMigrations.ALL).close()
             } finally {
                 context.deleteDatabase(name)
             }
+        }
+    }
+
+    @Test
+    fun migrateV10ToV11WithSqlCipher_preservesDataAndEnforcesPartialEanAndStoreScopedCodes() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "cido-migration-v10-v11.db"
+        context.deleteDatabase(name)
+        val baseTime = 1_766_900_000_000L
+        try {
+            helper.createDatabase(name, 10).use { db ->
+                db.execSQL(CidoMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+                db.execSQL(
+                    """
+                    INSERT INTO catalog_products (
+                        id, canonical_key, display_title, is_per_kg, needs_name_review,
+                        confirmed_by_user, created_at, updated_at
+                    ) VALUES ('prod_v10_1', 'arroz|m:5000000', 'Arroz 5kg', 0, 0, 1, $baseTime, $baseTime)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO shopping_sessions (id, store_name, status, started_at)
+                    VALUES ('sess_v10_1', 'Mercado Norte', 'COMPLETED', $baseTime)
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO shopping_session_items (
+                        id, session_id, label, unit_price_cents, quantity_milli, line_total_cents,
+                        price_kind, canonical_product_key, created_at, product_id
+                    ) VALUES (
+                        'item_v10_1', 'sess_v10_1', 'Arroz 5kg', 2790, 1000, 2790,
+                        'REGULAR', 'arroz|m:5000000', $baseTime, 'prod_v10_1'
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            helper.runMigrationsAndValidate(name, 11, true, CidoMigrations.MIGRATION_10_11).close()
+
+            val db = CidoDatabaseFactory.open(context, testPassphrase.copyOf(), name)
+            try {
+                val preservedProduct = requireNotNull(db.catalogDao().product("arroz|m:5000000"))
+                assertNull(preservedProduct.eanGtin)
+                val preservedItem = db.shoppingSessionDao().listItems("sess_v10_1").single()
+                assertNull(preservedItem.eanGtin)
+                assertNull(preservedItem.storeInternalCode)
+                assertNull(preservedItem.receiptItemNumber)
+
+                // Multiple NULL ean_gtin rows are allowed by partial unique index.
+                val bulkA = CatalogProductEntity(
+                    id = "prod_bulk_a", canonicalKey = "banana prata|kg=1", displayTitle = "Banana Prata",
+                    isPerKg = true, needsNameReview = false, confirmedByUser = true,
+                    createdAt = baseTime, updatedAt = baseTime, eanGtin = null,
+                )
+                val bulkB = CatalogProductEntity(
+                    id = "prod_bulk_b", canonicalKey = "maca gala|kg=1", displayTitle = "Maçã Gala",
+                    isPerKg = true, needsNameReview = false, confirmedByUser = true,
+                    createdAt = baseTime, updatedAt = baseTime, eanGtin = null,
+                )
+                db.catalogDao().save(bulkA)
+                db.catalogDao().save(bulkB)
+                assertEquals(3, db.catalogDao().countProducts())
+
+                // Duplicate non-null ean_gtin must fail via partial unique index.
+                db.catalogDao().save(preservedProduct.copy(eanGtin = "7891000100103"))
+                assertEquals("prod_v10_1", db.catalogDao().findByEanGtin("7891000100103")?.id)
+                var duplicateRejected = false
+                try {
+                    db.openHelper.writableDatabase.execSQL(
+                        """
+                        INSERT INTO catalog_products (
+                            id, canonical_key, display_title, is_per_kg, needs_name_review,
+                            confirmed_by_user, created_at, updated_at, ean_gtin
+                        ) VALUES ('prod_dup_ean', 'outro|m:1000', 'Dup', 0, 0, 0, $baseTime, $baseTime, '7891000100103')
+                        """.trimIndent(),
+                    )
+                } catch (_: SQLiteConstraintException) {
+                    duplicateRejected = true
+                }
+                assertTrue("Expected partial unique index to reject duplicate non-null ean_gtin", duplicateRejected)
+
+                // Same internal_code 4011 allowed across different stores, scoped cleanly.
+                db.catalogDao().upsertStoreProductCode(
+                    StoreProductCodeEntity("spc_norte", "mercado norte", "4011", bulkA.id, baseTime),
+                )
+                db.catalogDao().upsertStoreProductCode(
+                    StoreProductCodeEntity("spc_sul", "mercado sul", "4011", bulkB.id, baseTime),
+                )
+                assertEquals(bulkA.id, db.catalogDao().findProductByStoreCode("mercado norte", "4011")?.id)
+                assertEquals(bulkB.id, db.catalogDao().findProductByStoreCode("mercado sul", "4011")?.id)
+                assertNull(db.catalogDao().findProductByStoreCode("mercado oeste", "4011"))
+
+                // Deleting parent catalog_product cascades to store_product_codes.
+                db.openHelper.writableDatabase.execSQL("DELETE FROM catalog_products WHERE id = 'prod_bulk_b'")
+                assertNull(db.catalogDao().findStoreProductCode("mercado sul", "4011"))
+                assertNotNull(db.catalogDao().findStoreProductCode("mercado norte", "4011"))
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
         }
     }
 

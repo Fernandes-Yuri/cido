@@ -498,6 +498,61 @@ class VaultBackupManagerInstrumentedTest {
     }
 
     @Test
+    fun restoreFrozenV11Fixture_preservesEanGtinAndStoreProductCodes() = runBlocking {
+        val stagingRoot = newTempDir("vault_frozen_v11_staging")
+        val restoredDbName = "vault-frozen-v11.db".also(createdDbNames::add)
+        val localDek = newDek()
+        val manager = VaultBackupManager(context = context, codec = codec, stagingRootDir = stagingRoot)
+        val password = "cido-synthetic-v11-fixture".toCharArray()
+        val testAssets = InstrumentationRegistry.getInstrumentation().context.assets
+
+        val prepared = testAssets.open("v11.vault").use { stream ->
+            manager.prepareRestore(
+                vaultStream = stream,
+                password = password,
+                maxSupportedSchemaVersion = CidoDatabase.CURRENT_SCHEMA_VERSION,
+            )
+        }
+        assertEquals(2, prepared.preview.header.formatVersion)
+        assertEquals(11, prepared.preview.header.schemaVersion)
+        assertEquals(140, prepared.preview.transactionCount)
+        assertEquals(prepared.preview.header.schemaVersion < CidoDatabase.CURRENT_SCHEMA_VERSION, prepared.preview.requiresSchemaMigration)
+
+        val restoreResult = manager.commitRestore(
+            prepared = prepared,
+            localDek = localDek.copyOf(),
+            targetDatabaseName = restoredDbName,
+            activeDatabase = null,
+            appVersion = "1.7",
+            fileName = "v11.vault",
+        )
+        assertEquals(CidoDatabase.CURRENT_SCHEMA_VERSION, restoreResult.restoredSchemaVersion)
+
+        val restoredDb = CidoDatabaseFactory.open(context, localDek.copyOf(), restoredDbName)
+        try {
+            val profile = restoredDb.localProfileDao().get(LocalProfileEntity.LOCAL_PROFILE_ID)
+            assertEquals("Usuario Sintetico v11", profile?.displayName)
+            assertEquals(140, restoredDb.transactionDao().listAll().size)
+            assertEquals("catprod_v11_ean", restoredDb.catalogDao().findByEanGtin("7891000100103")?.id)
+            assertEquals(
+                "catprod_v11_bulk",
+                restoredDb.catalogDao().findProductByStoreCode("mercado sintetico central", "4011")?.id,
+            )
+            val items = restoredDb.shoppingSessionDao().listItems("shop_v11_1")
+            assertEquals(2, items.size)
+            assertEquals("7891000100103", items.first { it.id == "shopitem_v11_1" }.eanGtin)
+            assertEquals(1, items.first { it.id == "shopitem_v11_1" }.receiptItemNumber)
+            assertEquals("4011", items.first { it.id == "shopitem_v11_2" }.storeInternalCode)
+            assertEquals(2, items.first { it.id == "shopitem_v11_2" }.receiptItemNumber)
+            assertEquals(BackupOperation.RESTORE.name, restoredDb.backupHistoryDao().getLatest()?.operation)
+        } finally {
+            restoredDb.close()
+        }
+
+        assertTrue(stagingRoot.listFiles().isNullOrEmpty())
+    }
+
+    @Test
     fun exportAndRestore_viaGoogleDriveAppDataProvider_preservesZeroKnowledgeAndReencryptsWithLocalDek() = runBlocking {
         val sourceDbName = "vault-gdrive-source.db".also(createdDbNames::add)
         val restoredDbName = "vault-gdrive-restored.db".also(createdDbNames::add)

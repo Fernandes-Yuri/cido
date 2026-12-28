@@ -425,6 +425,12 @@ data class ShoppingSessionItemEntity(
     val receiptDiscountCents: Long? = null,
     @ColumnInfo(name = "reconciliation_state", defaultValue = "'UNCHECKED'")
     val reconciliationState: String = "UNCHECKED",
+    @ColumnInfo(name = "ean_gtin")
+    val eanGtin: String? = null,
+    @ColumnInfo(name = "store_internal_code")
+    val storeInternalCode: String? = null,
+    @ColumnInfo(name = "receipt_item_number")
+    val receiptItemNumber: Int? = null,
 )
 
 @Entity(
@@ -836,6 +842,37 @@ data class CatalogProductEntity(
     val confirmedByUser: Boolean,
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
+    @ColumnInfo(name = "updated_at")
+    val updatedAt: Long,
+    @ColumnInfo(name = "ean_gtin")
+    val eanGtin: String? = null,
+)
+
+@Entity(
+    tableName = "store_product_codes",
+    foreignKeys = [
+        ForeignKey(
+            entity = CatalogProductEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["product_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["store_norm", "internal_code"], unique = true, name = "idx_store_product_codes_unique"),
+        Index(value = ["product_id"], name = "idx_store_product_codes_product"),
+    ],
+)
+data class StoreProductCodeEntity(
+    @PrimaryKey
+    @ColumnInfo(name = "id")
+    val id: String,
+    @ColumnInfo(name = "store_norm")
+    val storeNorm: String,
+    @ColumnInfo(name = "internal_code")
+    val internalCode: String,
+    @ColumnInfo(name = "product_id")
+    val productId: String,
     @ColumnInfo(name = "updated_at")
     val updatedAt: Long,
 )

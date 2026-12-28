@@ -3,6 +3,7 @@ package br.com.cido.core.data.local
 import br.com.cido.core.data.local.dao.CatalogDao
 import br.com.cido.core.data.local.entity.CatalogProductEntity
 import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
+import br.com.cido.core.data.local.entity.StoreProductCodeEntity
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import br.com.cido.core.data.local.dao.AccountDao
@@ -63,6 +64,7 @@ import br.com.cido.core.data.local.entity.TransactionSourceEntity
         ShoppingSessionEntity::class,
         CatalogProductEntity::class,
         ProductPriceObservationEntity::class,
+        StoreProductCodeEntity::class,
         ShoppingSessionItemEntity::class,
         ProductAliasEntity::class,
         MerchantRuleEntity::class,
@@ -100,6 +102,6 @@ abstract class CidoDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "cido.db"
-        const val CURRENT_SCHEMA_VERSION = 10
+        const val CURRENT_SCHEMA_VERSION = 11
     }
 }
