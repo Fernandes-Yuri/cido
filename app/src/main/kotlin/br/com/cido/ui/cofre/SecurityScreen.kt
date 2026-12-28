@@ -41,6 +41,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import br.com.cido.BuildConfig
+import br.com.cido.security.LocalSensitiveActionAuthenticator
 import br.com.cido.assistant.ByokKeyStore
 import br.com.cido.core.data.local.entity.LocalProfileEntity
 import br.com.cido.core.designsystem.components.CidoBrandMark
@@ -58,6 +59,7 @@ import br.com.cido.core.designsystem.components.CidoSurfaceCard
 @Composable
 internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEntity, back: () -> Unit) {
     val context = LocalContext.current
+    val authenticator = LocalSensitiveActionAuthenticator.current
     val scope = rememberCoroutineScope()
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
@@ -88,7 +90,13 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                 subtitle = "Bloqueia capturas de tela e oculta no seletor de apps.",
                 checked = profile.flagSecureEnabled,
                 onCheckedChange = { enabled ->
-                    scope.launch { viewModel.updateProfile { it.copy(flagSecureEnabled = enabled) } }
+                    if (!enabled && profile.biometricLockEnabled) {
+                        authenticator.authenticate("Alterar proteção de tela") {
+                            viewModel.updateProfile { it.copy(flagSecureEnabled = false) }
+                        }
+                    } else {
+                        scope.launch { viewModel.updateProfile { it.copy(flagSecureEnabled = enabled) } }
+                    }
                 },
             )
         }
@@ -96,10 +104,12 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
         item {
             SettingsToggleCard(
                 title = "Bloqueio biométrico",
-                subtitle = "Requer biometria após ${profile.biometricGraceSeconds}s em segundo plano.",
+                subtitle = "Requer biometria ou bloqueio do aparelho após ${profile.biometricGraceSeconds}s em segundo plano.",
                 checked = profile.biometricLockEnabled,
                 onCheckedChange = { enabled ->
-                    scope.launch { viewModel.updateProfile { it.copy(biometricLockEnabled = enabled) } }
+                    authenticator.authenticate(if (enabled) "Ativar bloqueio do Cido" else "Desativar bloqueio do Cido") {
+                        viewModel.updateProfile { it.copy(biometricLockEnabled = enabled) }
+                    }
                 },
             )
         }
@@ -111,7 +121,11 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                     listOf(0, 30, 60, 300).forEach { seconds ->
                         FilterChip(
                             selected = profile.biometricGraceSeconds == seconds,
-                            onClick = { scope.launch { viewModel.updateProfile { it.copy(biometricGraceSeconds = seconds) } } },
+                            onClick = {
+                                authenticator.authenticate("Alterar prazo do bloqueio") {
+                                    viewModel.updateProfile { it.copy(biometricGraceSeconds = seconds) }
+                                }
+                            },
                             label = { Text(if (seconds == 0) "Sempre" else "$seconds s") },
                         )
                     }

@@ -17,6 +17,8 @@ import br.com.cido.core.domain.time.FixedClockProvider
 import br.com.cido.core.vault.kdf.PasswordKdf
 import br.com.cido.core.vault.manager.VaultBackupManager
 import br.com.cido.di.AppContainer
+import br.com.cido.security.AuthenticationStage
+import br.com.cido.security.DeviceAuthenticationResult
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +30,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CidoViewModelSavedStateTest {
+    @Test
+    fun `denial and stale callbacks never execute a protected action or save a grant`() {
+        val handle = SavedStateHandle()
+        val session = SessionCoordinator(fakeContainer(), handle)
+        var changes = 0
+        assertTrue(session.isLocked.value)
+        session.requestAuthentication("Desativar bloqueio") { changes++ }
+        val id = requireNotNull(session.authenticationRequest.value).id
+        session.markAuthenticationStage(id, AuthenticationStage.BIOMETRIC)
+        session.completeAuthentication(id, DeviceAuthenticationResult.Denied("Cancelado"))
+        session.completeAuthentication(id, DeviceAuthenticationResult.Authenticated)
+        assertEquals(0, changes)
+        assertTrue(session.isLocked.value)
+        assertNull(session.authenticationRequest.value)
+        val restored = SessionCoordinator(fakeContainer(), snapshotHandle(handle))
+        assertTrue(restored.isLocked.value)
+        assertNull(restored.authenticationRequest.value)
+    }
+
+    @Test
+    fun `success before native prompt and callbacks from older requests are ignored`() {
+        val session = SessionCoordinator(fakeContainer(), SavedStateHandle())
+        var changes = 0
+        session.requestAuthentication("Ação protegida") { changes++ }
+        val oldId = requireNotNull(session.authenticationRequest.value).id
+        session.completeAuthentication(oldId, DeviceAuthenticationResult.Authenticated)
+        assertEquals(0, changes)
+        assertTrue(session.isLocked.value)
+        session.requestAuthentication("Outra ação") { changes++ }
+        val currentId = requireNotNull(session.authenticationRequest.value).id
+        session.markAuthenticationStage(currentId, AuthenticationStage.CREDENTIAL)
+        session.completeAuthentication(oldId, DeviceAuthenticationResult.Authenticated)
+        assertEquals(currentId, session.authenticationRequest.value?.id)
+        assertEquals(0, changes)
+    }
+
     private val fixedClock = FixedClockProvider(
         fixedInstant = Instant.parse("2026-12-27T15:00:00Z"),
         fixedZone = ZoneOffset.ofHours(-3),

@@ -4,6 +4,7 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import br.com.cido.core.data.importing.CsvImportMapping
 import br.com.cido.core.data.importing.CsvParser
 import br.com.cido.core.data.importing.OfxParser
@@ -31,8 +32,13 @@ import br.com.cido.importing.OfflineReceiptExtractor
 import br.com.cido.recurring.RecurringReminderScheduler
 import br.com.cido.ui.onboarding.Appearance
 import br.com.cido.widget.CidoBalanceWidgetProvider
+import br.com.cido.security.AuthenticationStage
+import br.com.cido.security.DeviceAuthenticationRequest
+import br.com.cido.security.DeviceAuthenticationResult
+import br.com.cido.security.SessionAccessGate
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -41,6 +47,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -79,10 +87,15 @@ class SessionCoordinator(
      */
     val receiptTargetTxId: StateFlow<String?> = savedStateHandle.getStateFlow(KEY_RECEIPT_TARGET_TX_ID, null)
 
-    // Biometric grace gate (in-memory only).
-    private var lastBackgroundElapsedMs: Long = 0L
-    private val _isLocked = MutableStateFlow(false)
+    // Grants/actions survive rotation, but are deliberately never saved across process death.
+    private val accessGate = SessionAccessGate()
+    private val _isLocked = MutableStateFlow(true)
     val isLocked: StateFlow<Boolean> = _isLocked.asStateFlow()
+    private val _authenticationRequest = MutableStateFlow<DeviceAuthenticationRequest?>(null)
+    val authenticationRequest = _authenticationRequest.asStateFlow()
+    private val _authenticationMessage = MutableStateFlow<String?>(null)
+    val authenticationMessage = _authenticationMessage.asStateFlow()
+    private var authenticatedAction: (suspend () -> Unit)? = null
 
     private val _assistantResetSignal = MutableStateFlow(0)
     val assistantResetSignal: StateFlow<Int> = _assistantResetSignal.asStateFlow()
@@ -93,6 +106,11 @@ class SessionCoordinator(
 
     val profile: Flow<LocalProfileEntity?> = readyDatabaseGeneration.flatMapLatest {
         container.database.localProfileDao().observe()
+    }.onEach { current ->
+        if (current != null) {
+            accessGate.configure(current.biometricLockEnabled, current.biometricGraceSeconds)
+            publishAccessGate()
+        }
     }
 
     // Collected strictly on-demand when global dialogs (manual tx, installment, recurring, OFX/CSV) open.
@@ -172,29 +190,57 @@ class SessionCoordinator(
         savedStateHandle[KEY_RECEIPT_TARGET_TX_ID] = null
     }
 
-    fun onProcessStop() {
-        lastBackgroundElapsedMs = SystemClock.elapsedRealtime()
+    private fun publishAccessGate() {
+        if (accessGate.isLocked && !_isLocked.value) _assistantResetSignal.value += 1
+        _isLocked.value = accessGate.isLocked
     }
 
-    fun onProcessStart(biometricEnabled: Boolean, graceSeconds: Int) {
-        if (!biometricEnabled) {
-            _isLocked.value = false
-            return
-        }
-        val elapsedMs = if (lastBackgroundElapsedMs == 0L) {
-            Long.MAX_VALUE
-        } else {
-            SystemClock.elapsedRealtime() - lastBackgroundElapsedMs
-        }
-        if (elapsedMs >= graceSeconds * 1_000L) {
-            _isLocked.value = true
-            _assistantResetSignal.value += 1
-        }
+    fun onProcessStop() { accessGate.background(SystemClock.elapsedRealtime()) }
+
+    fun onProcessStart() {
+        accessGate.foreground(SystemClock.elapsedRealtime())
+        publishAccessGate()
     }
 
-    fun unlockBiometric() {
-        _isLocked.value = false
-        lastBackgroundElapsedMs = 0L
+    fun requestAuthentication(title: String, action: suspend () -> Unit) {
+        if (_authenticationRequest.value != null) return
+        _authenticationMessage.value = null
+        authenticatedAction = action
+        _authenticationRequest.value = DeviceAuthenticationRequest(EntityId.newUuidV4(), title)
+    }
+
+    fun markAuthenticationStage(id: String, stage: AuthenticationStage) {
+        val request = _authenticationRequest.value?.takeIf { it.id == id } ?: return
+        _authenticationRequest.value = request.copy(stage = stage)
+    }
+
+    fun completeAuthentication(id: String, result: DeviceAuthenticationResult) {
+        val request = _authenticationRequest.value?.takeIf { it.id == id } ?: return
+        val action = authenticatedAction
+        authenticatedAction = null
+        _authenticationRequest.value = null
+        when (result) {
+            is DeviceAuthenticationResult.Denied -> {
+                _authenticationMessage.value = result.message
+                showMessage(result.message)
+            }
+            DeviceAuthenticationResult.Authenticated -> {
+                // Reject unsolicited/late success, including a restored external Activity result
+                // after process death (the new process has no matching request identifier).
+                if (request.stage == AuthenticationStage.REQUESTED || action == null) return
+                accessGate.authenticated()
+                publishAccessGate()
+                viewModelScope.launch {
+                    try {
+                        action()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        showMessage("Não foi possível salvar a alteração. Tente novamente.")
+                    }
+                }
+            }
+        }
     }
 
     suspend fun completeOnboarding(
