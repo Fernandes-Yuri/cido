@@ -41,7 +41,14 @@ class BiometricBackupCredentialDeviceTest {
         fun shell(command: String): String = instrumentation.uiAutomation.executeShellCommand(command).use {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(it).bufferedReader().use { reader -> reader.readText() }
         }
-        fun verify() { assertTrue(shell("locksettings verify --old 2468").contains("verified", ignoreCase = true)) }
+        fun verify() {
+            // Android 8 has no `verify` command; set-disabled still checks the old credential
+            // through GateKeeper before updating this already-false flag. No production bypass.
+            val output = if (Build.VERSION.SDK_INT <= 26) shell("locksettings set-disabled --old 2468 false")
+                else shell("locksettings verify --old 2468")
+            val expected = if (Build.VERSION.SDK_INT <= 26) "disabled set to false" else "verified"
+            assertTrue("Synthetic credential verification: $output", output.contains(expected, ignoreCase = true))
+        }
         try {
             credentials.clear()
             val setResult = shell("locksettings set-pin 2468") // Disposable test PIN, never a user secret.
