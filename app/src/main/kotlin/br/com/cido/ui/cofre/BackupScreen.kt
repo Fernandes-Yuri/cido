@@ -30,12 +30,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import br.com.cido.security.LocalSensitiveActionAuthenticator
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,20 +49,22 @@ import br.com.cido.core.designsystem.theme.CidoTextStyles
 import br.com.cido.core.designsystem.theme.CidoTheme
 import br.com.cido.core.domain.model.BackupDestination
 import br.com.cido.core.vault.format.VaultCodec
-import br.com.cido.core.vault.manager.PreparedVaultRestore
 import br.com.cido.core.vault.provider.BackupRemoteRef
 import br.com.cido.ui.state.CidoUiFormatters
 import br.com.cido.ui.state.CofreViewModel
 import br.com.cido.vault.DriveAuthOutcome
 import br.com.cido.vault.GoogleDriveAuthHelper
-import kotlinx.coroutines.launch
 import br.com.cido.core.designsystem.components.CidoSurfaceCard
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+    val authenticator = LocalSensitiveActionAuthenticator.current
+    val operations = appState.backupOperations
+    val operation by operations.state.collectAsStateWithLifecycle()
+    val isDriveBusy = operation.busyMessage != null
+    val busyMessage = operation.busyMessage
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
     val backupHistory by appState.backupHistory.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -70,15 +72,19 @@ internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
     val latestBackup = backupHistory.firstOrNull()
 
 
-    var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
-    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
-    var preparedRestore by remember { mutableStateOf<PreparedVaultRestore?>(null) }
-    var preparedRestoreMeta by remember { mutableStateOf("backup-restaurado.vault" to BackupDestination.LOCAL_SAF) }
-    var showDriveExportPassword by remember { mutableStateOf(false) }
-    var driveBackupList by remember { mutableStateOf<List<BackupRemoteRef>?>(null) }
+    var pendingExportUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingRestoreUri by rememberSaveable { mutableStateOf<String?>(null) }
+    var exportRequested by rememberSaveable { mutableStateOf(false) }
+    var manualExportPassword by rememberSaveable { mutableStateOf(false) }
+    var setupBiometric by rememberSaveable { mutableStateOf(false) }
+    var choosingExportDocument by rememberSaveable { mutableStateOf(false) }
     var pendingDriveRestoreRef by remember { mutableStateOf<BackupRemoteRef?>(null) }
-    var isDriveBusy by remember { mutableStateOf(false) }
-    var busyMessage by remember { mutableStateOf<String?>(null) }
+    fun cancelExport() {
+        pendingExportUri?.let { operations.discardNewDocument(Uri.parse(it)) }
+        pendingExportUri = null
+        exportRequested = false
+        manualExportPassword = false
+    }
     val driveAuthLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult(),
     ) { activityResult ->
@@ -97,15 +103,16 @@ internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
-    ) { uri -> pendingExportUri = uri }
+    ) { uri ->
+        choosingExportDocument = false
+        pendingExportUri = uri?.toString()
+        exportRequested = uri != null
+    }
 
     val restoreLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
-    ) { uri -> pendingRestoreUri = uri }
+    ) { uri -> pendingRestoreUri = uri?.toString() }
 
-    DisposableEffect(Unit) {
-        onDispose { preparedRestore?.close() }
-    }
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -135,6 +142,7 @@ internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
             ) {
                 Button(
                     onClick = {
+                        choosingExportDocument = true
                         exportLauncher.launch(VaultCodec.suggestedVaultFileName(CidoDatabase.CURRENT_SCHEMA_VERSION))
                     },
                     enabled = !isDriveBusy,
@@ -182,6 +190,25 @@ internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
                         )
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
+                }
+            }
+        }
+
+        item {
+            CidoSurfaceCard {
+                Text("Biometria no backup manual", style = CidoTextStyles.title)
+                Text(
+                    if (operation.biometricEnabled) "Ativada neste aparelho. Cada exportação pede a biometria ou o PIN do celular."
+                    else "Opcional: autorize a senha-mestre neste celular para exportar com biometria ou PIN.",
+                )
+                Text("A senha fica cifrada no aparelho. Guarde-a fora dele: outro celular e a reinstalação exigem a senha. O backup automático tem autorização separada.", style = CidoTextStyles.label)
+                OutlinedButton(onClick = { setupBiometric = true }, enabled = !isDriveBusy) {
+                    Text(if (operation.biometricEnabled) "Trocar senha autorizada" else "Configurar biometria")
+                }
+                if (operation.biometricEnabled) {
+                    TextButton(onClick = {
+                        authenticator.authenticate("Remover autorização de backup") { operations.disableBiometric() }
+                    }, enabled = !isDriveBusy) { Text("Remover autorização deste aparelho") }
                 }
             }
         }
@@ -262,7 +289,7 @@ internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
                             verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
                         ) {
                             Button(
-                                onClick = { showDriveExportPassword = true },
+                                onClick = { pendingExportUri = null; exportRequested = true },
                                 enabled = !isDriveBusy,
                                 shape = CidoShapes.control,
                                 modifier = Modifier.heightIn(min = CidoSpacing.minTouchTarget),
@@ -270,23 +297,7 @@ internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
 
                             OutlinedButton(
                                 onClick = {
-                                    isDriveBusy = true
-                                    busyMessage = "Consultando backups na pasta privada do Google Drive..."
-                                    scope.launch {
-                                        try {
-                                            val refs = appState.listGoogleDriveBackups()
-                                            if (refs.isEmpty()) {
-                                                appState.showMessage("Nenhum backup .vault encontrado no Google Drive.")
-                                            } else {
-                                                driveBackupList = refs
-                                            }
-                                        } catch (e: Throwable) {
-                                            appState.showMessage(e.message ?: "Falha ao listar backups no Drive.")
-                                        } finally {
-                                            isDriveBusy = false
-                                            busyMessage = null
-                                        }
-                                    }
+                                    operations.listDrive()
                                 },
                                 enabled = !isDriveBusy,
                                 shape = CidoShapes.control,
@@ -316,26 +327,60 @@ internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
             }
         }
     }
-    pendingExportUri?.let { uri ->
+    if (exportRequested && operation.biometricEnabled && !manualExportPassword) {
+        AlertDialog(
+            onDismissRequest = ::cancelExport,
+            title = { Text("Autorizar backup") },
+            text = { Text("Use a senha-mestre autorizada neste aparelho ou digite outra senha para esta cópia.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = pendingExportUri?.let(Uri::parse)
+                    pendingExportUri = null
+                    exportRequested = false
+                    var started = false
+                    authenticator.authenticate("Autorizar exportação do backup", onFinished = {
+                        if (!started && uri != null) operations.discardNewDocument(uri)
+                    }) {
+                        started = true
+                        operations.export(uri)
+                    }
+                }) { Text("Biometria ou PIN") }
+            },
+            dismissButton = {
+                Column {
+                    TextButton(onClick = { manualExportPassword = true }) { Text("Usar outra senha") }
+                    TextButton(onClick = ::cancelExport) { Text("Cancelar") }
+                }
+            },
+        )
+    }
+
+    if (exportRequested && (!operation.biometricEnabled || manualExportPassword)) {
         VaultPasswordDialog(
             title = "Senha-mestre para exportar .vault",
             confirmLabel = "Exportar",
             enforceMinimum = true,
-            onDismiss = { pendingExportUri = null },
+            onDismiss = ::cancelExport,
             onConfirm = { password ->
+                val uri = pendingExportUri?.let(Uri::parse)
                 pendingExportUri = null
-                isDriveBusy = true
-                busyMessage = "Protegendo os dados e exportando .vault local..."
-                scope.launch {
-                    try {
-                        appState.exportVaultToUri(uri, password)
-                    } catch (e: Throwable) {
-                        appState.showMessage(e.message ?: "Falha ao exportar .vault.")
-                    } finally {
-                        password.fill('\u0000')
-                        isDriveBusy = false
-                        busyMessage = null
-                    }
+                exportRequested = false
+                manualExportPassword = false
+                operations.export(uri, password)
+            },
+        )
+    }
+
+    if (setupBiometric) {
+        VaultPasswordDialog(
+            title = "Autorizar senha neste aparelho",
+            confirmLabel = "Autorizar com biometria/PIN",
+            enforceMinimum = true,
+            onDismiss = { setupBiometric = false },
+            onConfirm = { password ->
+                setupBiometric = false
+                authenticator.authenticate("Autorizar senha do backup neste aparelho", onFinished = { password.fill('\u0000') }) {
+                    operations.configureBiometric(password.copyOf())
                 }
             },
         )
@@ -349,73 +394,33 @@ internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
             onDismiss = { pendingRestoreUri = null },
             onConfirm = { password ->
                 pendingRestoreUri = null
-                isDriveBusy = true
-                busyMessage = "Decifrando e verificando integridade do backup local..."
-                scope.launch {
-                    try {
-                        preparedRestoreMeta = "backup-local.vault" to BackupDestination.LOCAL_SAF
-                        preparedRestore = appState.prepareVaultRestore(uri, password)
-                    } catch (e: Throwable) {
-                        appState.showMessage(e.message ?: "Falha ao abrir .vault.")
-                    } finally {
-                        password.fill('\u0000')
-                        isDriveBusy = false
-                        busyMessage = null
-                    }
-                }
+                operations.prepare(Uri.parse(uri), null, password)
             },
         )
     }
 
-    preparedRestore?.let { prepared ->
-        RestoreConfirmation(prepared, dismiss = {
-            prepared.close()
-            preparedRestore = null
-        }) {
-            preparedRestore = null
-            isDriveBusy = true
-            busyMessage = "Re-criptografando banco local e finalizando restauração..."
-            scope.launch {
-                try {
-                    val (fileName, destination) = preparedRestoreMeta
-                    appState.commitVaultRestore(prepared, fileName, destination)
-                } catch (e: Throwable) {
-                    appState.showMessage(e.message ?: "Falha ao restaurar .vault.")
-                } finally {
-                    isDriveBusy = false
-                    busyMessage = null
-                }
-            }
+    if (!isDriveBusy && !exportRequested && !setupBiometric && !choosingExportDocument) {
+        operation.preview?.let { preview ->
+            RestoreConfirmation(
+                preview = preview,
+                current = requireNotNull(operation.currentCounts),
+                dismiss = operations::discardRestore,
+                saveCurrent = {
+                    choosingExportDocument = true
+                    exportLauncher.launch(VaultCodec.suggestedVaultFileName(CidoDatabase.CURRENT_SCHEMA_VERSION))
+                },
+                confirm = {
+                    authenticator.authenticate("Confirmar substituição dos dados") { operations.commitRestore() }
+                },
+            )
         }
     }
 
-    if (showDriveExportPassword) {
-        VaultPasswordDialog(
-            title = "Senha-mestre para enviar .vault ao Drive",
-            confirmLabel = "Enviar",
-            enforceMinimum = true,
-            onDismiss = { showDriveExportPassword = false },
-            onConfirm = { password ->
-                showDriveExportPassword = false
-                isDriveBusy = true
-                busyMessage = "Protegendo os dados e enviando .vault ao Google Drive..."
-                scope.launch {
-                    try {
-                        appState.exportVaultToGoogleDrive(password)
-                    } catch (e: Throwable) {
-                        appState.showMessage(e.message ?: "Falha ao enviar .vault ao Google Drive.")
-                    } finally {
-                        password.fill('\u0000')
-                        isDriveBusy = false
-                        busyMessage = null
-                    }
-                }
-            },
-        )
-    }
-
-    driveBackupList?.let { refs ->
-        DriveFilesDialog(refs, { driveBackupList = null }) { pendingDriveRestoreRef = it }
+    operation.driveFiles?.let { refs ->
+        DriveFilesDialog(refs, operations::dismissDriveFiles) {
+            operations.dismissDriveFiles()
+            pendingDriveRestoreRef = it
+        }
     }
     pendingDriveRestoreRef?.let { ref ->
         VaultPasswordDialog(
@@ -425,22 +430,8 @@ internal fun BackupScreen(appState: CofreViewModel, back: () -> Unit) {
             onDismiss = { pendingDriveRestoreRef = null },
             onConfirm = { password ->
                 pendingDriveRestoreRef = null
-                isDriveBusy = true
-                busyMessage = "Baixando e verificando integridade do backup no Drive..."
-                scope.launch {
-                    try {
-                        preparedRestoreMeta = ref.fileName to BackupDestination.GDRIVE_APPDATA
-                        preparedRestore = appState.prepareVaultRestoreFromGoogleDrive(ref, password)
-                    } catch (e: Throwable) {
-                        appState.showMessage(e.message ?: "Falha ao baixar backup do Google Drive.")
-                    } finally {
-                        password.fill('\u0000')
-                        isDriveBusy = false
-                        busyMessage = null
-                    }
-                }
+                operations.prepare(null, ref, password)
             },
         )
     }
-
 }

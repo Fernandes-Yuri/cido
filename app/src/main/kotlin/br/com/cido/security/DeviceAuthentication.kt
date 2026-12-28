@@ -53,6 +53,9 @@ sealed interface DeviceAuthenticationResult {
     data class Denied(val message: String) : DeviceAuthenticationResult
 }
 
-fun interface SensitiveActionAuthenticator {
-    fun authenticate(title: String, action: suspend () -> Unit)
+class SensitiveActionAuthenticator(
+    private val request: (String, () -> Unit, suspend () -> Unit) -> Unit,
+) {
+    fun authenticate(title: String, onFinished: () -> Unit = {}, action: suspend () -> Unit) =
+        request(title, onFinished, action)
 }

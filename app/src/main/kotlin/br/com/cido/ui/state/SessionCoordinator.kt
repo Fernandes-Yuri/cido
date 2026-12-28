@@ -41,6 +41,7 @@ import br.com.cido.security.SessionAccessGate
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -95,6 +96,7 @@ class SessionCoordinator(
     private val _authenticationMessage = MutableStateFlow<String?>(null)
     val authenticationMessage = _authenticationMessage.asStateFlow()
     private var authenticatedAction: (suspend () -> Unit)? = null
+    private var authenticationCleanup: (() -> Unit)? = null
 
     private val _assistantResetSignal = MutableStateFlow(0)
     val assistantResetSignal: StateFlow<Int> = _assistantResetSignal.asStateFlow()
@@ -230,8 +232,12 @@ class SessionCoordinator(
         showMessage(message)
     }
 
-    fun requestAuthentication(title: String, action: suspend () -> Unit) {
-        if (_authenticationRequest.value != null) return
+    fun requestAuthentication(title: String, onFinished: () -> Unit = {}, action: suspend () -> Unit) {
+        if (_authenticationRequest.value != null) {
+            onFinished()
+            return
+        }
+        authenticationCleanup = onFinished
         _authenticationMessage.value = null
         authenticatedAction = action
         _authenticationRequest.value = DeviceAuthenticationRequest(EntityId.newUuidV4(), title)
@@ -245,29 +251,44 @@ class SessionCoordinator(
     fun completeAuthentication(id: String, result: DeviceAuthenticationResult) {
         val request = _authenticationRequest.value?.takeIf { it.id == id } ?: return
         val action = authenticatedAction
+        val cleanup = authenticationCleanup ?: {}
+        authenticationCleanup = null
         authenticatedAction = null
         _authenticationRequest.value = null
         when (result) {
             is DeviceAuthenticationResult.Denied -> {
+                cleanup()
                 showAuthenticationMessage(result.message)
             }
             DeviceAuthenticationResult.Authenticated -> {
                 // Reject unsolicited/late success, including a restored external Activity result
                 // after process death (the new process has no matching request identifier).
-                if (request.stage == AuthenticationStage.REQUESTED || action == null) return
+                if (request.stage == AuthenticationStage.REQUESTED || action == null) {
+                    cleanup()
+                    return
+                }
                 accessGate.authenticated()
                 publishAccessGate()
-                viewModelScope.launch {
+                viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
                     try {
                         action()
                     } catch (cancelled: CancellationException) {
                         throw cancelled
                     } catch (_: Exception) {
                         showMessage("Não foi possível salvar a alteração. Tente novamente.")
+                    } finally {
+                        cleanup()
                     }
                 }
             }
         }
+    }
+
+    override fun onCleared() {
+        authenticationCleanup?.invoke()
+        authenticationCleanup = null
+        authenticatedAction = null
+        super.onCleared()
     }
 
     suspend fun completeOnboarding(

@@ -66,6 +66,31 @@ class CidoViewModelSavedStateTest {
         assertEquals(0, changes)
     }
 
+    @Test
+    fun `pending secrets are wiped on rejection overlap unsolicited success and viewmodel disposal`() {
+        val session = SessionCoordinator(fakeContainer(), SavedStateHandle())
+        val secret = "synthetic backup password".toCharArray()
+        val overlapping = "another synthetic password".toCharArray()
+        session.requestAuthentication("Backup", onFinished = { secret.fill('\u0000') }) { error("Must not run") }
+        session.requestAuthentication("Overlap", onFinished = { overlapping.fill('\u0000') }) { error("Must not run") }
+        assertTrue(overlapping.all { it == '\u0000' })
+        assertFalse(secret.all { it == '\u0000' })
+        val id = requireNotNull(session.authenticationRequest.value).id
+        session.completeAuthentication(id, DeviceAuthenticationResult.Authenticated) // No native stage.
+        assertTrue(secret.all { it == '\u0000' })
+
+        val disposedSecret = "synthetic disposal password".toCharArray()
+        val store = ViewModelStore()
+        val factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = session as T
+        }
+        ViewModelProvider(store, factory)[SessionCoordinator::class.java]
+        session.requestAuthentication("Backup", onFinished = { disposedSecret.fill('\u0000') }) { error("Must not run") }
+        store.clear()
+        assertTrue(disposedSecret.all { it == '\u0000' })
+    }
+
     private val fixedClock = FixedClockProvider(
         fixedInstant = Instant.parse("2026-12-27T15:00:00Z"),
         fixedZone = ZoneOffset.ofHours(-3),
