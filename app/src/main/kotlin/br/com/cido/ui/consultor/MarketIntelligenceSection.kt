@@ -51,6 +51,10 @@ internal fun LazyListScope.marketIntelligenceItems(
     onSelectPriceWindow: (PriceComparisonWindow) -> Unit,
     inflationWindowDays: Long?,
     onSelectInflationWindow: (Long?) -> Unit,
+    storeWindowDays: Long?,
+    onSelectStoreWindow: (Long?) -> Unit,
+    loading: Boolean,
+    errorMessage: String?,
     priceSummaries: List<ProductPriceSummary>,
     storeRankings: List<ProductStoreRanking>,
     leaderboard: List<StoreLeaderboardEntry>,
@@ -83,7 +87,14 @@ internal fun LazyListScope.marketIntelligenceItems(
         )
     }
 
-    val normalizedQuery = PtBrNormalizer.stripAccents(searchQuery).lowercase().trim()
+    if (loading) {
+        item { EmptyMarketCard("Calculando histórico no aparelho...") }
+        return
+    }
+    if (errorMessage != null) {
+        item { EmptyMarketCard(errorMessage) }
+        return
+    }
 
     when (subTab) {
         MarketSubTab.HISTORY -> {
@@ -102,12 +113,7 @@ internal fun LazyListScope.marketIntelligenceItems(
                     }
                 }
             }
-            val filtered = priceSummaries.filter {
-                normalizedQuery.isEmpty() ||
-                    PtBrNormalizer.stripAccents("${it.displayLabel} ${it.brandRaw.orEmpty()} ${it.storeName.orEmpty()}")
-                        .lowercase()
-                        .contains(normalizedQuery)
-            }
+            val filtered = priceSummaries
             if (filtered.isEmpty()) {
                 item {
                     EmptyMarketCard("Nenhum item de compra encontrado. Use o scanner de etiquetas para montar seu histórico local.")
@@ -131,17 +137,23 @@ internal fun LazyListScope.marketIntelligenceItems(
         }
 
         MarketSubTab.CHEAPEST -> {
-            val filteredRankings = storeRankings.filter { ranking ->
-                normalizedQuery.isEmpty() ||
-                    PtBrNormalizer.stripAccents(ranking.displayLabel).lowercase().contains(normalizedQuery) ||
-                    ranking.stores.any {
-                        PtBrNormalizer.stripAccents(it.storeDisplayName).lowercase().contains(normalizedQuery)
+            item {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(CidoSpacing.xs)) {
+                    listOf(30L to "30 dias", 90L to "90 dias", 180L to "6 meses", null to "Todo histórico").forEach { (days, label) ->
+                        FilterChip(selected = storeWindowDays == days, onClick = { onSelectStoreWindow(days) }, label = { Text(label) })
                     }
+                }
+                Text(if (storeWindowDays == null) "Comparação histórica: inclui observações antigas."
+                    else "Observações registradas nos últimos $storeWindowDays dias.", style = CidoTextStyles.label)
+                Text("Preços observados no passado; confira preço atual, condições e disponibilidade na loja.", style = CidoTextStyles.label)
             }
+
+            val filteredRankings = storeRankings
             if (filteredRankings.isEmpty()) {
                 item {
                     EmptyMarketCard(
-                        "Registre compras do mesmo produto (mesma medida) em pelo menos 2 lojas com nome para comparar onde saiu mais barato.",
+                        "Amostra insuficiente nesta janela. Registre o mesmo produto, medida e condição em 2 lojas ou amplie a janela.",
                     )
                 }
             } else {
@@ -184,8 +196,8 @@ internal fun LazyListScope.marketIntelligenceItems(
                 }
             } else {
                 item { PersonalInflationSummaryCard(inflationReport, hideBalances) }
-                val risers = inflationReport.topRisers.filter { matchesQuery(it, normalizedQuery) }
-                val drops = inflationReport.topDrops.filter { matchesQuery(it, normalizedQuery) }
+                val risers = inflationReport.topRisers
+                val drops = inflationReport.topDrops
                 if (risers.isNotEmpty()) {
                     item { Text("Maiores altas", style = CidoTextStyles.title, color = CidoTheme.neutrals.textPrimary) }
                     items(risers) { item ->
@@ -201,13 +213,6 @@ internal fun LazyListScope.marketIntelligenceItems(
             }
         }
     }
-}
-
-private fun matchesQuery(item: ProductInflationItem, normalizedQuery: String): Boolean {
-    if (normalizedQuery.isEmpty()) return true
-    return PtBrNormalizer.stripAccents("${item.displayLabel} ${item.brandRaw.orEmpty()} ${item.storeName.orEmpty()}")
-        .lowercase()
-        .contains(normalizedQuery)
 }
 
 @Composable
@@ -265,7 +270,7 @@ private fun StoreLeaderboardCard(leaderboard: List<StoreLeaderboardEntry>, hideB
     CidoSurfaceCard {
         Text("Ranking de lojas", style = CidoTextStyles.title, color = neutrals.textPrimary)
         Text(
-            "Vitórias de menor preço em itens equivalentes (mesma medida).",
+            "Menores preços observados por item equivalente e condição. As vitórias podem ter amostras diferentes; somente a cesta comum compara os mesmos itens em todas as lojas.",
             style = CidoTextStyles.label,
             color = neutrals.textSecondary,
         )
@@ -313,9 +318,9 @@ private fun ProductStoreRankingCard(ranking: ProductStoreRanking, hideBalances: 
             val pct = ProductPriceHistoryMatcher.formatDeltaPercentPtBr(ranking.maxSavingsBps)
             Text(
                 text = if (hideBalances) {
-                    "Mais barato em ${ranking.cheapestStoreName} (economia oculta)"
+                    "Menor preço observado em ${ranking.cheapestStoreName} (economia oculta)"
                 } else {
-                    "Mais barato em ${ranking.cheapestStoreName} · até ${PtBrNormalizer.formatMoneyCents(ranking.maxSavingsCents)} ($pct)"
+                    "Menor preço observado em ${ranking.cheapestStoreName} · até ${PtBrNormalizer.formatMoneyCents(ranking.maxSavingsCents)} ($pct)"
                 },
                 style = CidoTextStyles.label,
                 color = semantics.income,
@@ -330,8 +335,9 @@ private fun ProductStoreRankingCard(ranking: ProductStoreRanking, hideBalances: 
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(sp.storeDisplayName, style = CidoTextStyles.body, color = neutrals.textPrimary)
+                    Text(sp.conditionLabel + if (sp.wasPurchased) " · Comprado" else " · Observado", style = CidoTextStyles.label)
                     Text(
-                        "Última em ${CidoUiFormatters.formatShortDatePtBr(sp.lastRecordedAtEpochMs)}",
+                        "Registrado em ${CidoUiFormatters.formatShortDatePtBr(sp.lastRecordedAtEpochMs)}",
                         style = CidoTextStyles.label,
                         color = neutrals.textSecondary,
                     )
