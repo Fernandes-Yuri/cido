@@ -706,9 +706,9 @@ class ReleaseAuditTest {
                 nowEpochMs = start,
             )
             assertEquals(300, results.size)
-            assertEquals(297, results.count { it is IngestResult.Inserted })
+            assertEquals(298, results.count { it is IngestResult.Inserted })
             assertEquals(2, results.count { it is IngestResult.DiscardedExactDuplicate })
-            assertEquals(1, results.count { it is IngestResult.FlaggedAsProbableDuplicate })
+            assertEquals(1, results.filterIsInstance<IngestResult.Inserted>().sumOf { it.duplicateCandidatesCreated })
             assertEquals(300, db.transactionDao().listAll().size)
             assertEquals(1, db.duplicateCandidateDao().listOpen().size)
         } finally {
