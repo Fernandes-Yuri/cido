@@ -31,7 +31,7 @@
       <p class="label">Cido &nbsp; / &nbsp; <code>br.com.cido</code> &nbsp; / &nbsp; Apache-2.0</p>
       <h1>Política de Privacidade</h1>
       <p class="intro">O Cido não coleta, vende nem compartilha dados pessoais ou financeiros. O aplicativo não tem servidores próprios. Este site não usa cookies nem rastreadores.</p>
-      <p class="date">Atualizado em <time datetime="2026-12-27">27 de dezembro de 2026</time></p>
+      <p class="date">Atualizado em <time datetime="2026-12-28">28 de dezembro de 2026</time></p>
     </header>
     <div class="split">
       <nav class="contents" aria-label="Nesta página">
@@ -40,8 +40,9 @@
         <a href="#secao-2"><span>02</span>Permissões e acessos</a>
         <a href="#secao-3"><span>03</span>Backup e Google Drive</a>
         <a href="#secao-4"><span>04</span>Retenção e exclusão</a>
-        <a href="#secao-5"><span>05</span>Código e contato</a>
-        <a href="#secao-6"><span>06</span>English summary</a>
+        <a href="#secao-5"><span>05</span>Dados abertos offline</a>
+        <a href="#secao-6"><span>06</span>Código e contato</a>
+        <a href="#secao-7"><span>07</span>English summary</a>
       </nav>
       <article class="legal" aria-label="Política de Privacidade">
         <h2 id="secao-1">Princípios de Privacidade</h2>
@@ -68,7 +69,7 @@
               <tr>
                 <th scope="row"><code>CAMERA</code></th>
                 <td data-field="Tipo">Execução (opt-in)</td>
-                <td data-field="Finalidade">Leitura offline de etiquetas de preço, cupons fiscais e QR Code NFC-e via ML Kit local.</td>
+                <td data-field="Finalidade">Leitura offline de etiquetas (preço e código de barras <code>EAN-13</code>/<code>EAN-8</code>/<code>UPC-A</code>), cupons fiscais (inclusive costura multi-trecho <code>001..N</code>) e QR Code NFC-e via ML Kit local.</td>
                 <td data-field="Sai do aparelho?"><strong>Não.</strong> Imagens são lidas em memória e descartadas.</td>
               </tr>
               <tr>
@@ -80,7 +81,7 @@
               <tr>
                 <th scope="row"><code>RECORD_AUDIO</code></th>
                 <td data-field="Tipo">Execução (opt-in)</td>
-                <td data-field="Finalidade">O ditado começa ao tocar em <strong>Ditar</strong> no Mercado ou <strong>Falar</strong> no Consultor. O Mercado também permite ditar em sequência enquanto a tela está aberta. O reconhecimento exige suporte local do Android.</td>
+                <td data-field="Finalidade">O ditado começa ao tocar em <strong>Ditar</strong> no Mercado (com transcrição parcial ao vivo) ou <strong>Falar</strong> no Consultor. O Mercado também permite ditar em sequência enquanto a tela está aberta. O reconhecimento exige suporte local do Android.</td>
                 <td data-field="Sai do aparelho?">O Cido não salva nem envia o áudio. Você pode parar a escuta ou digitar a qualquer momento.</td>
               </tr>
               <tr>
@@ -107,7 +108,7 @@
 
         <h2 id="secao-3">Backup <code>.vault</code> e Google Drive Opcional</h2>
         <ul>
-          <li>Os backups locais usam o formato <code>.vault</code> via Storage Access Framework (SAF), cifrados com <strong>Argon2id + AES-256-GCM</strong> a partir da sua senha-mestre.</li>
+          <li>Os backups locais usam o formato <code>.vault</code> v2 (streaming autenticado em blocos de <code>64 KiB</code>) via Storage Access Framework (SAF), cifrados com <strong>Argon2id + AES-256-GCM</strong> a partir da sua senha-mestre. A restauração mantém compatibilidade retroativa com cópias <code>v1</code>.</li>
           <li>A senha-mestre <strong>nunca é armazenada</strong> pelo aplicativo nem pelo desenvolvedor e não pode ser recuperada caso seja perdida.</li>
           <li>Se você optar por conectar o Google Drive, o Cido solicita apenas o escopo restrito <code>https://www.googleapis.com/auth/drive.appdata</code> (pasta oculta privada do app). O token OAuth fica apenas em memória durante a sessão e o arquivo sai do aparelho já cifrado ponta a ponta (zero-knowledge).</li>
         </ul>
@@ -120,23 +121,33 @@
           <li>Você pode desconectar o Google Drive no Cofre. Para apagar as cópias, remova os dados ocultos do app nas configurações da sua Conta Google. Exclua separadamente os arquivos <code>.vault</code> exportados para outros locais.</li>
         </ul>
 
-        <h2 id="secao-5">Segurança, Código Aberto e Contato</h2>
+        <h2 id="secao-5">Dados Abertos Offline (ODbL 1.0)</h2>
+        <p>
+          O índice local somente-leitura de códigos de barras brasileiros (<code>br_ean_seed.bin</code>) é derivado de
+          <strong>Open Food Facts</strong>, <strong>Open Beauty Facts</strong> e <strong>Open Products Facts</strong> sob a licença
+          <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">Open Database License (ODbL) 1.0</a>.
+          A consulta ocorre 100% no aparelho, sem rede (modelo <em>copy-on-use</em>: apenas itens confirmados ou comprados são gravados no seu banco SQLCipher local).
+        </p>
+
+        <h2 id="secao-6">Segurança, Código Aberto e Contato</h2>
         <p>
           O código-fonte está disponível sob a licença <strong>Apache License 2.0</strong>. Para dúvidas de privacidade, LGPD ou relato de vulnerabilidades, abra uma issue em
           <a href="https://github.com/Fernandes-Yuri/cido/issues" target="_blank" rel="noopener noreferrer">github.com/Fernandes-Yuri/cido/issues</a>.
         </p>
 
         <div lang="en">
-          <h2 id="secao-6">English Summary (Google Play Data Safety)</h2>
+          <h2 id="secao-7">English Summary (Google Play Data Safety)</h2>
           <p>
             <strong>Cido</strong> (<code>br.com.cido</code>) is a free, open-source (<strong>Apache-2.0</strong>), 100% on-device Android personal finance app.
             <strong>No personal or financial data is collected, shared, or transmitted to developer servers.</strong> There are no user accounts, no ads, and no analytics/telemetry SDKs.
           </p>
           <ul>
             <li>All records are stored locally in an encrypted <strong>Room + SQLCipher</strong> database protected by the Android Keystore, with Android auto-backup disabled.</li>
-            <li><code>CAMERA</code> and <code>BIND_NOTIFICATION_LISTENER_SERVICE</code> are strictly opt-in and processed entirely on-device.</li>
-            <li><code>RECORD_AUDIO</code> (runtime opt-in) Tap <strong>Ditar</strong> in Mercado or <strong>Falar</strong> in the assistant to start on-device dictation. Mercado supports successive phrases while visible. You can stop at any time or type instead. Cido does not save or send audio.</li>
-            <li><code>INTERNET</code> is used solely for explicit user opt-in to (a) zero-knowledge Google Drive <code>drive.appdata</code> backups (client-side Argon2id + AES-256-GCM, OAuth token in memory only) or (b) optional <strong>BYOK</strong> AI integration using the user's own Gemini API key stored encrypted in Android Keystore outside <code>.vault</code> backups, sending only minimal aggregated summaries after explicit consent.</li>
+            <li><code>CAMERA</code> (runtime opt-in) performs on-device ML Kit scanning for shelf labels (simultaneous <code>EAN-13</code>/<code>EAN-8</code>/<code>UPC-A</code> + price OCR), multi-photo receipts (<code>001..N</code>), and NFC-e QR codes. Images stay in memory and are discarded.</li>
+            <li><code>BIND_NOTIFICATION_LISTENER_SERVICE</code> is strictly opt-in and processed entirely on-device.</li>
+            <li><code>RECORD_AUDIO</code> (runtime opt-in): Tap <strong>Ditar</strong> in Mercado (with live partial transcript) or <strong>Falar</strong> in the assistant to start on-device dictation. Mercado supports successive phrases while visible. You can stop at any time or type instead. Cido does not save or send audio.</li>
+            <li><code>INTERNET</code> is used solely for explicit user opt-in to (a) zero-knowledge Google Drive <code>drive.appdata</code> backups (client-side <code>.vault</code> v2 streaming Argon2id + AES-256-GCM with <code>v1</code> backward restore compatibility, OAuth token in memory only) or (b) optional <strong>BYOK</strong> AI integration using the user's own Gemini API key stored encrypted in Android Keystore outside <code>.vault</code> backups, sending only minimal aggregated summaries after explicit consent.</li>
+            <li>The offline read-only barcode index (<code>br_ean_seed.bin</code>) is derived from Open Food Facts, Open Beauty Facts, and Open Products Facts under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a> license and queried locally with zero network requests (copy-on-use).</li>
             <li>The optional Home Screen Widget displays local monthly balance masked whenever hide-balance or biometric lock is enabled, with zero network usage.</li>
             <li>Uninstalling the app or clearing app storage permanently deletes all local data.</li>
             <li>Contact us at <a href="https://github.com/Fernandes-Yuri/cido/issues" target="_blank" rel="noopener noreferrer">github.com/Fernandes-Yuri/cido/issues</a>.</li>
