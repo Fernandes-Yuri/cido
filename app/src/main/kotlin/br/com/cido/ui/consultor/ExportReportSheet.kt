@@ -47,7 +47,6 @@ import br.com.cido.core.domain.report.ReportPeriod
 import br.com.cido.core.domain.report.ReportTransactionInput
 import br.com.cido.reporting.OfflinePdfReportRenderer
 import br.com.cido.reporting.SharedReportFiles
-import br.com.cido.core.domain.report.ReportPeriod
 import java.io.OutputStream
 import java.time.YearMonth
 import kotlinx.coroutines.Dispatchers

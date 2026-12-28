@@ -50,7 +50,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -243,10 +245,11 @@ fun ExtratoScreen(
             }
         }
 
-        if (openShoppingSession != null && openShoppingItems.isNotEmpty()) {
+        val activeShoppingSession = openShoppingSession
+        if (activeShoppingSession != null && openShoppingItems.isNotEmpty()) {
             item {
                 OpenShoppingListCard(
-                    session = openShoppingSession,
+                    session = activeShoppingSession,
                     items = openShoppingItems,
                     hideBalances = hideBalances,
                     onContinue = onContinueShoppingList,

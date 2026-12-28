@@ -69,6 +69,7 @@ import br.com.cido.core.data.local.entity.TransactionEntity
 import br.com.cido.core.domain.card.InstallmentEntryStatus
 import br.com.cido.core.domain.recurring.OccurrenceStatus
 import br.com.cido.core.domain.recurring.PendingObligation
+import br.com.cido.core.domain.recurring.RecurrenceSeriesStatus
 import br.com.cido.core.domain.recurring.RecurringEngine
 import br.com.cido.ui.cartoes.InvoicesOverviewSection
 import br.com.cido.ui.recorrencias.FreeBalanceCard
@@ -295,10 +296,11 @@ fun ResumoScreen(
         item { ResumoHeroCard(netBalance, totalIncome, totalExpense, freeBalance, hideBalances) }
         item { QuickActionsRow(onManual, onScan, onImport) { managingAccounts = true } }
 
-        if (openShoppingSession != null && openShoppingItems.isNotEmpty()) {
+        val activeShoppingSession = openShoppingSession
+        if (activeShoppingSession != null && openShoppingItems.isNotEmpty()) {
             item {
                 OpenShoppingListCard(
-                    session = openShoppingSession,
+                    session = activeShoppingSession,
                     items = openShoppingItems,
                     hideBalances = hideBalances,
                     onContinue = onContinueShoppingList,

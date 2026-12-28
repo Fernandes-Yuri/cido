@@ -1,5 +1,6 @@
 package br.com.cido
 
+import android.Manifest
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -45,6 +47,10 @@ class ActivityRecreationStateRestorationTest {
     @Test
     fun tabMonthFilterAndPurchaseReviewSurviveActivityRecreation() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        runCatching {
+            InstrumentationRegistry.getInstrumentation().uiAutomation
+                .grantRuntimePermission(context.packageName, Manifest.permission.CAMERA)
+        }
         val container = (context.applicationContext as CidoApplication).container
         val db = container.database
         val sessionId = "recreate-session-1"
@@ -124,7 +130,7 @@ class ActivityRecreationStateRestorationTest {
                 // Switch to Extrato, choose Despesas filter, and open purchase detail dialog.
                 compose.onNodeWithTag("tab-Extrato").performClick()
                 awaitText("Despesas", substring = true)
-                compose.onAllNodesWithText("Despesas · ", substring = true).onFirst().performClick()
+                compose.onAllNodesWithText("Despesas · ", substring = true).onFirst().performScrollTo().performClick()
                 compose.waitForIdle()
 
                 awaitText("Mercado Recreate Teste")
