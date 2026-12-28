@@ -57,15 +57,16 @@ class ManualEntryController(
     val state = _state.asStateFlow()
     private var opened = false
     private val persistence = Mutex()
-    private val changes = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var revision = 0L
+    private val changes = Channel<Long>(Channel.CONFLATED)
 
     init {
         scope.launch(Dispatchers.IO) {
-            for (ignored in changes) {
+            for (pendingRevision in changes) {
                 try {
                     persistence.withLock {
                         val snapshot = _state.value
-                        if (!snapshot.loading && !snapshot.saving && !snapshot.completed && !snapshot.inaccessible) {
+                        if (pendingRevision == revision && !snapshot.loading && !snapshot.saving && !snapshot.completed && !snapshot.inaccessible) {
                             persist(snapshot.draft)
                             _state.update { if (it.draft == snapshot.draft) it.copy(persisted = true) else it }
                         }
@@ -117,15 +118,17 @@ class ManualEntryController(
     fun update(draft: TransactionDraft) {
         if (_state.value.loading || _state.value.saving || _state.value.inaccessible) return
         require(draft.operationId == _state.value.draft.operationId)
+        revision++
         _state.update { it.copy(draft = draft.copy(amountText = draft.amountText.take(32),
             counterparty = draft.counterparty.take(500), notes = draft.notes.take(2000),
             taxIdText = draft.taxIdText.take(32), beneficiaryText = draft.beneficiaryText.take(200)),
             persisted = false, errorMessage = null) }
-        changes.trySend(Unit)
+        changes.trySend(revision)
     }
 
     fun discard() {
-        if (_state.value.saving) return
+        if (_state.value.saving || _state.value.loading) return
+        revision++
         _state.update { it.copy(loading = true) }
         scope.launch {
             try {
@@ -175,7 +178,7 @@ class ManualEntryController(
         }
     }
 
-    fun consumeCompletion() { opened = false; _state.value = ManualEntryState() }
+    fun consumeCompletion() { revision++; opened = false; _state.value = ManualEntryState() }
     private fun persist(draft: TransactionDraft) {
         store.write(ID, CidoJson.encodeToString(StoredTransactionDraft(container.clockProvider.nowEpochMs(), draft)))
     }
