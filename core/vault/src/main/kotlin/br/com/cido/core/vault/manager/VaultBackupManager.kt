@@ -77,6 +77,14 @@ class VaultBackupManager(
     private val codec: VaultCodec = VaultCodec(),
     private val stagingRootDir: File = File(context.noBackupFilesDir, "vault_staging"),
 ) {
+    fun recoverInterruptedRestore(cleanupOrphans: Boolean = false): Boolean {
+        val recovered = RestoreJournal(context).recover()
+        if (cleanupOrphans) stagingRootDir.listFiles()?.filter {
+            it.isDirectory && (it.name.startsWith("restore_") || it.name.startsWith("export_"))
+        }?.forEach { it.deleteRecursively() }
+        return recovered
+    }
+
     suspend fun export(
         db: CidoDatabase,
         password: CharArray,
@@ -226,6 +234,8 @@ class VaultBackupManager(
         val rollbackDir = File(prepared.stagingDir, "rollback")
         val targetDbFile = context.getDatabasePath(targetDatabaseName)
         var swapAttempted = false
+        var preserveRecovery = false
+        val journal = RestoreJournal(context)
 
         try {
             // Re-encrypt staging plaintext with the local device DEK and migrate in staging
@@ -261,14 +271,13 @@ class VaultBackupManager(
 
             // Flush & close active database, then create rollback snapshot.
             if (activeDatabase != null) {
-                runCatching {
-                    activeDatabase.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { c ->
-                        while (c.moveToNext()) { /* drain */ }
-                    }
+                activeDatabase.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { c ->
+                    while (c.moveToNext()) { /* drain */ }
                 }
             }
             closeActiveDatabase()
             snapshotDatabaseFiles(targetDbFile, rollbackDir)
+            journal.prepare(targetDbFile, rollbackDir)
 
             // Atomic swap.
             swapAttempted = true
@@ -299,6 +308,7 @@ class VaultBackupManager(
                 restoredDb.close()
             }
 
+            journal.clear()
             VaultRestoreResult(
                 preview = prepared.preview,
                 restoredSchemaVersion = CidoDatabase.CURRENT_SCHEMA_VERSION,
@@ -306,7 +316,16 @@ class VaultBackupManager(
             )
         } catch (e: Throwable) {
             if (swapAttempted) {
-                restoreRollbackSnapshot(rollbackDir, targetDbFile)
+                try {
+                    journal.recover()
+                } catch (recoveryError: Throwable) {
+                    preserveRecovery = true
+                    prepared.plainFile.delete()
+                    recoveryError.addSuppressed(e)
+                    throw VaultException.IntegrityCheckFailed(
+                        "Não foi possível concluir a recuperação. A cópia anterior foi preservada; tente reabrir o app.", recoveryError,
+                    )
+                }
                 throw VaultException.RestoreRollbackApplied(
                     "Falha ao finalizar restauração; o banco anterior foi preservado via rollback.",
                     e,
@@ -314,7 +333,7 @@ class VaultBackupManager(
             }
             throw e
         } finally {
-            prepared.close()
+            if (!preserveRecovery) prepared.close()
         }
     }
 
@@ -507,7 +526,7 @@ class VaultBackupManager(
         SIDE_SUFFIXES.forEach { suffix ->
             val src = File("${targetDbFile.absolutePath}$suffix")
             if (src.exists()) {
-                src.copyTo(File(rollbackDir, "${targetDbFile.name}$suffix"), overwrite = true)
+                RestoreJournal.durableCopy(src, File(rollbackDir, "${targetDbFile.name}$suffix"))
             }
         }
     }
@@ -517,22 +536,7 @@ class VaultBackupManager(
             if (!parent.exists()) parent.mkdirs()
         }
         deleteSidecarFiles(targetFile)
-        if (!sourceFile.renameTo(targetFile)) {
-            sourceFile.copyTo(targetFile, overwrite = true)
-            sourceFile.delete()
-        }
-    }
-
-    private fun restoreRollbackSnapshot(rollbackDir: File, targetDbFile: File) {
-        deleteSidecarFiles(targetDbFile)
-        if (targetDbFile.exists()) targetDbFile.delete()
-        if (!rollbackDir.exists()) return
-        SIDE_SUFFIXES.forEach { suffix ->
-            val backup = File(rollbackDir, "${targetDbFile.name}$suffix")
-            if (backup.exists()) {
-                backup.copyTo(File("${targetDbFile.absolutePath}$suffix"), overwrite = true)
-            }
-        }
+        RestoreJournal.replaceAtomically(sourceFile, targetFile)
     }
 
     private fun deleteSidecarFiles(dbFile: File) {

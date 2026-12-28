@@ -39,14 +39,13 @@ import br.com.cido.core.domain.price.ShelfLabelDraft
 import br.com.cido.core.domain.receipt.ParsedFullReceipt
 import br.com.cido.core.domain.receipt.ParsedReceiptLineItem
 import br.com.cido.di.AppContainer
+import br.com.cido.di.withDatabaseAccess
+import br.com.cido.di.flatMapDatabaseLatest
 import br.com.cido.widget.CidoBalanceWidgetProvider
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MarketScannerViewModel(
@@ -62,21 +61,21 @@ class MarketScannerViewModel(
     )
     val checkoutOpen: StateFlow<Boolean> = savedStateHandle.getStateFlow(KEY_CHECKOUT_OPEN, false)
 
-    val categories: Flow<List<CategoryEntity>> = dbGen.flatMapLatest {
+    val categories: Flow<List<CategoryEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.categoryDao().observeActive()
     }
-    val openShoppingSession: Flow<ShoppingSessionEntity?> = dbGen.flatMapLatest {
+    val openShoppingSession: Flow<ShoppingSessionEntity?> = dbGen.flatMapDatabaseLatest(container) {
         container.database.shoppingSessionDao().observeCurrentOpen()
     }
-    val cancelledShoppingSession: Flow<ShoppingSessionEntity?> = dbGen.flatMapLatest {
+    val cancelledShoppingSession: Flow<ShoppingSessionEntity?> = dbGen.flatMapDatabaseLatest(container) {
         container.database.shoppingSessionDao().lastCancelled()
     }
-    val openShoppingItems: Flow<List<ShoppingSessionItemEntity>> = openShoppingSession.flatMapLatest { session ->
+    val openShoppingItems: Flow<List<ShoppingSessionItemEntity>> = openShoppingSession.flatMapDatabaseLatest(container) { session ->
         if (session == null) flowOf(emptyList()) else observeShoppingItems(session.id)
     }
 
     fun observeShoppingItems(sessionId: String): Flow<List<ShoppingSessionItemEntity>> =
-        dbGen.flatMapLatest {
+        dbGen.flatMapDatabaseLatest(container) {
             container.database.shoppingSessionDao().observeItems(sessionId)
         }
 
@@ -102,43 +101,43 @@ class MarketScannerViewModel(
     suspend fun enrichReceiptForStore(
         storeName: String?,
         receipt: ParsedFullReceipt,
-    ): Pair<ParsedFullReceipt, Map<String, String>> = withContext(Dispatchers.IO) {
+    ): Pair<ParsedFullReceipt, Map<String, String>> = withDatabaseAccess(container) {
         purchaseEditor().enrichReceiptForStore(storeName, receipt)
     }
 
-    suspend fun planPurchase(sessionId: String, json: String) = withContext(Dispatchers.IO) {
+    suspend fun planPurchase(sessionId: String, json: String) = withDatabaseAccess(container) {
         purchaseEditor().plan(sessionId, json)
     }
 
-    suspend fun setPurchaseBudget(sessionId: String, cents: Long?) = withContext(Dispatchers.IO) {
+    suspend fun setPurchaseBudget(sessionId: String, cents: Long?) = withDatabaseAccess(container) {
         purchaseEditor().budget(sessionId, cents)
     }
 
-    suspend fun restoreCancelledSession(sessionId: String) = withContext(Dispatchers.IO) {
+    suspend fun restoreCancelledSession(sessionId: String) = withDatabaseAccess(container) {
         purchaseEditor().restore(sessionId)
     }
 
-    suspend fun removeDraftItem(item: ShoppingSessionItemEntity): RemovedItem = withContext(Dispatchers.IO) {
+    suspend fun removeDraftItem(item: ShoppingSessionItemEntity): RemovedItem = withDatabaseAccess(container) {
         purchaseEditor().remove(item)
     }
 
-    suspend fun undoRemoveDraftItem(removed: RemovedItem) = withContext(Dispatchers.IO) {
+    suspend fun undoRemoveDraftItem(removed: RemovedItem) = withDatabaseAccess(container) {
         purchaseEditor().undo(removed)
     }
 
-    suspend fun addDraftItem(sessionId: String, edit: PurchaseEdit): String = withContext(Dispatchers.IO) {
+    suspend fun addDraftItem(sessionId: String, edit: PurchaseEdit): String = withDatabaseAccess(container) {
         purchaseEditor().addDraft(sessionId, edit)
     }
 
-    suspend fun editDraftItem(item: ShoppingSessionItemEntity, edit: PurchaseEdit) = withContext(Dispatchers.IO) {
+    suspend fun editDraftItem(item: ShoppingSessionItemEntity, edit: PurchaseEdit) = withDatabaseAccess(container) {
         purchaseEditor().editDraft(item, edit)
     }
 
-    suspend fun recentPurchases(): List<ShoppingSessionEntity> = withContext(Dispatchers.IO) {
+    suspend fun recentPurchases(): List<ShoppingSessionEntity> = withDatabaseAccess(container) {
         purchaseEditor().recent()
     }
 
-    suspend fun loadPurchase(txId: String): Purchase? = withContext(Dispatchers.IO) {
+    suspend fun loadPurchase(txId: String): Purchase? = withDatabaseAccess(container) {
         purchaseEditor().load(txId)
     }
 
@@ -146,13 +145,13 @@ class MarketScannerViewModel(
         before: Purchase,
         receipt: ParsedFullReceipt,
         accessKey: String?,
-    ) = withContext(Dispatchers.IO) {
+    ) = withDatabaseAccess(container) {
         purchaseEditor().applyReceipt(before, receipt, accessKey)
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
     suspend fun getOrCreateOpenShoppingSession(storeName: String? = null): String =
-        withContext(Dispatchers.IO) {
+        withDatabaseAccess(container) {
             container.database.withTransaction {
                 val dao = container.database.shoppingSessionDao()
                 val now = container.clockProvider.nowEpochMs()
@@ -178,12 +177,12 @@ class MarketScannerViewModel(
         }
 
     suspend fun updateShoppingSessionStoreName(sessionId: String, storeName: String) =
-        withContext(Dispatchers.IO) {
+        withDatabaseAccess(container) {
             container.database.shoppingSessionDao()
                 .updateStoreName(sessionId, storeName.trim().takeIf { it.isNotEmpty() })
         }
 
-    suspend fun learnedProduct(key: String) = withContext(Dispatchers.IO) {
+    suspend fun learnedProduct(key: String) = withDatabaseAccess(container) {
         container.repository.learnedProduct(key)
     }
 
@@ -197,7 +196,7 @@ class MarketScannerViewModel(
         classified: BarcodeClassification.GlobalGtin,
         rawDraft: ShelfLabelDraft?,
         knownUserBrands: Set<String> = emptySet(),
-    ): ShelfLabelDraft? = withContext(Dispatchers.IO) {
+    ): ShelfLabelDraft? = withDatabaseAccess(container) {
         val existing = container.database.catalogDao().findByEanGtin(classified.storageCode)
         val seedRecord = if (existing != null) {
             EanSeedRecord(
@@ -213,7 +212,7 @@ class MarketScannerViewModel(
             )
         } else {
             container.eanSeedCatalog.lookupByGtin(classified.gtinLong)
-        } ?: return@withContext null
+        } ?: return@withDatabaseAccess null
 
         val merged = EanSeedResolver.mergeWithObservation(
             seed = seedRecord,
@@ -235,8 +234,8 @@ class MarketScannerViewModel(
     suspend fun resolveShelfScaleProduct(
         storeName: String?,
         internalCode: String,
-    ): CatalogProductEntity? = withContext(Dispatchers.IO) {
-        val storeNorm = PurchaseEditor.normalizeStoreName(storeName) ?: return@withContext null
+    ): CatalogProductEntity? = withDatabaseAccess(container) {
+        val storeNorm = PurchaseEditor.normalizeStoreName(storeName) ?: return@withDatabaseAccess null
         container.database.catalogDao().findProductByStoreCode(storeNorm, internalCode)
     }
 
@@ -253,7 +252,7 @@ class MarketScannerViewModel(
         nameEdited: Boolean = false,
         eanGtin: String? = null,
         storeInternalCode: String? = null,
-    ): String = withContext(Dispatchers.IO) {
+    ): String = withDatabaseAccess(container) {
         require(unitPriceCents > 0L) { "unitPriceCents must be positive" }
         require(quantityMilli > 0L) { "quantityMilli must be positive" }
         val dao = container.database.shoppingSessionDao()
@@ -398,15 +397,15 @@ class MarketScannerViewModel(
     }
 
     suspend fun loadPriceHistoryContext(sinceEpochMs: Long = 0L): PriceHistoryContext =
-        PriceHistoryLoader.load(container.database, sinceEpochMs)
+        withDatabaseAccess(container) { PriceHistoryLoader.load(container.database, sinceEpochMs) }
 
     suspend fun saveProductAlias(
         sourceKey: String,
         targetKey: String,
         relation: ProductAliasRelation,
         knownBrandNorm: String? = null,
-    ) = withContext(Dispatchers.IO) {
-        if (sourceKey.isBlank() || targetKey.isBlank() || sourceKey == targetKey) return@withContext
+    ) = withDatabaseAccess(container) {
+        if (sourceKey.isBlank() || targetKey.isBlank() || sourceKey == targetKey) return@withDatabaseAccess
         val (orderedSource, orderedTarget) = if (sourceKey <= targetKey) {
             sourceKey to targetKey
         } else {
@@ -430,7 +429,7 @@ class MarketScannerViewModel(
         )
     }
 
-    suspend fun cancelShoppingSession(sessionId: String) = withContext(Dispatchers.IO) {
+    suspend fun cancelShoppingSession(sessionId: String) = withDatabaseAccess(container) {
         container.database.withTransaction {
             val dao = container.database.shoppingSessionDao()
             val session = requireNotNull(dao.current())
@@ -449,7 +448,7 @@ class MarketScannerViewModel(
         sessionId: String,
         categoryId: String,
         subcategoryId: String?,
-    ): String? = withContext(Dispatchers.IO) {
+    ): String? = withDatabaseAccess(container) {
         val txId = container.repository.finalizeShoppingSession(
             sessionId = sessionId,
             accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
@@ -474,10 +473,10 @@ class MarketScannerViewModel(
         receipt: ParsedFullReceipt? = null,
         nfceAccessKey: String? = null,
         occurredAtEpochMs: Long? = null,
-    ): Boolean = withContext(Dispatchers.IO) {
+    ): Boolean = withDatabaseAccess(container) {
         if (items.isEmpty() || totalCents <= 0L) {
             messageBus.showMessage("Nenhum item válido para importar.")
-            return@withContext false
+            return@withDatabaseAccess false
         }
         val cleanKey = nfceAccessKey?.trim()?.takeIf { it.length == 44 }
         val cleanStore = storeName.trim().ifEmpty { "Cupom Fiscal" }
@@ -542,7 +541,7 @@ class MarketScannerViewModel(
             items.forEach { editor.importLine(session, it) }
             true
         }
-        if (!imported) return@withContext false
+        if (!imported) return@withDatabaseAccess false
         messageBus.showMessage("Cupom importado: ${items.size} itens adicionados ao histórico.")
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
         true

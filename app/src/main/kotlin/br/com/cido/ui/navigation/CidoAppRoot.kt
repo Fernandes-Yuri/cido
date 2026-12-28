@@ -138,6 +138,8 @@ fun CidoAppRoot(
     }
 
     val isReady by sessionCoordinator.isReady.collectAsStateWithLifecycle()
+    val databaseMaintenance by container.maintenanceLock.inMaintenance.collectAsStateWithLifecycle()
+    val databaseRecoveryFailure by container.maintenanceLock.recoveryFailure.collectAsStateWithLifecycle()
     val profile by sessionCoordinator.profile.collectAsStateWithLifecycle(initialValue = null)
     val yearMonth by sessionCoordinator.selectedYearMonth.collectAsStateWithLifecycle()
     val statusMessage by sessionCoordinator.statusMessage.collectAsStateWithLifecycle()
@@ -252,7 +254,20 @@ fun CidoAppRoot(
         cardStyle = appearance.cards,
     ) {
         when {
-            !isReady || profile == null -> {
+            databaseRecoveryFailure != null -> {
+                Surface(color = CidoTheme.neutrals.bgCanvas, modifier = Modifier.fillMaxSize()) {
+                    Column(Modifier.systemBarsPadding().padding(CidoSpacing.xl),
+                        verticalArrangement = Arrangement.Center) {
+                        Text("Seus dados precisam de recuperação", style = CidoTextStyles.title)
+                        Text(databaseRecoveryFailure.orEmpty())
+                        Button(onClick = { scope.launch { sessionCoordinator.retryDatabaseRecovery() } }) {
+                            Text("Tentar recuperar")
+                        }
+                    }
+                }
+            }
+
+            !isReady || profile == null || databaseMaintenance -> {
                 Surface(
                     color = CidoTheme.neutrals.bgCanvas,
                     modifier = Modifier.fillMaxSize(),

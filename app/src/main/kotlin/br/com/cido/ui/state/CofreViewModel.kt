@@ -24,18 +24,20 @@ import br.com.cido.core.vault.provider.DriveProviderException
 import br.com.cido.core.vault.provider.GoogleDriveAppDataProvider
 import br.com.cido.core.vault.provider.LocalSafBackupProvider
 import br.com.cido.di.AppContainer
+import br.com.cido.di.withDatabaseAccess
+import br.com.cido.di.flatMapDatabaseLatest
 import br.com.cido.nls.NlsDiagnosticEvent
 import br.com.cido.nls.NlsDiagnosticLogStore
 import br.com.cido.vault.GoogleDriveAuthHelper
 import br.com.cido.widget.CidoBalanceWidgetProvider
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -54,19 +56,19 @@ class CofreViewModel(
     private val _isGoogleDriveConnected = MutableStateFlow(false)
     val isGoogleDriveConnected: StateFlow<Boolean> = _isGoogleDriveConnected.asStateFlow()
 
-    val backupHistory: Flow<List<BackupHistoryEntity>> = dbGen.flatMapLatest {
+    val backupHistory: Flow<List<BackupHistoryEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.backupHistoryDao().observeRecent(limit = 10)
     }
-    val notificationAllowlist: Flow<List<NotificationAllowlistEntity>> = dbGen.flatMapLatest {
+    val notificationAllowlist: Flow<List<NotificationAllowlistEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.notificationAllowlistDao().observeAll()
     }
-    val allCategories: Flow<List<CategoryEntity>> = dbGen.flatMapLatest {
+    val allCategories: Flow<List<CategoryEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.categoryDao().observeAll()
     }
-    val merchantRules: Flow<List<MerchantRuleEntity>> = dbGen.flatMapLatest {
+    val merchantRules: Flow<List<MerchantRuleEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.merchantRuleDao().observeAll()
     }
-    val transactions: Flow<List<TransactionEntity>> = dbGen.flatMapLatest {
+    val transactions: Flow<List<TransactionEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.transactionDao().observeRecent(limit = CidoUiFormatters.DEFAULT_EXTRATO_PAGE_SIZE)
     }
 
@@ -91,7 +93,7 @@ class CofreViewModel(
         kind: CategoryKind,
         parentId: String?,
         iconKey: String,
-    ): String = withContext(Dispatchers.IO) {
+    ): String = withDatabaseAccess(container) {
         val cleanName = name.trim()
         require(cleanName.isNotEmpty()) { "Informe um nome para a categoria." }
         val dao = container.database.categoryDao()
@@ -125,16 +127,16 @@ class CofreViewModel(
         id
     }
 
-    suspend fun setCategoryArchived(categoryId: String, archived: Boolean): Boolean = withContext(Dispatchers.IO) {
+    suspend fun setCategoryArchived(categoryId: String, archived: Boolean): Boolean = withDatabaseAccess(container) {
         val dao = container.database.categoryDao()
-        val target = dao.getById(categoryId) ?: return@withContext false
+        val target = dao.getById(categoryId) ?: return@withDatabaseAccess false
         if (archived && target.parentId == null) {
             val activeTopLevelSameKind = dao.listAll().filter {
                 !it.isArchived && it.parentId == null && it.kind == target.kind
             }
             if (activeTopLevelSameKind.size <= 1) {
                 messageBus.showMessage("Mantenha ao menos uma categoria ativa desse tipo.")
-                return@withContext false
+                return@withDatabaseAccess false
             }
         }
         dao.setArchived(categoryId, archived)
@@ -156,7 +158,7 @@ class CofreViewModel(
         subcategoryId: String?,
         priority: Int,
         isEnabled: Boolean = true,
-    ): String = withContext(Dispatchers.IO) {
+    ): String = withDatabaseAccess(container) {
         val cleanPattern = if (matchType == RuleMatchType.REGEX) {
             val trimmed = pattern.trim()
             require(trimmed.isNotEmpty()) { "Informe a expressão regular." }
@@ -189,17 +191,17 @@ class CofreViewModel(
         id
     }
 
-    suspend fun toggleMerchantRule(ruleId: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+    suspend fun toggleMerchantRule(ruleId: String, enabled: Boolean) = withDatabaseAccess(container) {
         container.database.merchantRuleDao().setEnabled(ruleId, enabled, container.clockProvider.nowEpochMs())
     }
 
-    suspend fun deleteMerchantRule(ruleId: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteMerchantRule(ruleId: String) = withDatabaseAccess(container) {
         container.database.merchantRuleDao().deleteById(ruleId)
         messageBus.showMessage("Regra excluída.")
     }
 
     suspend fun saveNotificationPackage(packageName: String, appLabel: String, enabled: Boolean = true) =
-        withContext(Dispatchers.IO) {
+        withDatabaseAccess(container) {
             container.database.notificationAllowlistDao().upsert(
                 NotificationAllowlistEntity(
                     packageName = packageName.trim(),
@@ -212,7 +214,7 @@ class CofreViewModel(
         }
 
     suspend fun saveNotificationPackages(packages: List<String>, appLabel: String, enabled: Boolean = true) =
-        withContext(Dispatchers.IO) {
+        withDatabaseAccess(container) {
             val now = container.clockProvider.nowEpochMs()
             val dao = container.database.notificationAllowlistDao()
             val cleanPackages = packages.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -236,22 +238,22 @@ class CofreViewModel(
         }
 
     suspend fun toggleNotificationPackage(entry: NotificationAllowlistEntity, enabled: Boolean) =
-        withContext(Dispatchers.IO) {
+        withDatabaseAccess(container) {
             container.database.notificationAllowlistDao().upsert(
                 entry.copy(isEnabled = enabled, updatedAt = container.clockProvider.nowEpochMs()),
             )
         }
 
-    suspend fun readNlsDiagnosticEvents(): List<NlsDiagnosticEvent> = withContext(Dispatchers.IO) {
+    suspend fun readNlsDiagnosticEvents(): List<NlsDiagnosticEvent> = withDatabaseAccess(container) {
         NlsDiagnosticLogStore(container.applicationContext).listRecent()
     }
 
-    suspend fun clearNlsDiagnosticEvents() = withContext(Dispatchers.IO) {
+    suspend fun clearNlsDiagnosticEvents() = withDatabaseAccess(container) {
         NlsDiagnosticLogStore(container.applicationContext).clear()
         messageBus.showMessage("Log local de notificações limpo.")
     }
 
-    suspend fun exportVaultToUri(uri: Uri, password: CharArray): VaultExportResult = withContext(Dispatchers.IO) {
+    suspend fun exportVaultToUri(uri: Uri, password: CharArray): VaultExportResult = withDatabaseAccess(container) {
         val provider = LocalSafBackupProvider(
             context = container.applicationContext,
             targetDocumentUri = uri,
@@ -270,7 +272,7 @@ class CofreViewModel(
     }
 
     suspend fun prepareVaultRestore(uri: Uri, password: CharArray): PreparedVaultRestore =
-        withContext(Dispatchers.IO) {
+        withDatabaseAccess(container) {
             val stream = container.applicationContext.contentResolver.openInputStream(uri)
                 ?: throw IllegalStateException("Não foi possível abrir o arquivo selecionado.")
             stream.use { input ->
@@ -307,7 +309,7 @@ class CofreViewModel(
         return GoogleDriveAppDataProvider(tokenProvider = { token })
     }
 
-    suspend fun exportVaultToGoogleDrive(password: CharArray): VaultExportResult = withContext(Dispatchers.IO) {
+    suspend fun exportVaultToGoogleDrive(password: CharArray): VaultExportResult = withDatabaseAccess(container) {
         val provider = requireGoogleDriveProvider()
         try {
             val result = container.maintenanceLock.withSharedAccess {
@@ -328,7 +330,7 @@ class CofreViewModel(
         }
     }
 
-    suspend fun listGoogleDriveBackups(): List<BackupRemoteRef> = withContext(Dispatchers.IO) {
+    suspend fun listGoogleDriveBackups(): List<BackupRemoteRef> = withDatabaseAccess(container) {
         val provider = requireGoogleDriveProvider()
         try {
             provider.listAvailable()
@@ -342,7 +344,7 @@ class CofreViewModel(
     suspend fun prepareVaultRestoreFromGoogleDrive(
         ref: BackupRemoteRef,
         password: CharArray,
-    ): PreparedVaultRestore = withContext(Dispatchers.IO) {
+    ): PreparedVaultRestore = withDatabaseAccess(container) {
         val provider = requireGoogleDriveProvider()
         val stagingRoot = File(container.applicationContext.noBackupFilesDir, "vault_staging")
             .apply { if (!exists()) mkdirs() }
@@ -376,17 +378,28 @@ class CofreViewModel(
         val dek = container.keyManager.useDek { it.copyOf() }
         val result = try {
             container.maintenanceLock.withExclusiveMaintenance {
-                val restored = container.vaultBackupManager.commitRestore(
-                    prepared = prepared,
-                    localDek = dek,
-                    activeDatabase = container.database,
-                    closeActiveDatabase = { container.closeDatabase() },
-                    appVersion = BuildConfig.VERSION_NAME,
-                    destination = destination,
-                    fileName = fileName,
-                )
-                container.reopenDatabase()
-                restored
+                var failure: Throwable? = null
+                try {
+                    container.vaultBackupManager.commitRestore(
+                        prepared = prepared,
+                        localDek = dek,
+                        activeDatabase = container.database,
+                        closeActiveDatabase = { container.closeDatabase() },
+                        appVersion = BuildConfig.VERSION_NAME,
+                        destination = destination,
+                        fileName = fileName,
+                    )
+                } catch (error: Throwable) {
+                    failure = error
+                    throw error
+                } finally {
+                    // Reopen also after rollback/cancellation, before admitting any new access.
+                    try {
+                        withContext(NonCancellable) { container.reopenDatabase() }
+                    } catch (reopenError: Throwable) {
+                        failure?.addSuppressed(reopenError) ?: throw reopenError
+                    }
+                }
             }
         } finally {
             dek.fill(0)

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
 import br.com.cido.CidoApplication
+import br.com.cido.di.withDatabaseAccess
 import br.com.cido.MainActivity
 import br.com.cido.R
 import br.com.cido.core.domain.model.TransactionDirection
@@ -64,6 +65,8 @@ class CidoBalanceWidgetProvider : AppWidgetProvider() {
 
         val snapshot = runCatching {
             val container = (context.applicationContext as CidoApplication).container
+            kotlinx.coroutines.withTimeout(5_000) {
+            withDatabaseAccess(container) {
             val db = container.database
             val profile = db.localProfileDao().get()
             val ym = container.clockProvider.currentYearMonth()
@@ -78,6 +81,8 @@ class CidoBalanceWidgetProvider : AppWidgetProvider() {
                 biometricLockEnabled = profile?.biometricLockEnabled ?: false,
                 userRevealedOnWidget = userRevealed,
             )
+            }
+            }
         }.getOrElse {
             WidgetSnapshot(
                 monthLabelPtBr = "Mês atual",

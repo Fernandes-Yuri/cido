@@ -25,14 +25,13 @@ import br.com.cido.core.domain.report.ReportPeriod
 import br.com.cido.core.domain.tax.BrazilianTaxIdValidator
 import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.di.AppContainer
+import br.com.cido.di.withDatabaseAccess
+import br.com.cido.di.flatMapDatabaseLatest
 import br.com.cido.widget.CidoBalanceWidgetProvider
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ExtratoViewModel(
@@ -54,24 +53,24 @@ class ExtratoViewModel(
     )
     val detailTargetTxId: StateFlow<String?> = savedStateHandle.getStateFlow(KEY_DETAIL_TARGET_TX_ID, null)
 
-    val allAccounts: Flow<List<AccountEntity>> = dbGen.flatMapLatest {
+    val allAccounts: Flow<List<AccountEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.accountDao().observeAll()
     }
-    val categories: Flow<List<CategoryEntity>> = dbGen.flatMapLatest {
+    val categories: Flow<List<CategoryEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.categoryDao().observeActive()
     }
-    val openDuplicates: Flow<List<DuplicateCandidateEntity>> = dbGen.flatMapLatest {
+    val openDuplicates: Flow<List<DuplicateCandidateEntity>> = dbGen.flatMapDatabaseLatest(container) {
         container.database.duplicateCandidateDao().observeOpen()
     }
-    val openShoppingSession: Flow<ShoppingSessionEntity?> = dbGen.flatMapLatest {
+    val openShoppingSession: Flow<ShoppingSessionEntity?> = dbGen.flatMapDatabaseLatest(container) {
         container.database.shoppingSessionDao().observeCurrentOpen()
     }
-    val openShoppingItems: Flow<List<ShoppingSessionItemEntity>> = openShoppingSession.flatMapLatest { session ->
+    val openShoppingItems: Flow<List<ShoppingSessionItemEntity>> = openShoppingSession.flatMapDatabaseLatest(container) { session ->
         if (session == null) flowOf(emptyList()) else container.database.shoppingSessionDao().observeItems(session.id)
     }
     val transactions: Flow<List<TransactionEntity>> = dbGen
-        .flatMapLatest { recentFeedLimit }
-        .flatMapLatest { limit -> container.database.transactionDao().observeRecent(limit = limit) }
+        .flatMapDatabaseLatest(container) { recentFeedLimit }
+        .flatMapDatabaseLatest(container) { limit -> container.database.transactionDao().observeRecent(limit = limit) }
 
     fun setSelectedFilter(filterName: String) {
         savedStateHandle[KEY_SELECTED_FILTER] = filterName
@@ -106,7 +105,7 @@ class ExtratoViewModel(
         rawQuery: String,
         matchingCategoryIds: List<String>,
         limit: Int,
-    ): Flow<List<TransactionEntity>> = dbGen.flatMapLatest {
+    ): Flow<List<TransactionEntity>> = dbGen.flatMapDatabaseLatest(container) {
         val likeQuery = CidoUiFormatters.buildSqlLikePattern(rawQuery)
         val hasCategoryMatch = if (matchingCategoryIds.isNotEmpty()) 1 else 0
         val safeCategoryIds = matchingCategoryIds.ifEmpty { listOf("__none__") }
@@ -125,7 +124,7 @@ class ExtratoViewModel(
         accountId: String?,
         rawQuery: String,
         matchingCategoryIds: List<String>,
-    ): Flow<ExtratoCountsRow> = dbGen.flatMapLatest {
+    ): Flow<ExtratoCountsRow> = dbGen.flatMapDatabaseLatest(container) {
         val likeQuery = CidoUiFormatters.buildSqlLikePattern(rawQuery)
         val hasCategoryMatch = if (matchingCategoryIds.isNotEmpty()) 1 else 0
         val safeCategoryIds = matchingCategoryIds.ifEmpty { listOf("__none__") }
@@ -137,19 +136,19 @@ class ExtratoViewModel(
         )
     }
 
-    suspend fun listTransactionsByIds(ids: List<String>): List<TransactionEntity> = withContext(Dispatchers.IO) {
-        if (ids.isEmpty()) return@withContext emptyList()
+    suspend fun listTransactionsByIds(ids: List<String>): List<TransactionEntity> = withDatabaseAccess(container) {
+        if (ids.isEmpty()) return@withDatabaseAccess emptyList()
         ids.distinct().chunked(500).flatMap { chunk ->
             container.database.transactionDao().listByIds(chunk)
         }
     }
 
-    suspend fun getTransactionById(id: String): TransactionEntity? = withContext(Dispatchers.IO) {
+    suspend fun getTransactionById(id: String): TransactionEntity? = withDatabaseAccess(container) {
         container.database.transactionDao().listByIds(listOf(id)).firstOrNull()
     }
 
     suspend fun listTransactionSources(transactionId: String): List<TransactionSourceEntity> =
-        withContext(Dispatchers.IO) {
+        withDatabaseAccess(container) {
             container.database.transactionSourceDao().listForTransaction(transactionId)
         }
 
@@ -167,7 +166,7 @@ class ExtratoViewModel(
         taxDeductibleKind: TaxDeductibleKind? = TaxDeductibleKind.fromStored(transaction.taxDeductibleKind),
         providerTaxId: String? = transaction.providerTaxId,
         taxBeneficiaryName: String? = transaction.taxBeneficiaryName,
-    ) = withContext(Dispatchers.IO) {
+    ) = withDatabaseAccess(container) {
         require(amountCents > 0L) { "amountCents must be positive" }
         val cleanCounterparty = counterpartyRaw.trim().ifEmpty { transaction.counterpartyRaw }
         val counterpartyNorm = PtBrNormalizer.normalizeCounterparty(cleanCounterparty)
@@ -236,7 +235,7 @@ class ExtratoViewModel(
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
-    suspend fun deleteTransaction(transactionId: String) = withContext(Dispatchers.IO) {
+    suspend fun deleteTransaction(transactionId: String) = withDatabaseAccess(container) {
         container.database.transactionDao().deleteById(transactionId)
         messageBus.showMessage("Lançamento excluído.")
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
@@ -247,7 +246,7 @@ class ExtratoViewModel(
         newCategoryId: String,
         newSubcategoryId: String?,
         createLearnedRule: Boolean,
-    ) = withContext(Dispatchers.IO) {
+    ) = withDatabaseAccess(container) {
         val now = container.clockProvider.nowEpochMs()
         val explanationJson = CidoRepository.encodeExplanationJson(
             RuleExplanation(
@@ -279,13 +278,13 @@ class ExtratoViewModel(
         )
     }
 
-    suspend fun mergeDuplicate(candidateId: String, keepPrimary: Boolean = true) = withContext(Dispatchers.IO) {
+    suspend fun mergeDuplicate(candidateId: String, keepPrimary: Boolean = true) = withDatabaseAccess(container) {
         container.repository.mergeDuplicatePair(candidateId, keepPrimary)
         messageBus.showMessage("Lançamentos mesclados sem perda de origem.")
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
-    suspend fun resolveDuplicate(candidateId: String, resolution: DuplicateStatus) = withContext(Dispatchers.IO) {
+    suspend fun resolveDuplicate(candidateId: String, resolution: DuplicateStatus) = withDatabaseAccess(container) {
         container.repository.resolveDuplicateStatus(candidateId, resolution)
         when (resolution) {
             DuplicateStatus.KEPT_BOTH -> messageBus.showMessage("Ambos os lançamentos foram mantidos.")
@@ -296,12 +295,12 @@ class ExtratoViewModel(
 
     private fun purchaseEditor(): PurchaseEditor = PurchaseEditor(container.database)
 
-    suspend fun loadPurchase(txId: String): Purchase? = withContext(Dispatchers.IO) {
+    suspend fun loadPurchase(txId: String): Purchase? = withDatabaseAccess(container) {
         purchaseEditor().load(txId)
     }
 
     suspend fun changePurchase(before: Purchase, itemId: String?, edit: PurchaseEdit?) =
-        withContext(Dispatchers.IO) {
+        withDatabaseAccess(container) {
             purchaseEditor().change(before, itemId, edit)
             CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
         }
@@ -310,13 +309,13 @@ class ExtratoViewModel(
         before: Purchase,
         receipt: ParsedFullReceipt,
         accessKey: String?,
-    ) = withContext(Dispatchers.IO) {
+    ) = withDatabaseAccess(container) {
         purchaseEditor().applyReceipt(before, receipt, accessKey)
         CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
     }
 
     suspend fun buildFinancialReport(period: ReportPeriod): FinancialReportData =
-        FinancialReportService.buildFinancialReport(container.database, period)
+        withDatabaseAccess(container) { FinancialReportService.buildFinancialReport(container.database, period) }
 
     companion object {
         const val DEFAULT_FILTER_NAME = "ALL"

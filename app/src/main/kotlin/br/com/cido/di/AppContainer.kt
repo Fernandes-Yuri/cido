@@ -86,7 +86,14 @@ class DefaultAppContainer(
 
     override val database: CidoDatabase
         get() = activeDatabase ?: synchronized(this) {
+            check(maintenanceLock.recoveryFailure.value == null) { "Recuperação do banco pendente." }
             activeDatabase ?: keyManager.useDek { dek ->
+                try {
+                    vaultBackupManager.recoverInterruptedRestore(cleanupOrphans = true)
+                } catch (error: Exception) {
+                    maintenanceLock.reportRecoveryFailure("Não foi possível recuperar o banco. Seus arquivos foram preservados. Tente novamente.")
+                    throw error
+                }
                 CidoDatabaseFactory.open(
                     context = applicationContext,
                     passphrase = dek,
@@ -124,12 +131,19 @@ class DefaultAppContainer(
             activeDatabase?.close()
             activeDatabase = null
             activeRepository = null
-            val fresh = keyManager.useDek { dek ->
-                CidoDatabaseFactory.open(
-                    context = applicationContext,
-                    passphrase = dek,
-                )
+            val fresh = try {
+                keyManager.useDek { dek ->
+                    vaultBackupManager.recoverInterruptedRestore()
+                    CidoDatabaseFactory.open(
+                        context = applicationContext,
+                        passphrase = dek,
+                    )
+                }
+            } catch (error: Exception) {
+                maintenanceLock.reportRecoveryFailure("Não foi possível abrir o banco. Seus arquivos foram preservados. Tente novamente.")
+                throw error
             }
+            maintenanceLock.reportRecoveryFailure(null)
             activeDatabase = fresh
             activeRepository = CidoRepository(fresh, ruleEngine, clockProvider)
             _databaseGeneration.value += 1
