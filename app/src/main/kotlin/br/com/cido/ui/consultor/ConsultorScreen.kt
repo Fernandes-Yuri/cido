@@ -96,6 +96,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import br.com.cido.ui.state.ConsultorViewModel
+import br.com.cido.ui.state.MarketInsightFilters
+import br.com.cido.ui.state.ObservationWindowDays
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -211,12 +213,8 @@ fun ConsultorScreen(
     var marketQuery by remember { mutableStateOf("") }
     var inflationWindowDays by remember { mutableStateOf<Long?>(90L) }
     var selectedPriceWindow by remember(defaultPriceWindow) { mutableStateOf(defaultPriceWindow) }
-    var priceSummaries by remember { mutableStateOf<List<ProductPriceSummary>>(emptyList()) }
-    var storeRankings by remember { mutableStateOf<List<ProductStoreRanking>>(emptyList()) }
-    var leaderboard by remember { mutableStateOf<List<StoreLeaderboardEntry>>(emptyList()) }
-    var inflationReport by remember {
-        mutableStateOf(PersonalInflationReport(90L, 0, 0L, 0L, 0L, 0L, emptyList(), emptyList(), 0))
-    }
+    var storeWindowDays by rememberSaveable { mutableStateOf<Long?>(90L) }
+    val marketState by viewModel.marketInsights.collectAsStateWithLifecycle()
     var answer by remember { mutableStateOf<QueryAnswer?>(null) }
 
     LaunchedEffect(yearMonth, categories, openDuplicatesCount, refreshKey, transactions) {
@@ -226,29 +224,12 @@ fun ConsultorScreen(
         answer = viewModel.ruleEngine.answerQuery(selectedIntent, snap)
     }
 
-    LaunchedEffect(showPriceHistory, selectedPriceWindow, inflationWindowDays, refreshKey) {
-        if (showPriceHistory) {
-            val ctx = viewModel.loadPriceHistoryContext()
-            priceSummaries = ProductPriceHistoryMatcher.buildRecentSummaries(
-                history = ctx.history,
-                window = selectedPriceWindow,
-                aliases = ctx.aliases,
-                knownUserBrands = ctx.knownUserBrands,
-            )
-            val rankings = MarketIntelligenceEngine.compareStoresByProduct(
-                history = ctx.history,
-                aliases = ctx.aliases,
-                knownUserBrands = ctx.knownUserBrands,
-            )
-            storeRankings = rankings
-            leaderboard = MarketIntelligenceEngine.buildStoreLeaderboard(rankings)
-            inflationReport = MarketIntelligenceEngine.computePersonalInflationRadar(
-                history = ctx.history,
-                aliases = ctx.aliases,
-                windowDays = inflationWindowDays,
-                knownUserBrands = ctx.knownUserBrands,
-            )
-        }
+    LaunchedEffect(marketQuery) { viewModel.setMarketSearchQuery(marketQuery) }
+
+    LaunchedEffect(showPriceHistory, selectedPriceWindow, inflationWindowDays, storeWindowDays) {
+        viewModel.setMarketFilters(MarketInsightFilters(enabled = showPriceHistory,
+            priceWindow = selectedPriceWindow, inflationWindowDays = inflationWindowDays,
+            storeWindowDays = storeWindowDays?.let(::ObservationWindowDays)))
     }
 
     LaunchedEffect(selectedIntent, snapshot) {
@@ -609,10 +590,14 @@ fun ConsultorScreen(
                 onSelectPriceWindow = { selectedPriceWindow = it },
                 inflationWindowDays = inflationWindowDays,
                 onSelectInflationWindow = { inflationWindowDays = it },
-                priceSummaries = priceSummaries,
-                storeRankings = storeRankings,
-                leaderboard = leaderboard,
-                inflationReport = inflationReport,
+                storeWindowDays = storeWindowDays,
+                onSelectStoreWindow = { storeWindowDays = it },
+                loading = marketState.loading,
+                errorMessage = marketState.errorMessage,
+                priceSummaries = marketState.priceSummaries,
+                storeRankings = marketState.storeRankings,
+                leaderboard = marketState.leaderboard,
+                inflationReport = marketState.inflation,
                 hideBalances = hideBalances,
             )
         } else {

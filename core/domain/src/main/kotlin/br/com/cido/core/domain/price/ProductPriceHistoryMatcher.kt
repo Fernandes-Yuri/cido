@@ -27,6 +27,7 @@ object ProductPriceHistoryMatcher {
         knownUserBrands: Set<String> = emptySet(),
         tier: PricingTier = PricingTier.RETAIL,
         minQtyMilli: Long = 1000L,
+        checkCancellation: () -> Unit = {},
     ): PriceComparisonResult {
         if (currentPriceCents <= 0L || history.isEmpty()) {
             return noHistory(currentPriceCents, window)
@@ -34,6 +35,7 @@ object ProductPriceHistoryMatcher {
 
         val candidates = mutableListOf<Pair<HistoricalProductPrice, MatchConfidence>>()
         for (entry in history) {
+            checkCancellation()
             if (entry.tier != tier || (tier == PricingTier.WHOLESALE && entry.minQtyMilli != minQtyMilli)) continue
             if (entry.recordedAtEpochMs >= currentTimestampMs) continue
             if (entry.unitPriceCents <= 0L) continue
@@ -112,15 +114,20 @@ object ProductPriceHistoryMatcher {
         aliases: List<ProductAliasRule> = emptyList(),
         knownUserBrands: Set<String> = emptySet(),
         limit: Int = 20,
+        checkCancellation: () -> Unit = {},
     ): List<ProductPriceSummary> {
-        if (history.isEmpty()) return emptyList()
+        if (history.isEmpty() || limit <= 0) return emptyList()
+        checkCancellation()
         val sortedDesc = history.sortedByDescending { it.recordedAtEpochMs }
         val grouped = sortedDesc
             .filter { it.canonicalProductKey.isNotBlank() }
             .groupBy { Triple(it.canonicalProductKey, it.tier, it.minQtyMilli) }
 
-        return grouped.entries
+        // LinkedHashMap preserves the newest-first order. Build only the visible summaries;
+        // calculating every distinct product and discarding all but 20 was quadratic.
+        return grouped.entries.take(limit)
             .map { (key, items) ->
+                checkCancellation()
                 val canonicalKey = key.first
                 val latest = items.first()
                 val earlier = items.drop(1) + sortedDesc.filter { it.canonicalProductKey != canonicalKey }
@@ -140,6 +147,7 @@ object ProductPriceHistoryMatcher {
                     window = window,
                     aliases = aliases,
                     knownUserBrands = knownUserBrands,
+                    checkCancellation = checkCancellation,
                 )
                 ProductPriceSummary(
                     canonicalProductKey = canonicalKey,

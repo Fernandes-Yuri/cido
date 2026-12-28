@@ -1,0 +1,41 @@
+name: CI - Market insights benchmark
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'core/domain/src/main/kotlin/br/com/cido/core/domain/price/MarketIntelligenceEngine.kt'
+      - 'core/domain/src/main/kotlin/br/com/cido/core/domain/price/ProductPriceHistoryMatcher.kt'
+      - 'core/domain/src/test/kotlin/br/com/cido/core/domain/price/MarketInsightsBenchmarkTest.kt'
+      - '.github/workflows/ci-market-benchmark.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: market-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Compare synthetic 1k, 10k and 50k histories
+        env:
+          CIDO_RUN_PRICE_BENCHMARK: 'true'
+        run: ./gradlew :core:domain:test --tests br.com.cido.core.domain.price.MarketInsightsBenchmarkTest --no-daemon --info
+      - name: Upload timing and parity reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: market-insights-benchmark
+          path: core/domain/build/test-results/test/
+          retention-days: 7

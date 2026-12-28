@@ -36,6 +36,9 @@ import br.com.cido.di.withDatabaseAccess
 import br.com.cido.di.flatMapDatabaseLatest
 import br.com.cido.widget.CidoBalanceWidgetProvider
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -49,7 +52,8 @@ object PriceHistoryLoader {
     suspend fun load(
         db: CidoDatabase,
         sinceEpochMs: Long = 0L,
-    ): PriceHistoryContext = withContext(Dispatchers.IO) {
+        computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    ): PriceHistoryContext = withContext(computationDispatcher) {
         val rows = db.shoppingSessionDao().listCompletedHistoryItemsSince(sinceEpochMs = sinceEpochMs)
         val brands = db.shoppingSessionDao().getDistinctBrands().toSet()
         val aliases = db.productAliasDao().getAll().mapNotNull { entity ->
@@ -61,7 +65,9 @@ object PriceHistoryLoader {
                 )
             }.getOrNull()
         }
+        val job = currentCoroutineContext()
         val history = rows.map { row ->
+            job.ensureActive()
             val dosageUnit = row.dosageUnit?.let { raw -> runCatching { DosageUnit.valueOf(raw) }.getOrNull() }
             val sig = ProductMeasureSignature(
                 dosageMcg = row.dosageMcg,

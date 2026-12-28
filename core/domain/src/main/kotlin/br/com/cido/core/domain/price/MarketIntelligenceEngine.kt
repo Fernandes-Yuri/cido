@@ -12,6 +12,8 @@ data class StorePricePoint(
     val lowestEverPriceCents: Long,
     val lastRecordedAtEpochMs: Long,
     val sampleCount: Int,
+    val conditionLabel: String = "Varejo",
+    val wasPurchased: Boolean = true,
 )
 
 data class ProductStoreRanking(
@@ -77,9 +79,13 @@ object MarketIntelligenceEngine {
         history: List<HistoricalProductPrice>,
         aliases: List<ProductAliasRule> = emptyList(),
         knownUserBrands: Set<String> = emptySet(),
+        sinceEpochMs: Long = 0L,
+        nowEpochMs: Long = Long.MAX_VALUE,
+        checkCancellation: () -> Unit = {},
     ): List<ProductStoreRanking> {
         val eligible = history.filter {
-            it.unitPriceCents > 0L &&
+            checkCancellation()
+            it.recordedAtEpochMs in sinceEpochMs..nowEpochMs && it.unitPriceCents > 0L &&
                 it.canonicalProductKey.isNotBlank() &&
                 !it.storeName.isNullOrBlank()
         }
@@ -90,9 +96,11 @@ object MarketIntelligenceEngine {
             aliases = aliases,
             knownUserBrands = knownUserBrands,
             requireSameBrand = false,
+            checkCancellation = checkCancellation,
         )
 
         return groups.mapNotNull { cluster ->
+            checkCancellation()
             val byStore = cluster.groupBy { normalizeStore(it.storeName!!) }
             if (byStore.size < 2) return@mapNotNull null
 
@@ -106,6 +114,8 @@ object MarketIntelligenceEngine {
                     lowestEverPriceCents = lowestEver,
                     lastRecordedAtEpochMs = latest.recordedAtEpochMs,
                     sampleCount = rows.size,
+                    conditionLabel = latest.tierLabel,
+                    wasPurchased = latest.wasPurchased,
                 )
             }.sortedWith(compareBy<StorePricePoint> { it.latestPriceCents }.thenByDescending { it.lastRecordedAtEpochMs })
 
@@ -137,13 +147,14 @@ object MarketIntelligenceEngine {
         )
     }
 
-    fun buildStoreLeaderboard(rankings: List<ProductStoreRanking>): List<StoreLeaderboardEntry> {
+    fun buildStoreLeaderboard(rankings: List<ProductStoreRanking>, checkCancellation: () -> Unit = {}): List<StoreLeaderboardEntry> {
         if (rankings.isEmpty()) return emptyList()
         val displayNames = mutableMapOf<String, String>()
         val wins = mutableMapOf<String, Int>()
         val appearances = mutableMapOf<String, Int>()
 
         rankings.forEach { ranking ->
+            checkCancellation()
             val minPrice = ranking.cheapestPriceCents
             ranking.stores.forEach { sp ->
                 displayNames.putIfAbsent(sp.storeNorm, sp.storeDisplayName)
@@ -192,8 +203,9 @@ object MarketIntelligenceEngine {
         windowDays: Long? = null,
         nowEpochMs: Long? = null,
         knownUserBrands: Set<String> = emptySet(),
+        checkCancellation: () -> Unit = {},
     ): PersonalInflationReport {
-        val valid = history.filter { it.wasPurchased && it.unitPriceCents > 0L && it.canonicalProductKey.isNotBlank() }
+        val valid = history.filter { checkCancellation(); it.wasPurchased && it.unitPriceCents > 0L && it.canonicalProductKey.isNotBlank() }
         if (valid.isEmpty()) {
             return PersonalInflationReport(windowDays, 0, 0L, 0L, 0L, 0L, emptyList(), emptyList(), 0)
         }
@@ -210,9 +222,11 @@ object MarketIntelligenceEngine {
             aliases = aliases,
             knownUserBrands = knownUserBrands,
             requireSameBrand = true,
+            checkCancellation = checkCancellation,
         )
 
         val comparedItems = clusters.mapNotNull { cluster ->
+            checkCancellation()
             if (cluster.size < 2) return@mapNotNull null
             val sorted = cluster.sortedBy { it.recordedAtEpochMs }
             val baseline = sorted.first()
@@ -267,78 +281,67 @@ object MarketIntelligenceEngine {
         )
     }
 
+    private data class ClusterBucket(
+        val canonicalKey: String,
+        val tier: br.com.cido.core.domain.model.PricingTier,
+        val minimum: Long,
+        val measure: ProductMeasureSignature,
+        val qualifiers: Set<String>,
+        val brand: String?,
+    )
+
+    private data class IndexedCluster(val order: Int, val rows: MutableList<HistoricalProductPrice>)
+    private data class ParseKey(val label: String, val brand: String?, val perKg: Boolean)
+
+    /** Direct alias neighbors only. Transitive aliases must not merge groups the user never linked. */
     private fun clusterEquivalentItems(
         items: List<HistoricalProductPrice>,
         aliases: List<ProductAliasRule>,
         knownUserBrands: Set<String>,
         requireSameBrand: Boolean,
+        checkCancellation: () -> Unit,
     ): List<List<HistoricalProductPrice>> {
-        val clusters = mutableListOf<MutableList<HistoricalProductPrice>>()
-        val parsedCache = items.associate { item ->
-            item.itemId to ProductIdentityParser.parse(
-                rawLabel = item.label,
-                explicitBrand = item.brandRaw,
-                knownUserBrands = knownUserBrands,
-                isPerKgHint = item.measureSignature.isPerKg,
-            )
-        }
-
-        for (item in items) {
-            val itemIdentity = parsedCache.getValue(item.itemId)
-            val targetCluster = clusters.firstOrNull { cluster ->
-                val rep = cluster.first()
-                val repIdentity = parsedCache.getValue(rep.itemId)
-                areCompatible(item, itemIdentity, rep, repIdentity, aliases, requireSameBrand)
-            }
-            if (targetCluster != null) {
-                targetCluster.add(item)
+        val same = mutableMapOf<String, MutableSet<String>>()
+        val rejected = mutableSetOf<Pair<String, String>>()
+        aliases.forEach { alias ->
+            checkCancellation()
+            if (alias.relation == ProductAliasRelation.SAME_PRODUCT) {
+                same.getOrPut(alias.sourceKey) { linkedSetOf() }.add(alias.targetKey)
+                same.getOrPut(alias.targetKey) { linkedSetOf() }.add(alias.sourceKey)
             } else {
-                clusters.add(mutableListOf(item))
+                rejected.add(alias.sourceKey to alias.targetKey)
+                rejected.add(alias.targetKey to alias.sourceKey)
+            }
+        }
+        val parsed = mutableMapOf<ParseKey, ParsedProductIdentity>()
+        val clusters = mutableListOf<MutableList<HistoricalProductPrice>>()
+        val index = mutableMapOf<ClusterBucket, IndexedCluster>()
+        for (item in items) {
+            checkCancellation()
+            val identity = parsed.getOrPut(ParseKey(item.label, item.brandRaw, item.measureSignature.isPerKg)) {
+                ProductIdentityParser.parse(item.label, item.brandRaw, knownUserBrands = knownUserBrands,
+                    isPerKgHint = item.measureSignature.isPerKg)
+            }
+            val measure = if (item.measureSignature.isPerKg) ProductMeasureSignature(isPerKg = true) else item.measureSignature
+            val bucket = ClusterBucket(item.canonicalProductKey, item.tier, item.minQtyMilli, measure,
+                identity.criticalQualifiers, if (requireSameBrand) item.brandNorm?.trim()?.lowercase().orEmpty() else null)
+            // No explicit physical measure means no comparison, even for an identical canonical key.
+            val candidates = if (!measure.isPerKg && !measure.hasExplicitMeasure) emptyList() else {
+                val keys = same[item.canonicalProductKey].orEmpty() + item.canonicalProductKey
+                keys.mapNotNull { key ->
+                    checkCancellation()
+                    if ((item.canonicalProductKey to key) in rejected) null else index[bucket.copy(canonicalKey = key)]
+                }
+            }
+            val target = candidates.minByOrNull { it.order }
+            if (target != null) target.rows.add(item) else {
+                val rows = mutableListOf(item)
+                val cluster = IndexedCluster(clusters.size, rows)
+                clusters.add(rows)
+                index.putIfAbsent(bucket, cluster)
             }
         }
         return clusters
-    }
-
-    private fun areCompatible(
-        a: HistoricalProductPrice,
-        aId: ParsedProductIdentity,
-        b: HistoricalProductPrice,
-        bId: ParsedProductIdentity,
-        aliases: List<ProductAliasRule>,
-        requireSameBrand: Boolean,
-    ): Boolean {
-        if (a.tier != b.tier || a.minQtyMilli != b.minQtyMilli) return false
-        if (hasAlias(a.canonicalProductKey, b.canonicalProductKey, ProductAliasRelation.NOT_SAME, aliases)) {
-            return false
-        }
-        if (!a.measureSignature.isStrictlyComparableWith(b.measureSignature)) {
-            return false
-        }
-        if (aId.criticalQualifiers != bId.criticalQualifiers) {
-            return false
-        }
-        if (requireSameBrand) {
-            val brandA = a.brandNorm?.trim()?.lowercase().orEmpty()
-            val brandB = b.brandNorm?.trim()?.lowercase().orEmpty()
-            if (brandA != brandB) return false
-        }
-        if (a.canonicalProductKey == b.canonicalProductKey) return true
-        return hasAlias(a.canonicalProductKey, b.canonicalProductKey, ProductAliasRelation.SAME_PRODUCT, aliases)
-    }
-
-    private fun hasAlias(
-        keyA: String,
-        keyB: String,
-        relation: ProductAliasRelation,
-        aliases: List<ProductAliasRule>,
-    ): Boolean {
-        if (keyA.isBlank() || keyB.isBlank() || aliases.isEmpty()) return false
-        return aliases.any { rule ->
-            rule.relation == relation && (
-                (rule.sourceKey == keyA && rule.targetKey == keyB) ||
-                    (rule.sourceKey == keyB && rule.targetKey == keyA)
-                )
-        }
     }
 
     private fun normalizeStore(name: String): String =

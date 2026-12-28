@@ -1,6 +1,7 @@
 package br.com.cido.ui.state
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.data.local.entity.BudgetEntity
 import br.com.cido.core.data.local.entity.CategoryEntity
@@ -32,14 +33,45 @@ import br.com.cido.di.withDatabaseAccess
 import br.com.cido.di.flatMapDatabaseLatest
 import java.time.YearMonth
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.stateIn
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class ConsultorViewModel(
     private val container: AppContainer,
     private val messageBus: UiMessageBus,
+    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : ViewModel() {
     private val dbGen = container.databaseGeneration
+
+    private val marketFilters = MutableStateFlow(MarketInsightFilters())
+    private val marketSearchQuery = MutableStateFlow("")
+    private val marketProcessor = MarketInsightsProcessor(computationDispatcher)
+    private val priceHistory = dbGen.flatMapDatabaseLatest(container) {
+        container.database.invalidationTracker.createFlow(
+            "shopping_sessions", "shopping_session_items", "product_price_observations", "product_aliases",
+            emitInitialState = true,
+        )
+    }.mapLatest { loadPriceHistoryContext() }
+        .distinctUntilChanged()
+
+    val marketInsights = marketInsightStates(priceHistory, marketFilters, marketProcessor,
+        container.clockProvider::nowEpochMs)
+        .combine(marketSearchQuery.debounce(150L)) { state, query -> state to query }
+        .mapLatest { (state, query) -> marketProcessor.filter(state, query) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000L, replayExpirationMillis = 0L), MarketInsightsState())
+
+    fun setMarketFilters(filters: MarketInsightFilters) { marketFilters.value = filters }
+    fun setMarketSearchQuery(query: String) { marketSearchQuery.value = query }
 
     val ruleEngine: RuleEngine get() = container.ruleEngine
 
@@ -92,7 +124,7 @@ class ConsultorViewModel(
     fun showMessage(message: String) = messageBus.showMessage(message)
 
     suspend fun loadPriceHistoryContext(sinceEpochMs: Long = 0L): PriceHistoryContext =
-        withDatabaseAccess(container) { PriceHistoryLoader.load(container.database, sinceEpochMs) }
+        withDatabaseAccess(container) { PriceHistoryLoader.load(container.database, sinceEpochMs, computationDispatcher) }
 
     suspend fun saveTaxYearProfile(
         taxYear: Int,
