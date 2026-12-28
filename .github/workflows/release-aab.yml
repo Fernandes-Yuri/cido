@@ -6,6 +6,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: cido-signed-release-build
+  cancel-in-progress: false
+
 jobs:
   build-signed-aab:
     name: Build & Verify Signed Release AAB
@@ -67,6 +71,16 @@ jobs:
         shell: bash
         run: rm -f "$RUNNER_TEMP/cido-upload.p12"
 
+      - name: Record exact artifact manifest
+        env:
+          RELEASE_SOURCE_SHA: ${{ github.sha }}
+        run: >-
+          python3 .github/scripts/release_manifest.py
+          --bundle app/build/outputs/bundle/release/app-release.aab
+          --mapping app/build/outputs/mapping/release/mapping.txt
+          --commit "$RELEASE_SOURCE_SHA"
+          --output app/build/outputs/bundle/release/release-manifest.json
+
       - name: Upload signed release AAB and R8 mapping
         uses: actions/upload-artifact@v7
         with:
@@ -74,5 +88,6 @@ jobs:
           path: |
             app/build/outputs/bundle/release/app-release.aab
             app/build/outputs/mapping/release/mapping.txt
-          retention-days: 7
+            app/build/outputs/bundle/release/release-manifest.json
+          retention-days: 90
           if-no-files-found: error
