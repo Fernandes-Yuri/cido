@@ -2,8 +2,6 @@ package br.com.cido.ui.navigation
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -51,6 +49,10 @@ import androidx.lifecycle.ProcessLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import br.com.cido.CidoApplication
+import br.com.cido.security.DeviceAuthenticationHost
+import br.com.cido.security.LocalSensitiveActionAuthenticator
+import br.com.cido.security.SensitiveActionAuthenticator
+import br.com.cido.security.openDeviceSecuritySettings
 import br.com.cido.core.data.local.entity.LocalProfileEntity
 import br.com.cido.core.data.local.entity.RecurringBillEntity
 import br.com.cido.core.designsystem.components.CidoBrandMark
@@ -142,6 +144,15 @@ fun CidoAppRoot(
     val currentTabName by sessionCoordinator.currentTabName.collectAsStateWithLifecycle()
     val openBackup by sessionCoordinator.openBackup.collectAsStateWithLifecycle()
     val isLocked by sessionCoordinator.isLocked.collectAsStateWithLifecycle()
+    val authenticationRequest by sessionCoordinator.authenticationRequest.collectAsStateWithLifecycle()
+    val authenticationMessage by sessionCoordinator.authenticationMessage.collectAsStateWithLifecycle()
+    DeviceAuthenticationHost(
+        activity = activity,
+        request = authenticationRequest,
+        currentRequest = { sessionCoordinator.authenticationRequest.value },
+        onStage = sessionCoordinator::markAuthenticationStage,
+        onResult = sessionCoordinator::completeAuthentication,
+    )
     val assistantResetSignal by sessionCoordinator.assistantResetSignal.collectAsStateWithLifecycle()
 
     val currentTab = remember(currentTabName) {
@@ -173,16 +184,14 @@ fun CidoAppRoot(
     }
 
     val biometricEnabled = profile?.biometricLockEnabled == true
-    val graceSeconds = profile?.biometricGraceSeconds ?: container.defaultBiometricGraceSeconds
-
-    DisposableEffect(sessionCoordinator, biometricEnabled, graceSeconds) {
+    DisposableEffect(sessionCoordinator) {
         val observer = object : DefaultLifecycleObserver {
             override fun onStop(owner: LifecycleOwner) {
                 sessionCoordinator.onProcessStop()
             }
 
             override fun onStart(owner: LifecycleOwner) {
-                sessionCoordinator.onProcessStart(biometricEnabled, graceSeconds)
+                sessionCoordinator.onProcessStart()
             }
         }
         val processLifecycle = ProcessLifecycleOwner.get().lifecycle
@@ -261,9 +270,14 @@ fun CidoAppRoot(
 
             isLocked && biometricEnabled -> {
                 BiometricLockScreen(
-                    onUnlockClick = {
-                        promptBiometric(activity) {
-                            sessionCoordinator.unlockBiometric()
+                    message = authenticationMessage,
+                    busy = authenticationRequest != null,
+                    onUnlockClick = { sessionCoordinator.requestAuthentication("Desbloquear Cido") {} },
+                    onConfigureClick = {
+                        try {
+                            openDeviceSecuritySettings(activity)
+                        } catch (_: Exception) {
+                            sessionCoordinator.showAuthenticationMessage("Abra as configurações de segurança do aparelho para cadastrar seu bloqueio.")
                         }
                     },
                 )
@@ -272,8 +286,15 @@ fun CidoAppRoot(
             profile!!.onboardingCompletedAt == null -> {
                 OnboardingScreen(
                     profile = profile!!,
+                    authenticationMessage = authenticationMessage,
                     onComplete = { choice, bio ->
-                        scope.launch { sessionCoordinator.completeOnboarding(choice, bio) }
+                        if (bio) {
+                            sessionCoordinator.requestAuthentication("Ativar bloqueio do Cido") {
+                                sessionCoordinator.completeOnboarding(choice, true)
+                            }
+                        } else {
+                            scope.launch { sessionCoordinator.completeOnboarding(choice, false) }
+                        }
                     },
                     onRestoreBackup = {
                         scope.launch {
@@ -528,12 +549,18 @@ private fun CidoMainScaffold(
                             assistantResetSignal = assistantResetSignal,
                         )
 
-                        CidoTab.COFRE -> CofreScreen(
-                            openBackup = openBackup,
-                            consumeBackup = consumeBackup,
-                            viewModel = cofreVm,
-                            profile = activeProfile,
-                        )
+                        CidoTab.COFRE -> CompositionLocalProvider(
+                            LocalSensitiveActionAuthenticator provides remember(sessionCoordinator) {
+                                SensitiveActionAuthenticator(sessionCoordinator::requestAuthentication)
+                            },
+                        ) {
+                            CofreScreen(
+                                openBackup = openBackup,
+                                consumeBackup = consumeBackup,
+                                viewModel = cofreVm,
+                                profile = activeProfile,
+                            )
+                        }
                     }
                 }
             }
@@ -761,7 +788,12 @@ private fun CidoMainScaffold(
 }
 
 @Composable
-private fun BiometricLockScreen(onUnlockClick: () -> Unit) {
+private fun BiometricLockScreen(
+    message: String?,
+    busy: Boolean,
+    onUnlockClick: () -> Unit,
+    onConfigureClick: () -> Unit,
+) {
     Surface(
         color = CidoTheme.neutrals.bgCanvas,
         modifier = Modifier.fillMaxSize(),
@@ -783,41 +815,14 @@ private fun BiometricLockScreen(onUnlockClick: () -> Unit) {
             )
             Button(
                 onClick = onUnlockClick,
+                enabled = !busy,
                 shape = CidoShapes.control,
                 modifier = Modifier
                     .padding(top = CidoSpacing.lg)
                     .heightIn(min = CidoSpacing.minTouchTarget),
             ) { Text("Desbloquear") }
+            message?.let { Text(it, modifier = Modifier.padding(top = CidoSpacing.md)) }
+            TextButton(onClick = onConfigureClick, enabled = !busy) { Text("Configurar segurança do aparelho") }
         }
     }
-}
-
-private fun promptBiometric(
-    activity: FragmentActivity,
-    onAuthenticated: () -> Unit,
-) {
-    val manager = BiometricManager.from(activity)
-    val authenticators = BiometricManager.Authenticators.BIOMETRIC_STRONG or
-        BiometricManager.Authenticators.DEVICE_CREDENTIAL
-    if (manager.canAuthenticate(authenticators) != BiometricManager.BIOMETRIC_SUCCESS) {
-        onAuthenticated()
-        return
-    }
-    val executor = ContextCompat.getMainExecutor(activity)
-    val prompt = BiometricPrompt(
-        activity,
-        executor,
-        object : BiometricPrompt.AuthenticationCallback() {
-            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
-                super.onAuthenticationSucceeded(result)
-                onAuthenticated()
-            }
-        },
-    )
-    val info = BiometricPrompt.PromptInfo.Builder()
-        .setTitle("Desbloquear Cido")
-        .setSubtitle("Confirme sua identidade para acessar seus dados locais.")
-        .setAllowedAuthenticators(authenticators)
-        .build()
-    prompt.authenticate(info)
 }
