@@ -248,7 +248,8 @@ object ReceiptMultiPhotoStitcher {
 
     private fun descriptionScore(item: ParsedReceiptLineItem): Int {
         val confidenceBonus = when (ProductNameConfidence.evaluate(item.rawDescription, item.identity.brandRaw)) {
-            ProductNameConfidence.HIGH_CONFIDENCE -> 100
+            ProductNameConfidence.USER_VERIFIED -> 120
+            ProductNameConfidence.HIGH -> 100
             ProductNameConfidence.LOW_CONFIDENCE -> 0
         }
         val gtinBonus = if (item.barcode is BarcodeClassification.GlobalGtin) 20 else 0
