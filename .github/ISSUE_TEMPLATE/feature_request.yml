@@ -1,0 +1,35 @@
+name: Sugerir melhoria
+description: Conte qual dificuldade a melhoria resolveria, com exemplos fictícios.
+title: "[Melhoria] "
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Este formulário é público. Use exemplos fictícios; não envie extratos, backups, credenciais ou capturas com dados pessoais.
+  - type: input
+    id: version
+    attributes:
+      label: Versão do Cido
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Qual dificuldade você encontrou?
+      description: Descreva a tarefa e o resultado esperado sem incluir informações pessoais.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Como a melhoria ajudaria?
+      description: Inclua necessidades de acessibilidade ou uso offline, se houver.
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Revisão de privacidade
+      options:
+        - label: Este relato contém somente exemplos fictícios, sem dados pessoais, financeiros ou credenciais.
+          required: true

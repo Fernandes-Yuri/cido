@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -32,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -63,6 +65,7 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
     val scope = rememberCoroutineScope()
     val neutrals = CidoTheme.neutrals
     val semantics = CidoTheme.semantics
+    var showTestingHelp by rememberSaveable { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
     var byokEnabled by remember { mutableStateOf(ByokKeyStore.isEnabled(context)) }
     var byokConsented by remember { mutableStateOf(ByokKeyStore.hasConsent(context)) }
@@ -337,9 +340,41 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                             .fillMaxWidth()
                             .heightIn(min = CidoSpacing.minTouchTarget),
                     ) { Text("Privacidade e permissões") }
+                    OutlinedButton(onClick = { showTestingHelp = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Ajuda para testar e relatar problemas")
+                    }
+
                 }
             }
         }
+    }
+
+    if (showTestingHelp) {
+        AlertDialog(
+            onDismissRequest = { showTestingHelp = false },
+            title = { Text("Ajuda para testar") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
+                    Text("Cido ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) • Android API ${android.os.Build.VERSION.SDK_INT}")
+                    Text("Versões em teste podem apresentar falhas. Mantenha uma cópia .vault e guarde a senha-mestre fora do celular.")
+                    Text("Para mudar do teste interno para o aberto, aguarde o link confirmado e use a mesma conta Google. Saia do interno e então entre no aberto. Mantenha o app instalado e espere a atualização da Play.")
+                    Text("Não desinstale, não limpe o armazenamento nem tente instalar uma versão anterior para mudar de teste ou corrigir uma falha: seus dados são locais.")
+                    Text("Os relatos no GitHub são públicos. Descreva passos com dados fictícios; não envie extratos, .vault, senhas, chaves, notificações reais ou capturas com dados pessoais.")
+                    Text("Se a Play oferecer feedback privado para desenvolvedores, você também pode usar essa opção na página do app. Nenhum relatório é enviado automaticamente.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val uri = android.net.Uri.parse("https://github.com/Fernandes-Yuri/cido/issues/new")
+                        .buildUpon().appendQueryParameter("template", "bug_report.yml")
+                        .appendQueryParameter("version", "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                        .appendQueryParameter("android", "API ${android.os.Build.VERSION.SDK_INT}").build()
+                    try { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, uri)) }
+                    catch (_: android.content.ActivityNotFoundException) { viewModel.showMessage("Abra github.com/Fernandes-Yuri/cido/issues no navegador para relatar o problema.") }
+                }) { Text("Abrir formulário público") }
+            },
+            dismissButton = { TextButton(onClick = { showTestingHelp = false }) { Text("Fechar") } },
+        )
     }
 
     if (showPrivacySheet) {
@@ -401,7 +436,7 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "Backup automático do Android desativado (allowBackup=\"false\"). Para apagar tudo, basta limpar o armazenamento do app ou desinstalá-lo.",
+                    "Backup automático do Android desativado (allowBackup=\"false\"). Limpar o armazenamento ou desinstalar apaga os dados locais. Faça e confira um backup antes; não use essas ações para mudar de faixa de teste.",
                     style = CidoTextStyles.label,
                     color = neutrals.textSecondary,
                 )

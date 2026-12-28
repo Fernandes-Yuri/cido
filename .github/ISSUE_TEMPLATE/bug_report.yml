@@ -1,0 +1,73 @@
+name: Relatar problema
+description: Descreva uma falha usando apenas exemplos fictícios, sem dados pessoais.
+title: "[Bug] "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Este relato será **público**. Não inclua extratos, arquivos .vault, senhas, chaves, CPF, nomes de pessoas, notificações reais ou capturas com valores/dados pessoais. Reproduza com exemplos fictícios. Não desinstale nem limpe o armazenamento para tentar corrigir um problema: os dados ficam no celular.
+  - type: input
+    id: version
+    attributes:
+      label: Versão do Cido e código
+      description: Consulte Cofre → Segurança, OCR e privacidade → Ajuda para testar.
+      placeholder: "Ex.: 1.9 (10900)"
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Versão do Android
+      placeholder: "Ex.: Android 15 / API 35"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Fabricante e modelo do aparelho
+      description: Informe somente o modelo, sem número de série, IMEI ou identificador pessoal.
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Origem da instalação
+      options:
+        - Teste aberto da Google Play
+        - Teste interno da Google Play
+        - Compilação própria
+        - Não sei informar
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impacto observado
+      options:
+        - Não consigo acessar meus dados
+        - Dados parecem ausentes ou alterados
+        - Não consigo concluir uma função
+        - Interface ou acessibilidade
+        - Outro impacto
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Passos para reproduzir com dados fictícios
+      description: Inclua o que esperava e o que aconteceu; informe se estava offline, sem anexar dados reais.
+    validations:
+      required: true
+  - type: textarea
+    id: frequency
+    attributes:
+      label: Frequência e tentativa anterior
+      description: Acontece sempre, após girar a tela, retornar ao app ou atualizar? Não repita uma operação financeira se o resultado ficou incerto; confira o extrato primeiro.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Revisão de privacidade
+      options:
+        - label: Revisei o relato e não incluí dados financeiros/pessoais reais, senhas, chaves nem arquivos de backup.
+          required: true

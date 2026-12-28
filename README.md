@@ -25,6 +25,14 @@ Para habilitar o backup opcional **zero-knowledge** na pasta privada `appDataFol
 
 O arquivo enviado é exatamente o mesmo snapshot `.vault` v2 cifrado em streaming no aparelho (Argon2id + AES-256-GCM, com leitura retroativa de `v1`). O token OAuth permanece apenas em memória durante a sessão.
 
+## Participar dos testes e relatar problemas
+
+A primeira versão para **teste aberto está em preparação**. O link de adesão será divulgado após a confirmação da disponibilidade na Google Play. Antes de mudar de faixa, exporte e confira um backup `.vault` e guarde a senha-mestre fora do celular.
+
+Se você já participa do teste interno, aguarde o link confirmado, use a mesma conta Google, saia do interno e entre no aberto. **Mantenha o app instalado e espere a atualização da Play; não limpe o armazenamento nem reinstale para trocar de teste.** Ao sair de um teste, pode ser necessário aguardar outra versão compatível; não há promessa de retorno a uma versão anterior. [Orientação oficial da Play](https://support.google.com/googleplay/android-developer/answer/9845334?hl=pt-BR).
+
+Relate falhas e sugestões nos [formulários públicos](https://github.com/Fernandes-Yuri/cido/issues/new/choose), com versão, Android, modelo e passos usando dados fictícios. **Não envie extratos, backups, senhas, chaves, CPF, notificações reais ou capturas com dados pessoais.** O app não envia relatos automaticamente. Quando disponível, a página do app na Play também oferece feedback privado ao desenvolvedor.
+
 ## Contribuindo
 
 - Branches `feat/*`, `fix/*`, `ops/*` com Pull Request para `main`.
