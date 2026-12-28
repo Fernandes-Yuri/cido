@@ -13,7 +13,7 @@ class MarketInsightsBenchmarkTest {
             for (distinct in listOf(true, false)) {
                 val rows = (0 until size).map { index ->
                     HistoricalProductPrice("item-$index", "session-$index", "Loja ${index % 2}",
-                        "Produto 1kg", null, null, "product-${if (distinct) index else index % 101}",
+                        "Produto ${if (distinct) index else index % 101} 1kg", null, null, "product-${if (distinct) index else index % 101}",
                         ProductMeasureSignature(massMg = 1_000_000L), 500L + index % 200, index.toLong())
                 }
                 var baselineCount = 0
