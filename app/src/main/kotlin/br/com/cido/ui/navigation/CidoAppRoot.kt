@@ -26,6 +26,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -35,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -202,7 +204,7 @@ fun CidoAppRoot(
     }
 
     var showFabMenu by remember { mutableStateOf(false) }
-    var showManualDialog by remember { mutableStateOf(false) }
+    var showManualDialog by rememberSaveable { mutableStateOf(false) }
     var pendingOfxImport by remember { mutableStateOf<PendingOfxImport?>(null) }
     var pendingCsvImport by remember { mutableStateOf<PendingCsvImport?>(null) }
 
@@ -723,19 +725,31 @@ private fun CidoMainScaffold(
         val categories by sessionCoordinator.categories.collectAsStateWithLifecycle(initialValue = emptyList())
 
         if (showManualDialog) {
-            ManualTransactionDialog(
+            val controller = sessionCoordinator.manualEntry
+            val entry by controller.state.collectAsStateWithLifecycle()
+            LaunchedEffect(controller) { controller.open() }
+            LaunchedEffect(entry.completed) {
+                if (entry.completed) {
+                    controller.consumeCompletion()
+                    onShowManualDialogChange(false)
+                }
+            }
+            if (entry.loading) {
+                AlertDialog(onDismissRequest = { onShowManualDialogChange(false) },
+                    title = { Text("Novo lançamento") }, text = { Text("Abrindo rascunho protegido...") },
+                    confirmButton = { TextButton(onClick = { onShowManualDialogChange(false) }) { Text("Fechar") } })
+            } else ManualTransactionDialog(
                 accounts = allAccounts,
                 categories = categories,
+                draft = entry.draft,
+                onDraftChange = controller::update,
+                saving = entry.saving,
+                persisted = entry.persisted,
+                errorMessage = entry.errorMessage,
+                inaccessible = entry.inaccessible,
+                onDiscard = controller::discard,
                 onDismiss = { onShowManualDialogChange(false) },
-                onSave = { cents, dir, cp, catId, notes, occurredAtMs, accountId, taxKind, taxId, beneficiary ->
-                    onShowManualDialogChange(false)
-                    scope.launch {
-                        sessionCoordinator.recordManualTransaction(
-                            cents, dir, cp, catId, null, notes, occurredAtMs, accountId,
-                            taxKind, taxId, beneficiary,
-                        )
-                    }
-                },
+                onSave = { _, _, _, catId, _, _, accountId, _, _, _ -> controller.save(accountId, catId) },
             )
         }
 

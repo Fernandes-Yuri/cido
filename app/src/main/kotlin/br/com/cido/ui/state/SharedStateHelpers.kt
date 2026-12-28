@@ -240,6 +240,7 @@ object TransactionQuickActions {
         taxDeductibleKind: TaxDeductibleKind? = null,
         providerTaxId: String? = null,
         taxBeneficiaryName: String? = null,
+        operationId: String? = null,
     ): IngestResult = withDatabaseAccess(container) {
         val now = container.clockProvider.nowEpochMs()
         val effectiveTime = occurredAtEpochMs ?: now
@@ -260,7 +261,8 @@ object TransactionQuickActions {
                 counterpartyRaw = counterpartyRaw,
                 notes = notes?.takeIf { it.isNotBlank() },
                 sourceType = SourceType.MANUAL,
-                payloadHash = CidoRepository.sha256Hex("MANUAL|$effectiveTime|$now|$amountCents|$direction|$counterpartyRaw"),
+                payloadHash = CidoRepository.sha256Hex(operationId?.let { "MANUAL-DRAFT|$it" }
+                    ?: "MANUAL|$effectiveTime|$now|$amountCents|$direction|$counterpartyRaw"),
                 manualCategoryId = categoryId,
                 manualSubcategoryId = subcategoryId,
                 taxDeductibleKind = effectiveTaxKind?.name,

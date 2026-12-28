@@ -61,6 +61,8 @@ class SessionCoordinator(
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
     val messageBus = UiMessageBus()
+    private val manualEntryDelegate = lazy { ManualEntryController(container, messageBus, viewModelScope) }
+    val manualEntry: ManualEntryController by manualEntryDelegate
     val statusMessage: StateFlow<String?> = messageBus.statusMessage
 
     private val _isReady = MutableStateFlow(false)
