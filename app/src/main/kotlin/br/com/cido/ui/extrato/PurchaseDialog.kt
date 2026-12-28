@@ -16,6 +16,7 @@ import br.com.cido.core.domain.price.FreshProduceCatalog
 import br.com.cido.core.domain.price.ProductIdentityParser
 import br.com.cido.core.domain.price.ProductNameConfidence
 import br.com.cido.core.domain.receipt.ParsedFullReceipt
+import br.com.cido.core.domain.receipt.StitchWarning
 import java.math.BigDecimal
 import kotlinx.coroutines.launch
 
@@ -121,6 +122,8 @@ internal fun ReconciliationDialog(
     onApplyReceipt: suspend (Purchase, ParsedFullReceipt, String?) -> Unit,
     close: () -> Unit,
     applied: () -> Unit,
+    stitchWarnings: List<StitchWarning> = emptyList(),
+    onCaptureNextSegment: (() -> Unit)? = null,
 ) {
     var receipt by remember(original) { mutableStateOf(original) }
     val matches = remember(receipt) { purchase.preview(receipt) }
@@ -146,7 +149,28 @@ internal fun ReconciliationDialog(
                     }, style = MaterialTheme.typography.titleMedium)
                 }
                 Text(receipt.payableTotalCents?.let { "Valor a pagar " + money(it) } ?: "Total ausente. Escaneie novamente.")
-                if (!receipt.isTotalReconciled) Text("A soma dos itens difere do total da nota.")
+                if (!receipt.isTotalReconciled) {
+                    Text("A soma dos itens difere do total da nota.", color = MaterialTheme.colorScheme.error)
+                }
+                stitchWarnings.forEach { warning ->
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        shape = MaterialTheme.shapes.small,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = warning.message,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(8.dp),
+                        )
+                    }
+                }
+                if (onCaptureNextSegment != null) {
+                    OutlinedButton(onClick = onCaptureNextSegment, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                        Text("+ Fotografar próximo trecho")
+                    }
+                }
                 matches.forEachIndexed { index, match ->
                     val line = match.line
                     HorizontalDivider()

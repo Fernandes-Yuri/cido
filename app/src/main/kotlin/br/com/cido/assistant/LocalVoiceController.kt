@@ -25,6 +25,7 @@ class LocalVoiceController(private val context: Context) {
         onResult: (String) -> Unit,
         onError: (String) -> Unit,
         onListeningChanged: (Boolean) -> Unit,
+        onPartialResult: (String) -> Unit = {},
     ) {
         stopDictation()
         runCatching {
@@ -32,6 +33,7 @@ class LocalVoiceController(private val context: Context) {
                 onError("Reconhecimento de voz offline não disponível neste aparelho. Você pode digitar normalmente.")
                 return
             }
+            var lastPartial = ""
             val recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
             speechRecognizer = recognizer
             recognizer.setRecognitionListener(object : RecognitionListener {
@@ -61,12 +63,20 @@ class LocalVoiceController(private val context: Context) {
                 override fun onResults(results: Bundle?) {
                     if (speechRecognizer !== recognizer) return
                     onListeningChanged(false)
-                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    val rawText = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    val text = rawText.ifBlank { lastPartial }
                     stopDictation()
                     if (text.isNotBlank()) onResult(text) else onError("Nenhuma fala reconhecida.")
                 }
 
-                override fun onPartialResults(partialResults: Bundle?) = Unit
+                override fun onPartialResults(partialResults: Bundle?) {
+                    if (speechRecognizer !== recognizer) return
+                    val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    if (text.isNotBlank()) {
+                        lastPartial = text
+                        onPartialResult(text)
+                    }
+                }
                 override fun onEvent(eventType: Int, params: Bundle?) = Unit
             })
 
@@ -75,6 +85,7 @@ class LocalVoiceController(private val context: Context) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "pt-BR")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "pt-BR")
                 putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
             recognizer.startListening(intent)

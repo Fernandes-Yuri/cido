@@ -104,6 +104,8 @@ import br.com.cido.core.domain.model.OcrTextBlock
 import br.com.cido.core.domain.model.PriceKind
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.ocr.OcrPriceCandidateParser
+import br.com.cido.core.domain.price.BarcodeClassification
+import br.com.cido.core.domain.price.BarcodeClassifier
 import br.com.cido.core.domain.price.DosageUnit
 import br.com.cido.core.domain.price.HistoricalProductPrice
 import br.com.cido.core.domain.price.OcrShelfLabelParser
@@ -121,6 +123,10 @@ import br.com.cido.core.domain.receipt.NfceQrCodeParser
 import br.com.cido.core.domain.receipt.ParsedFullReceipt
 import br.com.cido.core.domain.receipt.ParsedNfceQrCode
 import br.com.cido.core.domain.receipt.ParsedReceiptLineItem
+import br.com.cido.core.domain.receipt.ReceiptMultiPhotoStitcher
+import br.com.cido.core.domain.receipt.StitchWarning
+import br.com.cido.core.domain.receipt.StitchedReceiptResult
+import br.com.cido.core.domain.receipt.StitchedReceiptSegment
 import br.com.cido.ui.state.CidoUiFormatters
 import br.com.cido.ui.state.MarketScannerViewModel
 import br.com.cido.ui.state.PriceHistoryContext
@@ -203,6 +209,17 @@ fun OcrScannerScreen(
                 .build(),
         )
     }
+    val shelfBarcodeScanner = remember {
+        BarcodeScanning.getClient(
+            BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(
+                    Barcode.FORMAT_EAN_13,
+                    Barcode.FORMAT_EAN_8,
+                    Barcode.FORMAT_UPC_A,
+                )
+                .build(),
+        )
+    }
     var purchase by remember { mutableStateOf<br.com.cido.core.data.repository.Purchase?>(null) }
     LaunchedEffect(receiptTargetTxId) {
         purchase = receiptTargetTxId?.let { viewModel.loadPurchase(it) }
@@ -218,14 +235,25 @@ fun OcrScannerScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var parseResult by remember { mutableStateOf<OcrPriceParseResult?>(null) }
     var shelfDraft by remember { mutableStateOf<ShelfLabelDraft?>(null) }
+    var detectedEanGtin by remember { mutableStateOf<String?>(null) }
+    var detectedStoreInternalCode by remember { mutableStateOf<String?>(null) }
     var historyContext by remember { mutableStateOf(PriceHistoryContext()) }
     var selectedPriceWindow by remember(defaultPriceWindow) { mutableStateOf(defaultPriceWindow) }
     var showConfirmationSheet by remember { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(onBack = onDismiss)
     var localFeedback by remember { mutableStateOf<String?>(null) }
+    var receiptSegments by remember { mutableStateOf<List<StitchedReceiptSegment>>(emptyList()) }
+    var stitchedReceiptResult by remember { mutableStateOf<StitchedReceiptResult?>(null) }
+    var capturingNextSegment by remember { mutableStateOf(false) }
     var parsedFullReceipt by remember { mutableStateOf<ParsedFullReceipt?>(null) }
     var parsedNfceQr by remember { mutableStateOf<ParsedNfceQrCode?>(null) }
     var showReceiptReviewSheet by remember { mutableStateOf(false) }
+
+    fun resetReceiptStitching() {
+        receiptSegments = emptyList()
+        stitchedReceiptResult = null
+        capturingNextSegment = false
+    }
 
     LaunchedEffect(localFeedback) {
         if (localFeedback != null) {
@@ -243,6 +271,7 @@ fun OcrScannerScreen(
             runCatching { cameraProviderRef?.unbindAll() }
             textRecognizer.close()
             qrScanner.close()
+            shelfBarcodeScanner.close()
             cameraExecutor.shutdown()
         }
     }
@@ -299,17 +328,45 @@ fun OcrScannerScreen(
                         fun finishReceiptScan() {
                             pendingTasks--
                             if (pendingTasks > 0) return
-                            val receipt = FullReceiptItemParser.parse(
+                            val segmentReceipt = FullReceiptItemParser.parse(
                                 rawText = ocrTextResult.orEmpty(),
                                 knownUserBrands = historyContext.knownUserBrands,
                             )
-                            parsedFullReceipt = receipt
-                            parsedNfceQr = qrResult
-                            isProcessing = false
-                            if (receipt.items.isNotEmpty() || qrResult != null) {
-                                showReceiptReviewSheet = true
+                            val activeSegments = if (capturingNextSegment && receiptSegments.isNotEmpty()) {
+                                receiptSegments + StitchedReceiptSegment(
+                                    segmentIndex = receiptSegments.size + 1,
+                                    receipt = segmentReceipt,
+                                )
                             } else {
-                                errorMessage = "Nenhum item ou QR Code NFC-e detectado. Aproxime o cupom."
+                                listOf(StitchedReceiptSegment(segmentIndex = 1, receipt = segmentReceipt))
+                            }
+                            scope.launch {
+                                try {
+                                    val stitched = ReceiptMultiPhotoStitcher.stitch(activeSegments)
+                                    val (enriched, _) = viewModel.enrichReceiptForStore(
+                                        storeName = purchase?.session?.storeName ?: stitched.receipt.storeName,
+                                        receipt = stitched.receipt,
+                                    )
+                                    val hasNewData = segmentReceipt.items.isNotEmpty() ||
+                                        segmentReceipt.declaredTotalCents != null ||
+                                        qrResult != null
+                                    if (hasNewData) {
+                                        receiptSegments = activeSegments
+                                        stitchedReceiptResult = stitched.copy(receipt = enriched)
+                                        parsedFullReceipt = enriched
+                                        parsedNfceQr = qrResult ?: if (capturingNextSegment) parsedNfceQr else null
+                                        capturingNextSegment = false
+                                        showReceiptReviewSheet = true
+                                    } else {
+                                        errorMessage = if (capturingNextSegment) {
+                                            "Nenhum item novo ou rodapé detectado neste trecho. Tente novamente."
+                                        } else {
+                                            "Nenhum item ou QR Code NFC-e detectado. Aproxime o cupom."
+                                        }
+                                    }
+                                } finally {
+                                    isProcessing = false
+                                }
                             }
                         }
 
@@ -330,35 +387,105 @@ fun OcrScannerScreen(
                             }
                             .addOnCompleteListener(mainExecutor) { finishReceiptScan() }
                     } else {
+                        var visionTextResult: Text? = null
+                        var detectedBarcodes: List<BarcodeClassification> = emptyList()
+                        var pendingTasks = 2
+
+                        fun finishShelfScan() {
+                            pendingTasks--
+                            if (pendingTasks > 0) return
+                            val visionText = visionTextResult
+                            val blocks = visionText?.toOcrTextBlocks(uprightWidth, uprightHeight).orEmpty()
+                            val parsed = OcrPriceCandidateParser.parse(
+                                blocks = blocks,
+                                preference = ocrPreference,
+                                roi = SHELF_ROI,
+                            )
+                            val anchorBounds = parsed.suggestedCandidate?.bounds
+                                ?: parsed.candidates.firstOrNull()?.bounds
+                            val rawDraft = OcrShelfLabelParser.parse(
+                                blocks = blocks,
+                                knownUserBrands = historyContext.knownUserBrands,
+                                selectedPriceKind = parsed.suggestedCandidate?.priceKind,
+                                roi = SHELF_ROI,
+                                anchorBounds = anchorBounds,
+                            )
+                            val candidatesFromText = if (detectedBarcodes.isEmpty()) {
+                                BarcodeClassifier.extractGs1BarcodesFromText(visionText?.text.orEmpty())
+                            } else {
+                                emptyList()
+                            }
+                            val allClassified = detectedBarcodes + candidatesFromText
+                            val gtinHit = allClassified.filterIsInstance<BarcodeClassification.GlobalGtin>().firstOrNull()
+                            val scaleHit = allClassified.filterIsInstance<BarcodeClassification.ScaleVariableBarcode>().firstOrNull()
+
+                            scope.launch {
+                                try {
+                                    var resolvedDraft = rawDraft
+                                    var ean: String? = null
+                                    var internalCode: String? = null
+                                    when {
+                                        gtinHit != null -> {
+                                            ean = gtinHit.storageCode
+                                            val fromCatalog = viewModel.resolveShelfGtinDraft(
+                                                classified = gtinHit,
+                                                rawDraft = rawDraft,
+                                                knownUserBrands = historyContext.knownUserBrands,
+                                            )
+                                            if (fromCatalog != null) resolvedDraft = fromCatalog
+                                        }
+                                        scaleHit != null -> {
+                                            val code = scaleHit.itemCode4.trimStart('0').ifEmpty { "0" }
+                                            internalCode = code
+                                            val learned = viewModel.resolveShelfScaleProduct(openSession?.storeName, code)
+                                            if (learned != null) {
+                                                val learnedIdentity = ProductIdentityParser.parse(
+                                                    rawLabel = learned.displayTitle,
+                                                    explicitBrand = learned.brandDisplay,
+                                                    knownUserBrands = historyContext.knownUserBrands,
+                                                    isPerKgHint = learned.isPerKg,
+                                                )
+                                                resolvedDraft = ShelfLabelDraft(
+                                                    productName = learned.displayTitle,
+                                                    brand = learned.brandDisplay,
+                                                    identity = learnedIdentity,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    parseResult = parsed
+                                    shelfDraft = resolvedDraft
+                                    detectedEanGtin = ean
+                                    detectedStoreInternalCode = internalCode
+                                    showConfirmationSheet = true
+                                    if (parsed.candidates.isEmpty()) {
+                                        errorMessage = "Nenhum preço detectado. Digite o valor ou refaça a foto."
+                                    }
+                                } finally {
+                                    isProcessing = false
+                                }
+                            }
+                        }
+
                         textRecognizer.process(inputImage)
                             .addOnSuccessListener(mainExecutor) { visionText ->
-                                val blocks = visionText.toOcrTextBlocks(uprightWidth, uprightHeight)
-                                val parsed = OcrPriceCandidateParser.parse(
-                                    blocks = blocks,
-                                    preference = ocrPreference,
-                                    roi = SHELF_ROI,
-                                )
-                                parseResult = parsed
-                                val anchorBounds = parsed.suggestedCandidate?.bounds
-                                    ?: parsed.candidates.firstOrNull()?.bounds
-                                shelfDraft = OcrShelfLabelParser.parse(
-                                    blocks = blocks,
-                                    knownUserBrands = historyContext.knownUserBrands,
-                                    selectedPriceKind = parsed.suggestedCandidate?.priceKind,
-                                    roi = SHELF_ROI,
-                                    anchorBounds = anchorBounds,
-                                )
-                                showConfirmationSheet = true
-                                if (parsed.candidates.isEmpty()) {
-                                    errorMessage = "Nenhum preço detectado. Digite o valor ou refaça a foto."
-                                }
+                                visionTextResult = visionText
                             }
                             .addOnFailureListener(mainExecutor) {
                                 errorMessage = "Falha no OCR local. Tente aproximar a etiqueta."
                             }
-                            .addOnCompleteListener(mainExecutor) {
-                                isProcessing = false
+                            .addOnCompleteListener(mainExecutor) { finishShelfScan() }
+
+                        shelfBarcodeScanner.process(inputImage)
+                            .addOnSuccessListener(mainExecutor) { barcodes ->
+                                detectedBarcodes = barcodes.mapNotNull { barcode ->
+                                    barcode.rawValue?.let(BarcodeClassifier::classify)
+                                }.filter {
+                                    it is BarcodeClassification.GlobalGtin ||
+                                        it is BarcodeClassification.ScaleVariableBarcode
+                                }
                             }
+                            .addOnCompleteListener(mainExecutor) { finishShelfScan() }
                     }
                 }
 
@@ -413,6 +540,8 @@ fun OcrScannerScreen(
                             requiresUserSelection = false,
                         )
                         shelfDraft = null
+                        detectedEanGtin = null
+                        detectedStoreInternalCode = null
                         showConfirmationSheet = true
                     },
                     modifier = Modifier
@@ -534,6 +663,9 @@ fun OcrScannerScreen(
                                 FilterChip(
                                     selected = scannerMode == mode,
                                     onClick = {
+                                        if (scannerMode != mode) {
+                                            resetReceiptStitching()
+                                        }
                                         scannerMode = mode
                                         errorMessage = null
                                     },
@@ -558,6 +690,8 @@ fun OcrScannerScreen(
                             Text(
                                 text = if (scannerMode == ScannerMode.SHELF_LABEL) {
                                     "Centralize a etiqueta na mira e toque para focar"
+                                } else if (capturingNextSegment) {
+                                    "Trecho ${receiptSegments.size + 1} · enquadre os próximos itens ou o rodapé"
                                 } else {
                                     "Enquadre os itens ou o QR Code do cupom NFC-e"
                                 },
@@ -604,7 +738,13 @@ fun OcrScannerScreen(
                             )
                         } else {
                             Text(
-                                if (scannerMode == ScannerMode.SHELF_LABEL) "Capturar etiqueta" else "Ler cupom / QR",
+                                if (scannerMode == ScannerMode.SHELF_LABEL) {
+                                    "Capturar etiqueta"
+                                } else if (capturingNextSegment) {
+                                    "Capturar trecho ${receiptSegments.size + 1}"
+                                } else {
+                                    "Ler cupom / QR"
+                                },
                             )
                         }
                     }
@@ -614,6 +754,8 @@ fun OcrScannerScreen(
                         onManualEntry = {
                             parseResult = OcrPriceParseResult(emptyList(), null, false)
                             shelfDraft = null
+                            detectedEanGtin = null
+                            detectedStoreInternalCode = null
                             showConfirmationSheet = true
                         },
                     )
@@ -691,6 +833,8 @@ fun OcrScannerScreen(
             viewModel = viewModel,
             parseResult = parseResult!!,
             shelfDraft = shelfDraft,
+            detectedEanGtin = detectedEanGtin,
+            detectedStoreInternalCode = detectedStoreInternalCode,
             historyContext = historyContext,
             selectedWindow = selectedPriceWindow,
             onWindowChange = { selectedPriceWindow = it },
@@ -705,10 +849,16 @@ fun OcrScannerScreen(
             onRetake = {
                 showConfirmationSheet = false
                 shelfDraft = null
+                detectedEanGtin = null
+                detectedStoreInternalCode = null
                 errorMessage = null
             },
             onAddToCart = { label, unitPriceCents, quantityMilli, priceKind, minQtyMilli, identity ->
+                val eanToSave = detectedEanGtin
+                val internalToSave = detectedStoreInternalCode
                 showConfirmationSheet = false
+                detectedEanGtin = null
+                detectedStoreInternalCode = null
                 scope.launch {
                     val sessionId = viewModel.getOrCreateOpenShoppingSession(openSession?.storeName)
                     viewModel.addShoppingSessionItem(
@@ -722,6 +872,8 @@ fun OcrScannerScreen(
                         identity = identity,
                         originalKey = shelfDraft?.identity?.canonicalProductKey,
                         nameEdited = shelfDraft?.let { label != it.productName || identity.brandRaw != it.identity.brandRaw } == true,
+                        eanGtin = eanToSave,
+                        storeInternalCode = internalToSave,
                     )
                     historyContext = viewModel.loadPriceHistoryContext()
                     localFeedback = "\"$label\" no cupom. Leia outra etiqueta ou toque em Revisar."
@@ -739,8 +891,20 @@ fun OcrScannerScreen(
                 key = parsedNfceQr?.accessKey,
                 masked = hideBalances,
                 onApplyReceipt = viewModel::applyReceiptToPurchase,
-                close = { showReceiptReviewSheet = false },
-                applied = onDismiss,
+                close = {
+                    showReceiptReviewSheet = false
+                    resetReceiptStitching()
+                },
+                applied = {
+                    resetReceiptStitching()
+                    onDismiss()
+                },
+                stitchWarnings = stitchedReceiptResult?.warnings.orEmpty(),
+                onCaptureNextSegment = {
+                    showReceiptReviewSheet = false
+                    capturingNextSegment = true
+                    errorMessage = null
+                },
             )
         } else FullReceiptReviewSheet(
             viewModel = viewModel,
@@ -749,14 +913,27 @@ fun OcrScannerScreen(
                 onSelectReceiptTargetTxId(selectedPurchase.session.transactionId)
             },
             receipt = parsedFullReceipt!!,
+            stitchedResult = stitchedReceiptResult,
             qrCode = parsedNfceQr,
             categories = categories,
             historyContext = historyContext,
             priceWindow = selectedPriceWindow,
             hideBalances = hideBalances,
-            onDismiss = { showReceiptReviewSheet = false },
+            onAddNextSegment = {
+                showReceiptReviewSheet = false
+                capturingNextSegment = true
+                errorMessage = null
+            },
+            onDismiss = {
+                showReceiptReviewSheet = false
+                resetReceiptStitching()
+            },
             onImport = { storeName, items, totalCents, catId, subId ->
                 showReceiptReviewSheet = false
+                val receiptSnapshot = parsedFullReceipt?.takeIf { it.items == items }
+                val accessKeySnapshot = parsedNfceQr?.accessKey
+                val occurredAtSnapshot = parsedFullReceipt?.occurredAtEpochMs
+                resetReceiptStitching()
                 scope.launch {
                     val ok = viewModel.importFullReceiptItems(
                         storeName = storeName,
@@ -764,9 +941,9 @@ fun OcrScannerScreen(
                         totalCents = totalCents,
                         categoryId = catId,
                         subcategoryId = subId,
-                        receipt = parsedFullReceipt?.takeIf { it.items == items },
-                        nfceAccessKey = parsedNfceQr?.accessKey,
-                        occurredAtEpochMs = parsedFullReceipt?.occurredAtEpochMs,
+                        receipt = receiptSnapshot,
+                        nfceAccessKey = accessKeySnapshot,
+                        occurredAtEpochMs = occurredAtSnapshot,
                     )
                     if (ok) {
                         historyContext = viewModel.loadPriceHistoryContext()
@@ -784,11 +961,13 @@ private fun FullReceiptReviewSheet(
     viewModel: MarketScannerViewModel,
     choose: (br.com.cido.core.data.repository.Purchase) -> Unit,
     receipt: ParsedFullReceipt,
+    stitchedResult: StitchedReceiptResult?,
     qrCode: ParsedNfceQrCode?,
     categories: List<CategoryEntity>,
     historyContext: PriceHistoryContext,
     priceWindow: PriceComparisonWindow,
     hideBalances: Boolean,
+    onAddNextSegment: () -> Unit,
     onDismiss: () -> Unit,
     onImport: (String, List<ParsedReceiptLineItem>, Long, String, String?) -> Unit,
 ) {
@@ -978,19 +1157,43 @@ private fun FullReceiptReviewSheet(
                 }
             }
 
+            stitchedResult?.warnings.orEmpty().forEach { warning: StitchWarning ->
+                Surface(
+                    shape = CidoShapes.control,
+                    color = CidoTheme.semantics.warningContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = warning.message,
+                        style = CidoTextStyles.label,
+                        color = CidoTheme.semantics.warning,
+                        modifier = Modifier.padding(CidoSpacing.sm),
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Total (${editableItems.size} itens)", style = CidoTextStyles.title, color = CidoTheme.neutrals.textPrimary)
+                val hasTotalWarning = !receipt.isTotalReconciled && receipt.declaredTotalCents != null
                 MoneyText(
                     amountCents = effectiveTotal,
                     masked = hideBalances,
                     style = CidoTextStyles.title,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (hasTotalWarning) CidoTheme.semantics.expense else MaterialTheme.colorScheme.primary,
                 )
             }
+
+            OutlinedButton(
+                onClick = onAddNextSegment,
+                shape = CidoShapes.control,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = CidoSpacing.minTouchTarget),
+            ) { Text("+ Fotografar próximo trecho", maxLines = 1) }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1078,6 +1281,8 @@ private fun OcrConfirmationDialog(
     viewModel: MarketScannerViewModel,
     parseResult: OcrPriceParseResult,
     shelfDraft: ShelfLabelDraft?,
+    detectedEanGtin: String?,
+    detectedStoreInternalCode: String?,
     historyContext: PriceHistoryContext,
     selectedWindow: PriceComparisonWindow,
     onWindowChange: (PriceComparisonWindow) -> Unit,
@@ -1184,6 +1389,26 @@ private fun OcrConfirmationDialog(
                 style = CidoTextStyles.title,
                 color = CidoTheme.neutrals.textPrimary,
             )
+
+            val barcodeBadge = when {
+                detectedEanGtin != null -> "EAN $detectedEanGtin"
+                detectedStoreInternalCode != null -> "Balança · cód. $detectedStoreInternalCode"
+                else -> null
+            }
+            if (barcodeBadge != null) {
+                Surface(
+                    shape = CidoShapes.pill,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                ) {
+                    Text(
+                        text = barcodeBadge,
+                        style = CidoTextStyles.label,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = CidoSpacing.sm, vertical = CidoSpacing.xs),
+                    )
+                }
+            }
 
             if (parseResult.candidates.isNotEmpty()) {
                 Text(
