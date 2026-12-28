@@ -294,6 +294,113 @@ class CidoDatabaseMigrationSmokeTest {
     }
 
     @Test
+    fun storeInternalCodeLearning_translatesRepurchaseInSameStore_andBlocksScale20To29FromGlobalEan() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "cido-store-code-learning.db"
+        context.deleteDatabase(name)
+        val baseTime = 1_767_000_000_000L
+        try {
+            val db = CidoDatabaseFactory.open(context, testPassphrase.copyOf(), name)
+            try {
+                CidoInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val repo = CidoRepository(db)
+                val editor = PurchaseEditor(db)
+                val sessionDao = db.shoppingSessionDao()
+
+                // 1. User creates open session at "Mercado Bairro" with estimated 1,000 kg Banana Prata.
+                sessionDao.upsertSession(
+                    ShoppingSessionEntity(
+                        id = "s_bairro_1",
+                        storeName = "Mercado Bairro",
+                        status = "OPEN",
+                        totalCents = 0L,
+                        startedAt = baseTime,
+                    ),
+                )
+                editor.addDraft(
+                    "s_bairro_1",
+                    PurchaseEdit(
+                        title = "Banana Prata",
+                        brand = null,
+                        quantity = 1_000L,
+                        price = 990L,
+                        kind = "PER_KG",
+                        program = null,
+                        perKg = true,
+                    ),
+                )
+                val txId = requireNotNull(
+                    repo.finalizeShoppingSession(
+                        sessionId = "s_bairro_1",
+                        accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                        categoryId = DefaultPfCategories.ALIMENTACAO.id,
+                        subcategoryId = null,
+                        nowEpochMs = baseTime + 1_000L,
+                    ),
+                )
+                val before = requireNotNull(editor.load(txId))
+
+                // 2. Reconcile receipt with bulk Banana (internal code 4011, 1,140 kg) + scale 20..29 item.
+                val scaleCode = "201234001490"
+                val checkDigit = run {
+                    var sum = 0
+                    for (i in scaleCode.indices) {
+                        val digit = scaleCode[i] - '0'
+                        val posFromRight = scaleCode.length - i
+                        sum += digit * if (posFromRight % 2 == 1) 3 else 1
+                    }
+                    (10 - (sum % 10)) % 10
+                }
+                val validScaleBarcode = "$scaleCode$checkDigit"
+                val receipt1 = FullReceiptItemParser.parse(
+                    """
+                    MERCADO BAIRRO
+                    001 4011 BAN PRATA 1,140 KG X 9,90 11,29
+                    002 $validScaleBarcode QJO PRATO FAT 0,300 KG X 49,67 14,90
+                    Valor a pagar R$ 26,19
+                    """.trimIndent(),
+                )
+                editor.applyReceipt(before, receipt1, null)
+
+                val after = requireNotNull(editor.load(txId))
+                assertEquals(2_619L, db.transactionDao().getById(txId)?.amountCents)
+                val bananaItem = after.items.first { it.label == "Banana Prata" }
+                assertEquals(1_140L, bananaItem.quantityMilli)
+                assertEquals(1_129L, bananaItem.lineTotalCents)
+                assertNull(bananaItem.eanGtin)
+                assertEquals("4011", bananaItem.storeInternalCode)
+                assertEquals("MATCHED", bananaItem.reconciliationState)
+
+                // Scale barcode 20..29 NEVER enters catalog_products.ean_gtin.
+                val cheeseItem = after.items.first { it.storeInternalCode == "1234" }
+                assertNull(cheeseItem.eanGtin)
+                assertNull(db.catalogDao().findByEanGtin(validScaleBarcode))
+
+                // 3. Repurchase at SAME store translates internal code 4011 automatically.
+                val receipt2 = FullReceiptItemParser.parse(
+                    """
+                    MERCADO BAIRRO
+                    001 4011 PROD HORTIFRUTI 1,000 KG X 9,90 9,90
+                    Valor a pagar R$ 9,90
+                    """.trimIndent(),
+                )
+                val (enrichedSameStore, learnedSame) = editor.enrichReceiptForStore("Mercado Bairro", receipt2)
+                assertEquals("Banana Prata", enrichedSameStore.items.single().rawDescription)
+                assertEquals(bananaItem.productId, learnedSame["4011"])
+
+                // 4. Different store does NOT cross-contaminate internal code 4011.
+                val (enrichedOtherStore, learnedOther) = editor.enrichReceiptForStore("Outro Mercado", receipt2)
+                assertEquals("PROD HORTIFRUTI", enrichedOtherStore.items.single().rawDescription)
+                assertTrue(learnedOther.isEmpty())
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun migrateV8ToV9_preservesItemsAndDistinctPrices() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val name = "cido-catalog-v9.db"

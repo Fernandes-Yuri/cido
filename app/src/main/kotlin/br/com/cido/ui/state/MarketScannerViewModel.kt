@@ -84,7 +84,20 @@ class MarketScannerViewModel(
     suspend fun updateProfile(transform: (LocalProfileEntity) -> LocalProfileEntity) =
         ProfilePreferencesUpdater.updateProfile(container, transform)
 
-    private fun purchaseEditor(): PurchaseEditor = PurchaseEditor(container.database)
+    private fun purchaseEditor(): PurchaseEditor = PurchaseEditor(
+        db = container.database,
+        eanSeedCatalog = container.eanSeedCatalog,
+        pdvLexicon = container.pdvLexicon,
+    )
+
+    val pdvLexicon get() = container.pdvLexicon
+
+    suspend fun enrichReceiptForStore(
+        storeName: String?,
+        receipt: ParsedFullReceipt,
+    ): Pair<ParsedFullReceipt, Map<String, String>> = withContext(Dispatchers.IO) {
+        purchaseEditor().enrichReceiptForStore(storeName, receipt)
+    }
 
     suspend fun planPurchase(sessionId: String, json: String) = withContext(Dispatchers.IO) {
         purchaseEditor().plan(sessionId, json)

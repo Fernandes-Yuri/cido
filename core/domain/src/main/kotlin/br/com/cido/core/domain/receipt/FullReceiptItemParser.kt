@@ -2,6 +2,8 @@ package br.com.cido.core.domain.receipt
 
 import br.com.cido.core.domain.model.ExactMoneyMath
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.price.BarcodeClassification
+import br.com.cido.core.domain.price.BarcodeClassifier
 import br.com.cido.core.domain.price.ParsedProductIdentity
 import br.com.cido.core.domain.price.ProductIdentityParser
 
@@ -23,6 +25,9 @@ data class ParsedReceiptLineItem(
     val identity: ParsedProductIdentity,
     val discountCents: Long = 0L,
     val originalKey: String? = null,
+    val rawProductCode: String? = null,
+    val barcode: BarcodeClassification? = null,
+    val hasExplicitIndex: Boolean = false,
 )
 
 data class ParsedFullReceipt(
@@ -52,7 +57,7 @@ object FullReceiptItemParser {
 
     // Single-line DANFE: "001 ARROZ CAMIL 5KG 1 UN X 27,90 27,90"
     private val SINGLE_LINE_ITEM_REGEX = Regex(
-        "^\\s*(?:(\\d{1,4})\\s+)?(?:\\d{5,14}\\s+)?(.+?)\\s+(\\d+(?:[.,]\\d{1,3})?)\\s*(UN|UND|UNID|KG|G|LT|L|ML|CX|PCT|FR|DZ|FD|SC|CP)\\s*[xX*]\\s*(\\d{1,5}(?:[.,]\\d{2,3}))\\s+(\\d{1,5}(?:\\.\\d{3})*,\\d{2}|\\d{1,5}\\.\\d{2})\\s*$",
+        "^\\s*(?:(\\d{1,4})\\s+)?(.+?)\\s+(\\d+(?:[.,]\\d{1,3})?)\\s*(UN|UND|UNID|KG|G|LT|L|ML|CX|PCT|FR|DZ|FD|SC|CP)\\s*[xX*]\\s*(\\d{1,5}(?:[.,]\\d{2,3}))\\s+(\\d{1,5}(?:\\.\\d{3})*,\\d{2}|\\d{1,5}\\.\\d{2})\\s*$",
         RegexOption.IGNORE_CASE,
     )
 
@@ -63,7 +68,10 @@ object FullReceiptItemParser {
     )
 
     // Description line prefix in DANFE: "001 7891234567890 ARROZ BRANCO CAMIL 5KG"
-    private val DESC_PREFIX_REGEX = Regex("^\\s*(\\d{1,4})\\s+(?:\\d{5,14}\\s+)?(.+)$")
+    private val DESC_PREFIX_REGEX = Regex("^\\s*(\\d{1,4})\\s+(.+)$")
+
+    private val LEADING_CODE_WITH_INDEX_REGEX = Regex("^(\\d{3,14})\\s+(.+)$")
+    private val LEADING_CODE_NO_INDEX_REGEX = Regex("^(\\d{5,14})\\s+(.+)$")
 
     private val HEADER_NOISE_TERMS = listOf(
         "danfe",
@@ -107,6 +115,8 @@ object FullReceiptItemParser {
         val items = mutableListOf<ParsedReceiptLineItem>()
         var pendingDescription: String? = null
         var pendingIndex: Int? = null
+        var pendingExplicitIndex = false
+        var pendingCode: String? = null
         var autoIndex = 1
 
         for (line in lines) {
@@ -132,14 +142,20 @@ object FullReceiptItemParser {
             if (isFooterLine(normLower)) {
                 pendingDescription = null
                 pendingIndex = null
+                pendingExplicitIndex = false
+                pendingCode = null
                 continue
             }
 
             // 1. Try single-line item pattern first.
             val singleMatch = SINGLE_LINE_ITEM_REGEX.find(line)
             if (singleMatch != null) {
-                val idx = singleMatch.groupValues[1].toIntOrNull() ?: autoIndex
-                val rawDesc = cleanDescription(singleMatch.groupValues[2])
+                val explicitIdx = singleMatch.groupValues[1].toIntOrNull()
+                val idx = explicitIdx ?: autoIndex
+                val (code, rawDesc) = extractLeadingProductCode(
+                    cleanDescription(singleMatch.groupValues[2]),
+                    hasExplicitIndex = explicitIdx != null,
+                )
                 val qtyMilli = parseQuantityMilli(singleMatch.groupValues[3])
                 val unit = singleMatch.groupValues[4].uppercase()
                 val unitPriceCents = parseUnitPriceCents(singleMatch.groupValues[5])
@@ -156,11 +172,15 @@ object FullReceiptItemParser {
                             lineTotalCents = lineTotalCents,
                             isPerKg = isPerKg,
                             knownUserBrands = knownUserBrands,
+                            rawProductCode = code,
+                            hasExplicitIndex = explicitIdx != null,
                         ),
                     )
                     autoIndex = maxOf(autoIndex, idx) + 1
                     pendingDescription = null
                     pendingIndex = null
+                    pendingExplicitIndex = false
+                    pendingCode = null
                     continue
                 }
             }
@@ -185,11 +205,15 @@ object FullReceiptItemParser {
                             lineTotalCents = lineTotalCents,
                             isPerKg = isPerKg,
                             knownUserBrands = knownUserBrands,
+                            rawProductCode = pendingCode,
+                            hasExplicitIndex = pendingExplicitIndex,
                         ),
                     )
                     autoIndex = maxOf(autoIndex, idx) + 1
                     pendingDescription = null
                     pendingIndex = null
+                    pendingExplicitIndex = false
+                    pendingCode = null
                     continue
                 }
             }
@@ -199,16 +223,27 @@ object FullReceiptItemParser {
                 val prefixMatch = DESC_PREFIX_REGEX.find(line)
                 if (prefixMatch != null) {
                     val candidateIdx = prefixMatch.groupValues[1].toIntOrNull()
-                    val candidateDesc = cleanDescription(prefixMatch.groupValues[2])
+                    val (code, candidateDesc) = extractLeadingProductCode(
+                        cleanDescription(prefixMatch.groupValues[2]),
+                        hasExplicitIndex = candidateIdx != null,
+                    )
                     if (candidateDesc.length >= 2 && candidateDesc.any(Char::isLetter)) {
                         pendingIndex = candidateIdx
+                        pendingExplicitIndex = candidateIdx != null
+                        pendingCode = code
                         pendingDescription = candidateDesc
                     }
                 } else if (pendingDescription == null && line.length in 3..64 && !line.startsWith("R$", ignoreCase = true)) {
                     // Only treat plain text as a pending description if it doesn't look like a metadata line.
                     if (!line.contains(':') && !CNPJ_REGEX.containsMatchIn(line)) {
+                        val (code, candidateDesc) = extractLeadingProductCode(
+                            cleanDescription(line),
+                            hasExplicitIndex = false,
+                        )
                         pendingIndex = autoIndex
-                        pendingDescription = cleanDescription(line)
+                        pendingExplicitIndex = false
+                        pendingCode = code
+                        pendingDescription = candidateDesc
                     }
                 }
             }
@@ -240,6 +275,17 @@ object FullReceiptItemParser {
         )
     }
 
+    private fun extractLeadingProductCode(
+        desc: String,
+        hasExplicitIndex: Boolean,
+    ): Pair<String?, String> {
+        val regex = if (hasExplicitIndex) LEADING_CODE_WITH_INDEX_REGEX else LEADING_CODE_NO_INDEX_REGEX
+        val match = regex.find(desc) ?: return null to desc
+        val code = match.groupValues[1]
+        val rest = cleanDescription(match.groupValues[2])
+        return if (rest.count(Char::isLetter) >= 2) code to rest else null to desc
+    }
+
     private fun buildItem(
         index: Int,
         rawDescription: String,
@@ -249,12 +295,15 @@ object FullReceiptItemParser {
         lineTotalCents: Long,
         isPerKg: Boolean,
         knownUserBrands: Set<String>,
+        rawProductCode: String? = null,
+        hasExplicitIndex: Boolean = false,
     ): ParsedReceiptLineItem {
         val identity = ProductIdentityParser.parse(
             rawLabel = rawDescription,
             knownUserBrands = knownUserBrands,
             isPerKgHint = isPerKg,
         )
+        val barcode = rawProductCode?.let(BarcodeClassifier::classify)
         return ParsedReceiptLineItem(
             index = index,
             rawDescription = rawDescription,
@@ -264,6 +313,9 @@ object FullReceiptItemParser {
             lineTotalCents = lineTotalCents,
             isPerKg = isPerKg,
             identity = identity,
+            rawProductCode = rawProductCode,
+            barcode = barcode,
+            hasExplicitIndex = hasExplicitIndex,
         )
     }
 

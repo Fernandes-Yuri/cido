@@ -20,6 +20,15 @@ object ExactMoneyMath {
             .divide(BigDecimal.valueOf(MILLI_SCALE), 0, RoundingMode.HALF_UP)
             .longValueExact()
     }
+
+    fun unitPriceFromTotal(totalCents: Long, quantityMilli: Long): Long {
+        require(totalCents >= 0L) { "totalCents must be non-negative" }
+        require(quantityMilli > 0L) { "quantityMilli must be positive" }
+        return BigDecimal.valueOf(totalCents)
+            .multiply(BigDecimal.valueOf(MILLI_SCALE))
+            .divide(BigDecimal.valueOf(quantityMilli), 0, RoundingMode.HALF_UP)
+            .longValueExact()
+    }
 }
 
 enum class ThemePreset {
