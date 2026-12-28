@@ -105,6 +105,12 @@ jobs:
             exit 1
           fi
 
+          echo "10. Checking release build configures native SYMBOL_TABLE..."
+          if ! grep -Eq 'debugSymbolLevel[[:space:]]*=[[:space:]]*"SYMBOL_TABLE"' app/build.gradle.kts; then
+            echo "::error::app/build.gradle.kts must configure debugSymbolLevel = \"SYMBOL_TABLE\" for release."
+            exit 1
+          fi
+
           echo "All static guardrails passed (appVersion=${APP_VERSION}, maxSchema=${MAX_SCHEMA})."
 
       - name: Set up JDK 17
@@ -137,20 +143,76 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          AAB="app/build/outputs/bundle/release/app-release.aab"
-          if [ ! -s "$AAB" ]; then
-            echo "::error::Missing release AAB at $AAB"
-            exit 1
-          fi
-          echo "Release AAB size: $(stat -c%s "$AAB") bytes"
-          SYMBOLS=$(unzip -l "$AAB" | grep -E 'BUNDLE-METADATA/com\.android\.tools\.build\.debugsymbols/.*\.so\.(sym|dbg)' || true)
-          if [ -z "$SYMBOLS" ]; then
-            echo "::error::Release AAB does not contain native debug symbols under BUNDLE-METADATA/com.android.tools.build.debugsymbols/."
-            unzip -l "$AAB" | grep 'BUNDLE-METADATA' || true
-            exit 1
-          fi
-          echo "Found native debug symbol entries:"
-          echo "$SYMBOLS"
+          python3 - << 'PY'
+          import os, pathlib, subprocess, sys, tempfile, zipfile
+
+          aab = pathlib.Path("app/build/outputs/bundle/release/app-release.aab")
+          if not aab.is_file() or aab.stat().st_size == 0:
+              sys.exit(f"::error::Missing release AAB at {aab}")
+
+          print(f"Release AAB size: {aab.stat().st_size} bytes")
+
+          def elf_sections(path: pathlib.Path) -> tuple[bool, bool]:
+              out = subprocess.check_output(["readelf", "-S", "-W", str(path)], text=True, stderr=subprocess.STDOUT)
+              has_symtab = " .symtab " in out
+              has_debug = ".debug_" in out
+              return has_symtab, has_debug
+
+          with zipfile.ZipFile(aab) as zf, tempfile.TemporaryDirectory() as td:
+              names = set(zf.namelist())
+              proguard = "BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map"
+              if proguard not in names:
+                  sys.exit(f"::error::Missing {proguard} in release AAB")
+              print(f"Verified {proguard} is bundled.")
+
+              sym_entries = sorted(
+                  n for n in names
+                  if n.startswith("BUNDLE-METADATA/com.android.tools.build.debugsymbols/")
+                  and (n.endswith(".so.sym") or n.endswith(".so.dbg"))
+              )
+              print(f"Bundled debugsymbol entries: {len(sym_entries)}")
+              for e in sym_entries:
+                  print(f"  - {e}")
+
+              # 1) Verify every packaged .so inside base/lib/ is stripped (no .symtab/.debug_ bloat).
+              unstripped_packaged = []
+              packaged_sos = sorted(n for n in names if n.startswith("base/lib/") and n.endswith(".so"))
+              print(f"Packaged .so files in base/lib/: {len(packaged_sos)}")
+              tmp_dir = pathlib.Path(td)
+              for entry in packaged_sos:
+                  out_path = tmp_dir / entry.replace("/", "_")
+                  out_path.write_bytes(zf.read(entry))
+                  has_symtab, has_debug = elf_sections(out_path)
+                  if has_symtab or has_debug:
+                      unstripped_packaged.append(f"{entry} (symtab={has_symtab}, debug={has_debug})")
+              if unstripped_packaged:
+                  sys.exit("::error::Unstripped .so packaged inside release AAB:\n" + "\n".join(unstripped_packaged))
+
+              # 2) Verify every input .so in merged_native_libs/release that carries .symtab/.debug_
+              #    has a matching symbol entry under BUNDLE-METADATA/com.android.tools.build.debugsymbols/.
+              merged_root = pathlib.Path("app/build/intermediates/merged_native_libs/release")
+              input_with_syms = []
+              missing_symbols = []
+              if merged_root.is_dir():
+                  for so_file in sorted(merged_root.rglob("*.so")):
+                      has_symtab, has_debug = elf_sections(so_file)
+                      if has_symtab or has_debug:
+                          abi = so_file.parent.name
+                          so_name = so_file.name
+                          input_with_syms.append(f"{abi}/{so_name}")
+                          expected_prefix = f"BUNDLE-METADATA/com.android.tools.build.debugsymbols/{abi}/{so_name}."
+                          if not any(e.startswith(expected_prefix) for e in sym_entries):
+                              missing_symbols.append(f"{abi}/{so_name}")
+              if missing_symbols:
+                  sys.exit(
+                      "::error::Input .so files had symbols but are missing from BUNDLE-METADATA/com.android.tools.build.debugsymbols/:\n"
+                      + "\n".join(missing_symbols)
+                  )
+              if not input_with_syms:
+                  print("All input third-party .so libraries arrived pre-stripped from Maven (0 unstripped inputs; 0 unstripped outputs).")
+              else:
+                  print(f"Verified symbols bundled for all {len(input_with_syms)} unstripped input .so libraries.")
+          PY
 
       - name: Upload Room exported schemas artifact
         if: always()

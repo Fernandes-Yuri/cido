@@ -52,9 +52,9 @@ This directory contains **100% synthetic** frozen `.vault` snapshots used exclus
 - **KDF (production params):** Argon2id v19 (`memoryKiB = 65536`, `iterations = 3`, `parallelism = 1`)
 - **Test password:** `cido-synthetic-v10-fixture`
 - **Payload size (SQLite3 raw):** `495616` bytes (`8` chunks of `65536` bytes)
-- **Payload SHA-256:** `d548d322ef1c88fd3ffad0a404547778f926d6797180a1478c9ea2687b1c29e2`
+- **Payload SHA-256:** `8c2e236be45644e7d62098152021e1839c3e974062ab34e9018ad7d37350a3fa`
 - **Fixture size (`.vault`):** `496190` bytes
-- **Fixture SHA-256:** `0c6619deef2c214058eede69df52929d3c1fdac5efddb00d2ea0383c90150b89`
+- **Fixture SHA-256:** `2edc30c6a3caee758bb068ea178a91c091fd69a54693790f5c4754be68f67cae`
 
 ### Contents (all synthetic)
 - 1 `local_profile` (`Usuario Sintetico v10`, `SLATE_INDIGO`, `price_comparison_window = 'DAYS_30'`, `seen_tutorials_json = '["choice_v1"]'`)

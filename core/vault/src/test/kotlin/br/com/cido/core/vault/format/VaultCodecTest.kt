@@ -372,6 +372,6 @@ class VaultCodecTest {
         assertEquals(65_536, header.kdf.memoryKiB)
         assertEquals(3, header.kdf.iterations)
         assertEquals(1, header.kdf.parallelism)
-        assertEquals("d548d322ef1c88fd3ffad0a404547778f926d6797180a1478c9ea2687b1c29e2", header.payloadSha256Hex)
+        assertEquals("8c2e236be45644e7d62098152021e1839c3e974062ab34e9018ad7d37350a3fa", header.payloadSha256Hex)
     }
 }
