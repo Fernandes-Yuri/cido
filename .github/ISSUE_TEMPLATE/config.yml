@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Orientações do Google Play para testes e feedback
+    url: https://support.google.com/googleplay/answer/7003180?hl=pt-BR
+    about: Veja como participar e enviar feedback pela Play, quando essa opção estiver disponível para sua conta.
+  - name: Política de privacidade do Cido
+    url: https://cido.web.app/privacidade
+    about: Entenda o que fica no aparelho antes de compartilhar qualquer informação.
