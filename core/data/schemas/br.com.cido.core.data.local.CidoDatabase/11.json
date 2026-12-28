@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 11,
-    "identityHash": "aea3117c5f858717eefac463441ecb77",
+    "identityHash": "7fa4cf633d5977d118b277bfbe33b827",
     "entities": [
       {
         "tableName": "local_profile",
@@ -2765,7 +2765,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'aea3117c5f858717eefac463441ecb77')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '7fa4cf633d5977d118b277bfbe33b827')"
     ]
   }
 }

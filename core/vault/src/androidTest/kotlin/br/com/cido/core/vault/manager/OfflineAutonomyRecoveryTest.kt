@@ -212,7 +212,7 @@ class OfflineAutonomyRecoveryTest {
 
         val restoredDb = CidoDatabaseFactory.open(context, localDek.copyOf(), dstName)
         try {
-            assertEquals(10, restoredDb.openHelper.readableDatabase.version)
+            assertEquals(CidoDatabase.CURRENT_SCHEMA_VERSION, restoredDb.openHelper.readableDatabase.version)
             val allTxs = restoredDb.transactionDao().listAll()
             val expectedRefMonth = YearMonth.from(
                 java.time.Instant.ofEpochMilli(allTxs.first().occurredAtEpochMs).atOffset(ZoneOffset.ofHours(-3)),

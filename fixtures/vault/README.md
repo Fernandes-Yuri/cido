@@ -68,14 +68,14 @@ This directory contains **100% synthetic** frozen `.vault` snapshots used exclus
 ## `v11.vault`
 
 - **Format version:** `2` (`CIDOVLT\x02`, streaming `AES_256_GCM` in `65536`-byte chunks with per-chunk nonce & AAD)
-- **Room `schemaVersion`:** `11` (`identityHash = aea3117c5f858717eefac463441ecb77`, updated on KSP sync if needed)
+- **Room `schemaVersion`:** `11` (`identityHash = 7fa4cf633d5977d118b277bfbe33b827`)
 - **App version:** `1.7` (`appVersionCode = 10700`)
 - **KDF (production params):** Argon2id v19 (`memoryKiB = 65536`, `iterations = 3`, `parallelism = 1`)
 - **Test password:** `cido-synthetic-v11-fixture`
 - **Payload size (SQLite3 raw):** `516096` bytes (`8` chunks of `65536` bytes)
-- **Payload SHA-256:** `5daebb20c77cb194bff3ac93090594ec2073b458f75c4b22c65b7832bfd02f7b`
+- **Payload SHA-256:** `6a36d14615643d791febf683ae6360b257ed21c6fd78e2da6616817e36d7c307`
 - **Fixture size (`.vault`):** `516670` bytes
-- **Fixture SHA-256:** `e582a52ddb16b1a754f8d25f603cc387d77a1f79187e455aec944cc497e006e0`
+- **Fixture SHA-256:** `13efe1759bb0d26da9f78c9bd00d419e10d5df6d2a6ecbf9e4682e8623f820c6`
 
 ### Contents (all synthetic)
 - 1 `local_profile` (`Usuario Sintetico v11`, `SLATE_INDIGO`, `price_comparison_window = 'DAYS_30'`, `seen_tutorials_json = '["choice_v1"]'`)
