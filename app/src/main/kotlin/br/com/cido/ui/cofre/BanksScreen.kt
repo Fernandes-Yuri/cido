@@ -27,6 +27,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +50,7 @@ import br.com.cido.core.designsystem.theme.CidoTheme
 import br.com.cido.core.domain.notification.BrazilianBankCatalog
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.nls.NlsDiagnosticEvent
+import br.com.cido.nls.NlsDiagnosticLogStore
 import br.com.cido.nls.NlsEventOutcome
 import br.com.cido.ui.state.CidoUiFormatters
 import br.com.cido.ui.state.CofreViewModel
@@ -65,6 +67,15 @@ internal fun BanksScreen(appState: CofreViewModel, profile: LocalProfileEntity, 
     var showAddAppDialog by remember { mutableStateOf(false) }
     var showNlsDiagSheet by remember { mutableStateOf(false) }
     var nlsDiagEvents by remember { mutableStateOf<List<NlsDiagnosticEvent>>(emptyList()) }
+    val diagnosticStore = remember(context) { NlsDiagnosticLogStore(context.applicationContext) }
+    var detailedDiagnostic by remember { mutableStateOf(diagnosticStore.detailedLoggingEnabled()) }
+    LaunchedEffect(showNlsDiagSheet, detailedDiagnostic) {
+        if (showNlsDiagSheet && detailedDiagnostic) {
+            kotlinx.coroutines.delay(diagnosticStore.remainingDetailMillis())
+            detailedDiagnostic = diagnosticStore.detailedLoggingEnabled()
+            nlsDiagEvents = appState.readNlsDiagnosticEvents()
+        }
+    }
     val lifecycleOwner = LocalLifecycleOwner.current
     var isNlsPermissionGranted by remember {
         mutableStateOf(
@@ -256,21 +267,35 @@ internal fun BanksScreen(appState: CofreViewModel, profile: LocalProfileEntity, 
             ) {
                 Text("Diagnóstico de notificações (local)", style = CidoTextStyles.title, color = neutrals.textPrimary)
                 Text(
-                    "Últimos 25 eventos criptografados apenas neste aparelho (somente apps autorizados). Nenhum dado sai do celular.",
+                    "Últimos 25 eventos cifrados neste aparelho, apenas dos apps autorizados. Por padrão, guardamos somente informações de diagnóstico, sem texto nem valores. Nenhum dado sai do celular.",
                     style = CidoTextStyles.label,
                     color = neutrals.textSecondary,
                 )
+                Text("Detalhes opcionais por 15 minutos: texto local com identificadores mascarados. Códigos de autenticação nunca são guardados.", style = CidoTextStyles.label)
+                OutlinedButton(onClick = {
+                    scope.launch {
+                        val success = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                            diagnosticStore.setDetailedLogging(!detailedDiagnostic)
+                        }
+                        detailedDiagnostic = diagnosticStore.detailedLoggingEnabled()
+                        nlsDiagEvents = appState.readNlsDiagnosticEvents()
+                        if (!success) appState.showMessage("Não foi possível alterar o diagnóstico.")
+                    }
+                }) { Text(if (detailedDiagnostic) "Desativar detalhes e limpar" else "Autorizar detalhes por 15 minutos") }
                 Row(horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
                     OutlinedButton(
-                        onClick = { scope.launch { nlsDiagEvents = appState.readNlsDiagnosticEvents() } },
+                        onClick = { scope.launch {
+                            nlsDiagEvents = appState.readNlsDiagnosticEvents()
+                            detailedDiagnostic = diagnosticStore.detailedLoggingEnabled()
+                        } },
                         shape = CidoShapes.control,
                         modifier = Modifier.heightIn(min = CidoSpacing.minTouchTarget),
                     ) { Text("Atualizar", maxLines = 1) }
                     TextButton(
                         onClick = {
                             scope.launch {
-                                appState.clearNlsDiagnosticEvents()
-                                nlsDiagEvents = emptyList()
+                                if (appState.clearNlsDiagnosticEvents()) nlsDiagEvents = emptyList()
+                                detailedDiagnostic = false
                             }
                         },
                         enabled = nlsDiagEvents.isNotEmpty(),

@@ -51,33 +51,53 @@ data class NlsDiagnosticEvent(
  */
 class NlsDiagnosticLogStore(
     context: Context,
+    private val now: () -> Long = System::currentTimeMillis,
 ) {
+    private val preferences = context.getSharedPreferences("cido-nls-diagnostic-consent", Context.MODE_PRIVATE)
     private val file = File(context.noBackupFilesDir, FILE_NAME)
 
-    @Synchronized
-    fun append(event: NlsDiagnosticEvent) {
-        runCatching {
-            val current = readUnlocked().toMutableList()
-            val sanitized = event.copy(
-                previewText = event.previewText
-                    .replace(Regex("\\s+"), " ")
-                    .trim()
-                    .take(MAX_PREVIEW_CHARS),
-            )
-            current.add(0, sanitized)
-            val trimmed = current.take(MAX_EVENTS)
-            writeUnlocked(trimmed)
-        }
+    fun detailedLoggingEnabled(): Boolean = synchronized(storeLock) {
+        val until = preferences.getLong("detailsUntil", 0L)
+        val current = now()
+        val valid = until > current && until <= current + NlsDiagnosticPrivacy.DETAIL_DURATION_MS
+        if (!valid && until != 0L) preferences.edit().remove("detailsUntil").commit()
+        valid
     }
 
-    @Synchronized
-    fun listRecent(): List<NlsDiagnosticEvent> = runCatching { readUnlocked() }.getOrDefault(emptyList())
+    fun setDetailedLogging(enabled: Boolean): Boolean = synchronized(storeLock) {
+        // Clear legacy content before enabling, so opting in cannot reveal previously captured text.
+        if (file.exists() && !file.delete()) return@synchronized false
+        preferences.edit().putLong("detailsUntil",
+            if (enabled) now() + NlsDiagnosticPrivacy.DETAIL_DURATION_MS else 0L).commit()
+    }
 
-    @Synchronized
-    fun clear() {
+    fun append(event: NlsDiagnosticEvent) = synchronized(storeLock) {
         runCatching {
-            if (file.exists()) file.delete()
+            val detailed = detailedLoggingEnabled()
+            val current = readUnlocked().map { NlsDiagnosticPrivacy.sanitize(it, detailed) }.toMutableList()
+            current.add(0, NlsDiagnosticPrivacy.sanitize(event, detailed))
+            writeUnlocked(current.take(MAX_EVENTS))
         }
+        Unit
+    }
+
+    fun listRecent(): List<NlsDiagnosticEvent> = synchronized(storeLock) {
+        runCatching {
+            val raw = readUnlocked()
+            val sanitized = raw.map { NlsDiagnosticPrivacy.sanitize(it, detailedLoggingEnabled()) }
+            if (raw != sanitized) writeUnlocked(sanitized)
+            sanitized
+        }.getOrDefault(emptyList())
+    }
+
+    fun clear(): Boolean = synchronized(storeLock) {
+        val disabled = preferences.edit().remove("detailsUntil").commit()
+        val removed = !file.exists() || file.delete()
+        disabled && removed
+    }
+
+    fun remainingDetailMillis(): Long = synchronized(storeLock) {
+        if (detailedLoggingEnabled()) (preferences.getLong("detailsUntil", 0L) - now()).coerceAtLeast(0L) else 0L
     }
 
     private fun readUnlocked(): List<NlsDiagnosticEvent> {
@@ -161,6 +181,8 @@ class NlsDiagnosticLogStore(
     }
 
     companion object {
+        private val storeLock = Any()
+
         private const val KEY_ALIAS = "cido_nls_diag_kek_v1"
         private const val FILE_NAME = "nls_diag_v1.bin"
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
