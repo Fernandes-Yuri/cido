@@ -58,9 +58,11 @@ class AutoBackupWorker(context: Context, params: WorkerParameters) : CoroutineWo
             }
             val copy = password.copyOf()
             try {
-                app.container.vaultBackupManager.export(
-                    app.container.database, copy, provider, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
-                )
+                app.container.maintenanceLock.withSharedAccess {
+                    app.container.vaultBackupManager.export(
+                        app.container.database, copy, provider, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
+                    )
+                }
             } finally {
                 copy.fill('\u0000')
             }

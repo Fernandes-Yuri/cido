@@ -59,9 +59,10 @@ class CidoNotificationListenerService : NotificationListenerService() {
         scope.launch {
             runCatching {
                 val container = (application as CidoApplication).container
+                container.maintenanceLock.withSharedAccess {
                 val db = container.database
-                val allowEntry = db.notificationAllowlistDao().getByPackage(pkg) ?: return@launch
-                if (!allowEntry.isEnabled) return@launch
+                val allowEntry = db.notificationAllowlistDao().getByPackage(pkg) ?: return@withSharedAccess
+                if (!allowEntry.isEnabled) return@withSharedAccess
 
                 val now = System.currentTimeMillis()
                 if (isGroupSummary) {
@@ -75,7 +76,7 @@ class CidoNotificationListenerService : NotificationListenerService() {
                             previewText = preview,
                         ),
                     )
-                    return@launch
+                    return@withSharedAccess
                 }
 
                 val diagnosis = BankNotificationRouter.diagnose(
@@ -105,7 +106,7 @@ class CidoNotificationListenerService : NotificationListenerService() {
                                 previewText = preview,
                             ),
                         )
-                        return@launch
+                        return@withSharedAccess
                     }
                 }
 
@@ -182,7 +183,7 @@ class CidoNotificationListenerService : NotificationListenerService() {
                             previewText = preview,
                         ),
                     )
-                    return@launch
+                    return@withSharedAccess
                 }
 
                 val matchDetail = when (match) {
@@ -223,6 +224,7 @@ class CidoNotificationListenerService : NotificationListenerService() {
                             previewText = preview,
                         ),
                     )
+                }
                 }
             }
         }

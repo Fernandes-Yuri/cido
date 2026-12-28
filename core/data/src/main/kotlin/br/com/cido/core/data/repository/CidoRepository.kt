@@ -130,154 +130,214 @@ class CidoRepository(
         nowEpochMs: Long = System.currentTimeMillis(),
     ): IngestResult {
         require(request.amountCents > 0L) { "amountCents must be positive" }
+        return db.withTransaction {
+            val cachedRules = loadEnabledRulesMutable()
+            ingestSingleInTransaction(request, cachedRules, nowEpochMs)
+        }
+    }
+
+    /**
+     * Atomically ingests a batch of transactions (e.g., OFX/CSV import) inside a single Room
+     * transaction, loading `merchant_rules` once and using indexed `O(log N)` deduplication
+     * queries per row. Intra-batch duplicates are automatically detected against earlier inserts.
+     */
+    suspend fun ingestBatch(
+        requests: List<IngestTransactionRequest>,
+        nowEpochMs: Long = clockProvider.nowEpochMs(),
+    ): List<IngestResult> {
+        if (requests.isEmpty()) return emptyList()
+        requests.forEach { require(it.amountCents > 0L) { "amountCents must be positive" } }
+        return db.withTransaction {
+            val cachedRules = loadEnabledRulesMutable()
+            requests.map { request ->
+                ingestSingleInTransaction(request, cachedRules, nowEpochMs)
+            }
+        }
+    }
+
+    private suspend fun loadEnabledRulesMutable(): MutableList<MerchantRule> =
+        db.merchantRuleDao().listEnabled().map { entity ->
+            MerchantRule(
+                id = entity.id,
+                pattern = entity.pattern,
+                matchType = RuleMatchType.valueOf(entity.matchType),
+                categoryId = entity.categoryId,
+                subcategoryId = entity.subcategoryId,
+                source = RuleSource.valueOf(entity.source),
+                priority = entity.priority,
+                hitCount = entity.hitCount,
+                isEnabled = entity.isEnabled,
+            )
+        }.toMutableList()
+
+    private suspend fun ingestSingleInTransaction(
+        request: IngestTransactionRequest,
+        cachedRules: MutableList<MerchantRule>,
+        nowEpochMs: Long,
+    ): IngestResult {
         val counterpartyNorm = PtBrNormalizer.normalizeCounterparty(request.counterpartyRaw)
         val fingerprint = sha256Hex(
             "${request.accountId}|${request.direction.name}|${request.amountCents}|" +
                 "${request.occurredAtEpochMs / 86_400_000L}|$counterpartyNorm",
         )
 
-        return db.withTransaction {
-            val allTransactions = db.transactionDao().listAll()
-            val allSourcesByTx = db.transactionSourceDao().listAll().groupBy { it.transactionId }
-            val existingRecords = allTransactions.map { tx ->
-                ExistingTransactionRecord(
-                    transactionId = tx.id,
-                    accountId = tx.accountId,
-                    amountCents = tx.amountCents,
-                    direction = TransactionDirection.valueOf(tx.direction),
-                    occurredAtEpochMs = tx.occurredAtEpochMs,
-                    counterpartyNorm = tx.counterpartyNorm,
-                    status = TransactionStatus.valueOf(tx.status),
-                    sources = allSourcesByTx[tx.id].orEmpty().map { src ->
-                        ExistingSourceRef(
-                            sourceType = SourceType.valueOf(src.sourceType),
-                            externalId = src.externalId,
-                            payloadHash = src.payloadHash,
-                        )
-                    },
-                )
-            }
-
-            val decision = Deduplicator.evaluate(
-                incoming = IncomingTransactionRecord(
-                    sourceType = request.sourceType,
-                    externalId = request.externalId,
-                    payloadHash = request.payloadHash,
-                    accountId = request.accountId,
-                    amountCents = request.amountCents,
-                    direction = request.direction,
-                    occurredAtEpochMs = request.occurredAtEpochMs,
-                    counterpartyNorm = counterpartyNorm,
-                ),
-                existing = existingRecords,
-            )
-
-            if (decision is DeduplicationDecision.ExactDuplicate) {
-                return@withTransaction IngestResult.DiscardedExactDuplicate(decision.matchedTransactionId)
-            }
-
-            val enabledRules = db.merchantRuleDao().listEnabled().map { entity ->
-                MerchantRule(
-                    id = entity.id,
-                    pattern = entity.pattern,
-                    matchType = RuleMatchType.valueOf(entity.matchType),
-                    categoryId = entity.categoryId,
-                    subcategoryId = entity.subcategoryId,
-                    source = RuleSource.valueOf(entity.source),
-                    priority = entity.priority,
-                    hitCount = entity.hitCount,
-                    isEnabled = entity.isEnabled,
-                )
-            }
-            val classification = ruleEngine.classify(
-                input = ClassificationInput(
-                    counterpartyRaw = request.counterpartyRaw,
-                    counterpartyNorm = counterpartyNorm,
-                    direction = request.direction,
-                    amountCents = request.amountCents,
-                    manualCategoryId = request.manualCategoryId,
-                    manualSubcategoryId = request.manualSubcategoryId,
-                    notes = request.notes,
-                ),
-                context = RuleContext(rules = enabledRules),
-            )
-            classification.explanation.ruleId?.let { matchedRuleId ->
-                if (enabledRules.any { it.id == matchedRuleId }) {
-                    db.merchantRuleDao().incrementHitCount(matchedRuleId, nowEpochMs)
-                }
-            }
-
-            val txId = EntityId.newUuidV4()
-            val effectiveTaxKind = if (request.direction == TransactionDirection.EXPENSE) {
-                TaxDeductibleKind.fromStored(request.taxDeductibleKind)?.name
-            } else {
-                null
-            }
-            val effectiveTaxId = BrazilianTaxIdValidator.sanitizeIfValid(request.providerTaxId)
-            val effectiveBeneficiary = if (effectiveTaxKind != null) {
-                request.taxBeneficiaryName?.trim()?.takeIf { it.isNotEmpty() }
-            } else {
-                null
-            }
-            db.transactionDao().upsert(
-                TransactionEntity(
-                    id = txId,
-                    accountId = request.accountId,
-                    categoryId = classification.categoryId,
-                    subcategoryId = classification.subcategoryId,
-                    amountCents = request.amountCents,
-                    direction = request.direction.name,
-                    status = request.initialStatus.name,
-                    occurredAtEpochMs = request.occurredAtEpochMs,
-                    zoneOffsetMinutes = request.zoneOffsetMinutes,
-                    counterpartyRaw = request.counterpartyRaw,
-                    counterpartyNorm = counterpartyNorm,
-                    notes = request.notes,
-                    dedupeFingerprint = fingerprint,
-                    explanationJson = encodeExplanationJson(classification.explanation),
-                    mergedIntoId = null,
-                    createdAt = nowEpochMs,
-                    updatedAt = nowEpochMs,
-                    taxDeductibleKind = effectiveTaxKind,
-                    providerTaxId = effectiveTaxId,
-                    taxBeneficiaryName = effectiveBeneficiary,
-                ),
-            )
-
-            db.transactionSourceDao().insert(
-                TransactionSourceEntity(
-                    id = EntityId.newUuidV4(),
-                    transactionId = txId,
-                    sourceType = request.sourceType.name,
-                    externalId = request.externalId,
-                    payloadHash = request.payloadHash,
-                    confidenceMilli = request.confidenceMilli,
-                    rawMetadataJson = request.rawMetadataJson,
-                    ingestedAt = nowEpochMs,
-                ),
-            )
-
-            var dupCount = 0
-            if (decision is DeduplicationDecision.ProbableDuplicate) {
-                for (match in decision.candidates) {
-                    val inserted = db.duplicateCandidateDao().insertIgnore(
-                        DuplicateCandidateEntity(
-                            id = EntityId.newUuidV4(),
-                            primaryTxId = match.existingTransactionId,
-                            candidateTxId = txId,
-                            scoreMilli = match.scoreMilli,
-                            reasonCode = match.reasonCode.name,
-                            status = DuplicateStatus.OPEN.name,
-                            createdAt = nowEpochMs,
-                            resolvedAt = null,
-                        ),
-                    )
-                    if (inserted != -1L) dupCount++
-                }
-            }
-
-            IngestResult.Inserted(transactionId = txId, duplicateCandidatesCreated = dupCount)
+        // 1. Exact deduplication via indexed SQL lookups (covers MERGED/IGNORED history too).
+        if (!request.externalId.isNullOrBlank()) {
+            db.transactionSourceDao()
+                .findByExternalId(request.sourceType.name, request.externalId)
+                ?.let { return IngestResult.DiscardedExactDuplicate(it.transactionId) }
         }
+        if (request.payloadHash.isNotBlank()) {
+            db.transactionSourceDao()
+                .findTransactionIdByAccountAndPayloadHash(request.accountId, request.payloadHash)
+                ?.let { return IngestResult.DiscardedExactDuplicate(it) }
+        }
+
+        // 2. Probable deduplication strictly within the indexed (amount, direction, +-48h) window.
+        val minEpochMs = request.occurredAtEpochMs - Deduplicator.PROBABLE_WINDOW_MS
+        val maxEpochMs = request.occurredAtEpochMs + Deduplicator.PROBABLE_WINDOW_MS
+        val candidateEntities = db.transactionDao().listProbableDuplicateCandidates(
+            amountCents = request.amountCents,
+            direction = request.direction.name,
+            minEpochMs = minEpochMs,
+            maxEpochMs = maxEpochMs,
+        )
+        val candidateSourcesByTx = if (candidateEntities.isEmpty()) {
+            emptyMap()
+        } else {
+            candidateEntities.map { it.id }
+                .chunked(500)
+                .flatMap { chunk -> db.transactionSourceDao().listForTransactions(chunk) }
+                .groupBy { it.transactionId }
+        }
+        val existingRecords = candidateEntities.map { tx ->
+            ExistingTransactionRecord(
+                transactionId = tx.id,
+                accountId = tx.accountId,
+                amountCents = tx.amountCents,
+                direction = TransactionDirection.valueOf(tx.direction),
+                occurredAtEpochMs = tx.occurredAtEpochMs,
+                counterpartyNorm = tx.counterpartyNorm,
+                status = TransactionStatus.valueOf(tx.status),
+                sources = candidateSourcesByTx[tx.id].orEmpty().map { src ->
+                    ExistingSourceRef(
+                        sourceType = SourceType.valueOf(src.sourceType),
+                        externalId = src.externalId,
+                        payloadHash = src.payloadHash,
+                    )
+                },
+            )
+        }
+
+        val decision = Deduplicator.evaluate(
+            incoming = IncomingTransactionRecord(
+                sourceType = request.sourceType,
+                externalId = request.externalId,
+                payloadHash = request.payloadHash,
+                accountId = request.accountId,
+                amountCents = request.amountCents,
+                direction = request.direction,
+                occurredAtEpochMs = request.occurredAtEpochMs,
+                counterpartyNorm = counterpartyNorm,
+            ),
+            existing = existingRecords,
+        )
+
+        if (decision is DeduplicationDecision.ExactDuplicate) {
+            return IngestResult.DiscardedExactDuplicate(decision.matchedTransactionId)
+        }
+
+        val classification = ruleEngine.classify(
+            input = ClassificationInput(
+                counterpartyRaw = request.counterpartyRaw,
+                counterpartyNorm = counterpartyNorm,
+                direction = request.direction,
+                amountCents = request.amountCents,
+                manualCategoryId = request.manualCategoryId,
+                manualSubcategoryId = request.manualSubcategoryId,
+                notes = request.notes,
+            ),
+            context = RuleContext(rules = cachedRules),
+        )
+        classification.explanation.ruleId?.let { matchedRuleId ->
+            val idx = cachedRules.indexOfFirst { it.id == matchedRuleId }
+            if (idx >= 0) {
+                db.merchantRuleDao().incrementHitCount(matchedRuleId, nowEpochMs)
+                val matched = cachedRules[idx]
+                cachedRules[idx] = matched.copy(hitCount = matched.hitCount + 1)
+            }
+        }
+
+        val txId = EntityId.newUuidV4()
+        val effectiveTaxKind = if (request.direction == TransactionDirection.EXPENSE) {
+            TaxDeductibleKind.fromStored(request.taxDeductibleKind)?.name
+        } else {
+            null
+        }
+        val effectiveTaxId = BrazilianTaxIdValidator.sanitizeIfValid(request.providerTaxId)
+        val effectiveBeneficiary = if (effectiveTaxKind != null) {
+            request.taxBeneficiaryName?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
+        db.transactionDao().upsert(
+            TransactionEntity(
+                id = txId,
+                accountId = request.accountId,
+                categoryId = classification.categoryId,
+                subcategoryId = classification.subcategoryId,
+                amountCents = request.amountCents,
+                direction = request.direction.name,
+                status = request.initialStatus.name,
+                occurredAtEpochMs = request.occurredAtEpochMs,
+                zoneOffsetMinutes = request.zoneOffsetMinutes,
+                counterpartyRaw = request.counterpartyRaw,
+                counterpartyNorm = counterpartyNorm,
+                notes = request.notes,
+                dedupeFingerprint = fingerprint,
+                explanationJson = encodeExplanationJson(classification.explanation),
+                mergedIntoId = null,
+                createdAt = nowEpochMs,
+                updatedAt = nowEpochMs,
+                taxDeductibleKind = effectiveTaxKind,
+                providerTaxId = effectiveTaxId,
+                taxBeneficiaryName = effectiveBeneficiary,
+            ),
+        )
+
+        db.transactionSourceDao().insert(
+            TransactionSourceEntity(
+                id = EntityId.newUuidV4(),
+                transactionId = txId,
+                sourceType = request.sourceType.name,
+                externalId = request.externalId,
+                payloadHash = request.payloadHash,
+                confidenceMilli = request.confidenceMilli,
+                rawMetadataJson = request.rawMetadataJson,
+                ingestedAt = nowEpochMs,
+            ),
+        )
+
+        var dupCount = 0
+        if (decision is DeduplicationDecision.ProbableDuplicate) {
+            for (match in decision.candidates) {
+                val inserted = db.duplicateCandidateDao().insertIgnore(
+                    DuplicateCandidateEntity(
+                        id = EntityId.newUuidV4(),
+                        primaryTxId = match.existingTransactionId,
+                        candidateTxId = txId,
+                        scoreMilli = match.scoreMilli,
+                        reasonCode = match.reasonCode.name,
+                        status = DuplicateStatus.OPEN.name,
+                        createdAt = nowEpochMs,
+                        resolvedAt = null,
+                    ),
+                )
+                if (inserted != -1L) dupCount++
+            }
+        }
+
+        return IngestResult.Inserted(transactionId = txId, duplicateCandidatesCreated = dupCount)
     }
 
     /**

@@ -1393,23 +1393,23 @@ class CidoAppState(
         var inserted = 0
         var discarded = 0
         var probables = 0
-        val now = System.currentTimeMillis()
-        for (row in preview.parsed.rows) {
-            val result = container.repository.ingestTransaction(
-                IngestTransactionRequest(
-                    accountId = selectedAccountId,
-                    amountCents = row.amountCents,
-                    direction = row.direction,
-                    occurredAtEpochMs = row.occurredAtEpochMs,
-                    zoneOffsetMinutes = row.zoneOffsetMinutes,
-                    counterpartyRaw = row.counterpartyRaw,
-                    sourceType = SourceType.OFX,
-                    externalId = row.externalId,
-                    payloadHash = row.payloadHash,
-                    rawMetadataJson = row.rawMetadata,
-                ),
-                nowEpochMs = now,
+        val now = container.clockProvider.nowEpochMs()
+        val requests = preview.parsed.rows.map { row ->
+            IngestTransactionRequest(
+                accountId = selectedAccountId,
+                amountCents = row.amountCents,
+                direction = row.direction,
+                occurredAtEpochMs = row.occurredAtEpochMs,
+                zoneOffsetMinutes = row.zoneOffsetMinutes,
+                counterpartyRaw = row.counterpartyRaw,
+                sourceType = SourceType.OFX,
+                externalId = row.externalId,
+                payloadHash = row.payloadHash,
+                rawMetadataJson = row.rawMetadata,
             )
+        }
+        val results = container.repository.ingestBatch(requests, nowEpochMs = now)
+        for (result in results) {
             when (result) {
                 is IngestResult.Inserted -> {
                     inserted++
@@ -1442,29 +1442,29 @@ class CidoAppState(
         var discarded = 0
         var probables = 0
         var pendingReviewCount = 0
-        val now = System.currentTimeMillis()
+        val now = container.clockProvider.nowEpochMs()
 
-        for (row in parsed.rows) {
+        val requests = parsed.rows.map { row ->
             val match = AccountMatcher.matchFromCsvIdentifier(profiles, row.accountIdentifier)
             val resolvedAccountId = (match as? AccountMatchResult.Matched)?.accountId ?: fallbackAccountId
             val needsAccountReview = row.accountIdentifier != null && match is AccountMatchResult.Ambiguous
             if (needsAccountReview) pendingReviewCount++
-            val result = container.repository.ingestTransaction(
-                IngestTransactionRequest(
-                    accountId = resolvedAccountId,
-                    amountCents = row.amountCents,
-                    direction = row.direction,
-                    occurredAtEpochMs = row.occurredAtEpochMs,
-                    zoneOffsetMinutes = row.zoneOffsetMinutes,
-                    counterpartyRaw = row.counterpartyRaw,
-                    notes = if (needsAccountReview) "Identificador de conta ambíguo no CSV — revise a conta." else null,
-                    sourceType = SourceType.CSV,
-                    externalId = row.externalId,
-                    payloadHash = row.payloadHash,
-                    initialStatus = if (needsAccountReview) TransactionStatus.PENDING_REVIEW else TransactionStatus.CONFIRMED,
-                ),
-                nowEpochMs = now,
+            IngestTransactionRequest(
+                accountId = resolvedAccountId,
+                amountCents = row.amountCents,
+                direction = row.direction,
+                occurredAtEpochMs = row.occurredAtEpochMs,
+                zoneOffsetMinutes = row.zoneOffsetMinutes,
+                counterpartyRaw = row.counterpartyRaw,
+                notes = if (needsAccountReview) "Identificador de conta ambíguo no CSV — revise a conta." else null,
+                sourceType = SourceType.CSV,
+                externalId = row.externalId,
+                payloadHash = row.payloadHash,
+                initialStatus = if (needsAccountReview) TransactionStatus.PENDING_REVIEW else TransactionStatus.CONFIRMED,
             )
+        }
+        val results = container.repository.ingestBatch(requests, nowEpochMs = now)
+        for (result in results) {
             when (result) {
                 is IngestResult.Inserted -> {
                     inserted++
@@ -1673,13 +1673,15 @@ class CidoAppState(
             context = container.applicationContext,
             targetDocumentUri = uri,
         )
-        val result = container.vaultBackupManager.export(
-            db = container.database,
-            password = password,
-            provider = provider,
-            appVersion = BuildConfig.VERSION_NAME,
-            appVersionCode = BuildConfig.VERSION_CODE,
-        )
+        val result = container.maintenanceLock.withSharedAccess {
+            container.vaultBackupManager.export(
+                db = container.database,
+                password = password,
+                provider = provider,
+                appVersion = BuildConfig.VERSION_NAME,
+                appVersionCode = BuildConfig.VERSION_CODE,
+            )
+        }
         _statusMessage.value = "Backup .vault salvo localmente."
         result
     }
@@ -1725,13 +1727,15 @@ class CidoAppState(
     suspend fun exportVaultToGoogleDrive(password: CharArray): VaultExportResult = withContext(Dispatchers.IO) {
         val provider = requireGoogleDriveProvider()
         try {
-            val result = container.vaultBackupManager.export(
-                db = container.database,
-                password = password,
-                provider = provider,
-                appVersion = BuildConfig.VERSION_NAME,
-                appVersionCode = BuildConfig.VERSION_CODE,
-            )
+            val result = container.maintenanceLock.withSharedAccess {
+                container.vaultBackupManager.export(
+                    db = container.database,
+                    password = password,
+                    provider = provider,
+                    appVersion = BuildConfig.VERSION_NAME,
+                    appVersionCode = BuildConfig.VERSION_CODE,
+                )
+            }
             _statusMessage.value = "Backup .vault enviado para a pasta privada do Google Drive."
             result
         } catch (_: DriveProviderException.AuthExpired) {
@@ -1779,19 +1783,22 @@ class CidoAppState(
         withContext(Dispatchers.IO) {
             val dek = container.keyManager.useDek { it.copyOf() }
             val result = try {
-                container.vaultBackupManager.commitRestore(
-                    prepared = prepared,
-                    localDek = dek,
-                    activeDatabase = container.database,
-                    closeActiveDatabase = { container.closeDatabase() },
-                    appVersion = BuildConfig.VERSION_NAME,
-                    destination = destination,
-                    fileName = fileName,
-                )
+                container.maintenanceLock.withExclusiveMaintenance {
+                    val restored = container.vaultBackupManager.commitRestore(
+                        prepared = prepared,
+                        localDek = dek,
+                        activeDatabase = container.database,
+                        closeActiveDatabase = { container.closeDatabase() },
+                        appVersion = BuildConfig.VERSION_NAME,
+                        destination = destination,
+                        fileName = fileName,
+                    )
+                    container.reopenDatabase()
+                    restored
+                }
             } finally {
                 dek.fill(0)
             }
-            container.reopenDatabase()
             _statusMessage.value = "Cofre restaurado com sucesso."
             CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
             result
