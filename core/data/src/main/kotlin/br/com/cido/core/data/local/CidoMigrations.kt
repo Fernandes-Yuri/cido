@@ -13,6 +13,11 @@ object CidoMigrations {
             "ON `transaction_sources` (`source_type`, `external_id`) " +
             "WHERE `external_id` IS NOT NULL"
 
+    const val PARTIAL_UNIQUE_CATALOG_EAN_GTIN_SQL =
+        "CREATE UNIQUE INDEX IF NOT EXISTS `idx_catalog_products_ean_gtin_unique` " +
+            "ON `catalog_products` (`ean_gtin`) " +
+            "WHERE `ean_gtin` IS NOT NULL"
+
     val MIGRATION_1_2: Migration = object : Migration(1, 2) {
         override fun migrate(db: SupportSQLiteDatabase) {
             db.execSQL(
@@ -474,6 +479,37 @@ object CidoMigrations {
         }
     }
 
+    val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            // Partial unique indices are managed by CidoDatabasePartialIndexCallback on open/create
+            // so Room MigrationTestHelper validates strictly against exported 11.json.
+            db.execSQL("DROP INDEX IF EXISTS `idx_tx_sources_source_external_unique`")
+            db.execSQL("DROP INDEX IF EXISTS `idx_catalog_products_ean_gtin_unique`")
+            db.execSQL("ALTER TABLE `catalog_products` ADD COLUMN `ean_gtin` TEXT")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `ean_gtin` TEXT")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `store_internal_code` TEXT")
+            db.execSQL("ALTER TABLE `shopping_session_items` ADD COLUMN `receipt_item_number` INTEGER")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `store_product_codes` (" +
+                    "`id` TEXT NOT NULL, " +
+                    "`store_norm` TEXT NOT NULL, " +
+                    "`internal_code` TEXT NOT NULL, " +
+                    "`product_id` TEXT NOT NULL, " +
+                    "`updated_at` INTEGER NOT NULL, " +
+                    "PRIMARY KEY(`id`), " +
+                    "FOREIGN KEY(`product_id`) REFERENCES `catalog_products`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `idx_store_product_codes_unique` " +
+                    "ON `store_product_codes` (`store_norm`, `internal_code`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `idx_store_product_codes_product` " +
+                    "ON `store_product_codes` (`product_id`)",
+            )
+        }
+    }
+
     val ALL: Array<Migration> = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -484,6 +520,7 @@ object CidoMigrations {
         MIGRATION_7_8,
         MIGRATION_8_9,
         MIGRATION_9_10,
+        MIGRATION_10_11,
     )
 }
 
@@ -495,10 +532,12 @@ object CidoDatabasePartialIndexCallback : RoomDatabase.Callback() {
     override fun onCreate(db: SupportSQLiteDatabase) {
         super.onCreate(db)
         db.execSQL(CidoMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+        db.execSQL(CidoMigrations.PARTIAL_UNIQUE_CATALOG_EAN_GTIN_SQL)
     }
 
     override fun onOpen(db: SupportSQLiteDatabase) {
         super.onOpen(db)
         db.execSQL(CidoMigrations.PARTIAL_UNIQUE_TX_SOURCE_EXTERNAL_ID_SQL)
+        db.execSQL(CidoMigrations.PARTIAL_UNIQUE_CATALOG_EAN_GTIN_SQL)
     }
 }

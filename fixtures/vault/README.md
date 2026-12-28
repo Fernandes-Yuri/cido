@@ -64,3 +64,21 @@ This directory contains **100% synthetic** frozen `.vault` snapshots used exclus
 - 1 `goals` (`Reserva Sintetica v10`, `800000` target / `250000` current)
 - 140 `transactions` + 140 `transaction_sources` (exercises multi-chunk `.vault v2` streaming > `64 KiB`)
 - 1 `catalog_products` (`Arroz Tio Joao 5kg`, `mass_mg = 5000000`), 1 completed `shopping_sessions` (`Mercado Sintetico Central`), 1 `shopping_session_items`, and 1 `product_price_observations` (`RETAIL`)
+
+## `v11.vault`
+
+- **Format version:** `2` (`CIDOVLT\x02`, streaming `AES_256_GCM` in `65536`-byte chunks with per-chunk nonce & AAD)
+- **Room `schemaVersion`:** `11` (`identityHash = aea3117c5f858717eefac463441ecb77`, updated on KSP sync if needed)
+- **App version:** `1.7` (`appVersionCode = 10700`)
+- **KDF (production params):** Argon2id v19 (`memoryKiB = 65536`, `iterations = 3`, `parallelism = 1`)
+- **Test password:** `cido-synthetic-v11-fixture`
+- **Payload size (SQLite3 raw):** `516096` bytes (`8` chunks of `65536` bytes)
+- **Payload SHA-256:** `5daebb20c77cb194bff3ac93090594ec2073b458f75c4b22c65b7832bfd02f7b`
+- **Fixture size (`.vault`):** `516670` bytes
+- **Fixture SHA-256:** `e582a52ddb16b1a754f8d25f603cc387d77a1f79187e455aec944cc497e006e0`
+
+### Contents (all synthetic)
+- 1 `local_profile` (`Usuario Sintetico v11`, `SLATE_INDIGO`, `price_comparison_window = 'DAYS_30'`, `seen_tutorials_json = '["choice_v1"]'`)
+- 1 `accounts` (`acc_default` / `Conta Principal`), 6 `categories`, 1 `budgets`, 1 `goals`
+- 140 `transactions` + 140 `transaction_sources` (exercises multi-chunk `.vault v2` streaming > `64 KiB`)
+- 2 `catalog_products` (1 global EAN-13 `7891000100103`, 1 bulk `Banana Prata` with `ean_gtin = NULL`), 1 `store_product_codes` (`mercado sintetico central`, `4011` -> `catprod_v11_bulk`), 1 completed `shopping_sessions`, 2 `shopping_session_items` with `ean_gtin` / `store_internal_code` / `receipt_item_number`, and 1 `product_price_observations` (`RETAIL`)

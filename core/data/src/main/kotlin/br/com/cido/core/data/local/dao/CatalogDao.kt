@@ -5,6 +5,7 @@ import androidx.room.Query
 import androidx.room.Upsert
 import br.com.cido.core.data.local.entity.CatalogProductEntity
 import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
+import br.com.cido.core.data.local.entity.StoreProductCodeEntity
 
 @Dao
 interface CatalogDao {
@@ -24,6 +25,26 @@ interface CatalogDao {
 
     @Query("SELECT * FROM catalog_products WHERE canonical_key = :key")
     suspend fun product(key: String): CatalogProductEntity?
+
+    @Query("SELECT * FROM catalog_products WHERE ean_gtin = :eanGtin LIMIT 1")
+    suspend fun findByEanGtin(eanGtin: String): CatalogProductEntity?
+
+    @Query("SELECT * FROM store_product_codes WHERE store_norm = :storeNorm AND internal_code = :internalCode LIMIT 1")
+    suspend fun findStoreProductCode(storeNorm: String, internalCode: String): StoreProductCodeEntity?
+
+    @Query("""
+        SELECT p.* FROM catalog_products p
+        JOIN store_product_codes s ON s.product_id = p.id
+        WHERE s.store_norm = :storeNorm AND s.internal_code = :internalCode
+        LIMIT 1
+    """)
+    suspend fun findProductByStoreCode(storeNorm: String, internalCode: String): CatalogProductEntity?
+
+    @Upsert
+    suspend fun upsertStoreProductCode(entry: StoreProductCodeEntity)
+
+    @Query("SELECT COUNT(*) FROM catalog_products")
+    suspend fun countProducts(): Int
 
     @Query("""
         UPDATE product_price_observations SET was_purchased = 1
