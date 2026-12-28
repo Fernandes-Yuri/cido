@@ -47,7 +47,7 @@ internal fun StatementImportDialogs(controller: StatementImportController, state
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
                 state.message?.let { Text(it) }
                 when (state.phase) {
-                    StatementImportPhase.RESUME -> Text("A referência e suas escolhas foram preservadas. Releia o arquivo e confira uma nova prévia antes de confirmar. Nenhum conteúdo de extrato foi guardado no estado da tela.")
+                    StatementImportPhase.RESUME -> Text("Suas escolhas foram preservadas. Releia o arquivo e confira uma nova prévia antes de confirmar.")
                     StatementImportPhase.READING -> { Text("Lendo arquivo com limites de tamanho e codificação..."); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     StatementImportPhase.ANALYZING -> { Text("Conferindo datas, contas e duplicatas existentes..."); LinearProgressIndicator(Modifier.fillMaxWidth()) }
                     StatementImportPhase.WRITING -> {
