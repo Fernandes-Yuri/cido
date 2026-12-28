@@ -57,7 +57,8 @@ object OfxParser {
         }
     }
 
-    fun parse(content: String, defaultZoneOffsetMinutes: Int = -180): OfxParseResult {
+    fun parse(content: String, defaultZoneOffsetMinutes: Int = -180, checkCancellation: () -> Unit = {}): OfxParseResult {
+        require(content.length <= ImportLimits.MAX_BYTES) { ImportLimits.DESCRIPTION }
         val bankId = extractTag(content, "BANKID")
         val accountId = extractTag(content, "ACCTID")
         val currency = extractTag(content, "CURDEF") ?: "BRL"
@@ -65,7 +66,10 @@ object OfxParser {
         val rows = mutableListOf<ImportedTransactionRow>()
         var skipped = 0
 
+        var recordCount = 0
         STMTTRN_BLOCK_REGEX.findAll(content).forEach { blockMatch ->
+            checkCancellation()
+            require(++recordCount <= ImportLimits.MAX_RECORDS) { ImportLimits.DESCRIPTION }
             val block = blockMatch.groupValues[1]
             val trnType = extractTag(block, "TRNTYPE").orEmpty().uppercase()
             val dtPostedRaw = extractTag(block, "DTPOSTED")
@@ -76,7 +80,7 @@ object OfxParser {
 
             val signedCents = trnAmtRaw?.let(::parseOfxAmountCents)
             val parsedDate = dtPostedRaw?.let { parseOfxDate(it, defaultZoneOffsetMinutes) }
-            if (signedCents == null || signedCents == 0L || parsedDate == null) {
+            if (signedCents == null || signedCents == 0L || signedCents == Long.MIN_VALUE || parsedDate == null) {
                 skipped++
                 return@forEach
             }

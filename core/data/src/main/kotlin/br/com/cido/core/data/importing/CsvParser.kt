@@ -29,6 +29,7 @@ data class CsvInspection(
     val headers: List<String>,
     val sampleRows: List<List<String>>,
     val totalLines: Int,
+    val suggestedSkipRows: Int = 0,
 )
 
 data class CsvParseResult(
@@ -42,23 +43,29 @@ data class CsvParseResult(
  * Zero floating-point arithmetic is used for monetary amounts.
  */
 object CsvParser {
-    fun inspect(content: String): CsvInspection {
-        val lines = content
-            .removePrefix("\uFEFF")
-            .split(Regex("\\r?\\n"))
-            .filter { it.isNotBlank() }
+    fun inspect(content: String, checkCancellation: () -> Unit = {}): CsvInspection {
+        val lines = records(content, checkCancellation).filter { it.isNotBlank() }
         if (lines.isEmpty()) {
             return CsvInspection(delimiter = ';', headers = emptyList(), sampleRows = emptyList(), totalLines = 0)
         }
-        val first = lines.first()
-        val delimiter = if (first.count { it == ';' } >= first.count { it == ',' }) ';' else ','
-        val headers = splitCsvLine(first, delimiter).map { it.trim() }
-        val samples = lines.drop(1).take(3).map { line -> splitCsvLine(line, delimiter).map { it.trim() } }
+        val candidate = lines.take(101).mapIndexedNotNull { index, line ->
+            checkCancellation()
+            val semicolon = splitCsvLine(line, ';')
+            val comma = splitCsvLine(line, ',')
+            val delimiter = if (semicolon.size >= comma.size) ';' else ','
+            val columns = if (delimiter == ';') semicolon else comma
+            if (columns.size >= 3) Triple(index, delimiter, columns) else null
+        }.firstOrNull()
+        val skip = candidate?.first ?: 0
+        val delimiter = candidate?.second ?: ';'
+        val headers = (candidate?.third ?: splitCsvLine(lines.first(), delimiter)).map { it.trim() }
+        val samples = lines.drop(skip + 1).take(3).map { line -> splitCsvLine(line, delimiter).map { it.trim() } }
         return CsvInspection(
             delimiter = delimiter,
             headers = headers,
             sampleRows = samples,
-            totalLines = (lines.size - 1).coerceAtLeast(0),
+            totalLines = (lines.size - skip - 1).coerceAtLeast(0),
+            suggestedSkipRows = skip,
         )
     }
 
@@ -66,12 +73,10 @@ object CsvParser {
         content: String,
         mapping: CsvImportMapping,
         defaultZoneOffsetMinutes: Int = -180,
+        checkCancellation: () -> Unit = {},
     ): CsvParseResult {
-        val rawLines = content
-            .removePrefix("\uFEFF")
-            .split(Regex("\\r?\\n"))
-            .drop(mapping.skipRows)
-            .filter { it.isNotBlank() }
+        require(mapping.skipRows in 0..100) { "Informe entre 0 e 100 linhas iniciais para ignorar." }
+        val rawLines = records(content, checkCancellation).drop(mapping.skipRows).filter { it.isNotBlank() }
 
         if (rawLines.isEmpty()) {
             return CsvParseResult(headers = emptyList(), rows = emptyList(), skippedRows = 0)
@@ -89,7 +94,9 @@ object CsvParser {
         val rows = mutableListOf<ImportedTransactionRow>()
         var skipped = 0
 
+        require(dataLines.size <= ImportLimits.MAX_RECORDS) { ImportLimits.DESCRIPTION }
         for (line in dataLines) {
+            checkCancellation()
             val cols = splitCsvLine(line, mapping.delimiter)
             val dateRaw = cols.getOrNull(mapping.dateColumn)?.trim()
             val amountRaw = cols.getOrNull(mapping.amountColumn)?.trim()
@@ -103,7 +110,7 @@ object CsvParser {
             val epochMs = dateRaw?.let { parseDate(it, dateFormatter, zoneOffset, defaultZoneOffsetMinutes) }
             val signedCents = amountRaw?.let { parseAmountCents(it, mapping.decimalSeparator) }
 
-            if (epochMs == null || signedCents == null || signedCents == 0L) {
+            if (epochMs == null || signedCents == null || signedCents == 0L || signedCents == Long.MIN_VALUE) {
                 skipped++
                 continue
             }
@@ -136,6 +143,37 @@ object CsvParser {
         )
     }
 
+    /** RFC-4180 records may include quoted newlines; bound records before allocating columns. */
+    internal fun records(content: String, checkCancellation: () -> Unit = {}): List<String> {
+        require(content.length <= ImportLimits.MAX_BYTES) { ImportLimits.DESCRIPTION }
+        val input = content.removePrefix("\uFEFF")
+        val result = mutableListOf<String>()
+        val current = StringBuilder()
+        var quoted = false
+        var index = 0
+        while (index < input.length) {
+            if (index % 1024 == 0) checkCancellation()
+            val char = input[index]
+            if (char == '"') {
+                current.append(char)
+                if (quoted && index + 1 < input.length && input[index + 1] == '"') {
+                    current.append('"'); index++
+                } else quoted = !quoted
+            } else if ((char == '\n' || char == '\r') && !quoted) {
+                if (current.isNotBlank()) result.add(current.toString())
+                current.clear()
+                if (char == '\r' && index + 1 < input.length && input[index + 1] == '\n') index++
+                require(result.size <= ImportLimits.MAX_RECORDS + 101) { ImportLimits.DESCRIPTION }
+            } else current.append(char)
+            require(current.length <= ImportLimits.MAX_CSV_RECORD_CHARS) { "Uma linha CSV excede 64 mil caracteres. Exporte um arquivo menor." }
+            index++
+        }
+        require(!quoted) { "CSV com aspas sem fechamento. Exporte novamente o arquivo ou corrija as aspas." }
+        if (current.isNotBlank()) result.add(current.toString())
+        require(result.size <= ImportLimits.MAX_RECORDS + 101) { ImportLimits.DESCRIPTION }
+        return result
+    }
+
     internal fun splitCsvLine(line: String, delimiter: Char): List<String> {
         val result = mutableListOf<String>()
         val current = StringBuilder()
@@ -157,6 +195,7 @@ object CsvParser {
             }
             i++
         }
+        require(!inQuotes) { "CSV com aspas sem fechamento." }
         result.add(current.toString())
         return result
     }

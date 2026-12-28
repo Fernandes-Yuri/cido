@@ -73,8 +73,8 @@ import br.com.cido.ui.cofre.LocalTour
 import br.com.cido.ui.cofre.guideTarget
 import br.com.cido.ui.consultor.ConsultorScreen
 import br.com.cido.ui.consultor.MarketSubTab
-import br.com.cido.ui.contas.CsvImportReviewDialog
-import br.com.cido.ui.contas.OfxImportReviewDialog
+import br.com.cido.ui.contas.StatementImportDialogs
+import br.com.cido.ui.state.StatementImportPhase
 import br.com.cido.ui.extrato.ExtratoFilter
 import br.com.cido.ui.extrato.ExtratoScreen
 import br.com.cido.ui.extrato.ManualTransactionDialog
@@ -91,8 +91,6 @@ import br.com.cido.ui.state.CofreViewModel
 import br.com.cido.ui.state.ConsultorViewModel
 import br.com.cido.ui.state.ExtratoViewModel
 import br.com.cido.ui.state.MarketScannerViewModel
-import br.com.cido.ui.state.PendingCsvImport
-import br.com.cido.ui.state.PendingOfxImport
 import br.com.cido.ui.state.ResumoViewModel
 import br.com.cido.ui.state.SessionCoordinator
 import br.com.cido.ui.state.UiMessageBus
@@ -205,37 +203,13 @@ fun CidoAppRoot(
 
     var showFabMenu by remember { mutableStateOf(false) }
     var showManualDialog by rememberSaveable { mutableStateOf(false) }
-    var pendingOfxImport by remember { mutableStateOf<PendingOfxImport?>(null) }
-    var pendingCsvImport by remember { mutableStateOf<PendingCsvImport?>(null) }
-
-    val ofxLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val preview = sessionCoordinator.previewOfxFromUri(uri)
-                if (preview == null) {
-                    sessionCoordinator.showMessage("Não foi possível ler o arquivo OFX.")
-                } else {
-                    pendingOfxImport = preview
-                }
-            }
-        }
+    val statementImports = sessionCoordinator.statementImports
+    val statementImportState by statementImports.state.collectAsStateWithLifecycle()
+    val ofxLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { statementImports.select(it, "OFX") }
     }
-
-    val csvLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val preview = sessionCoordinator.previewCsvFromUri(uri)
-                if (preview == null) {
-                    sessionCoordinator.showMessage("Não foi possível ler o arquivo CSV.")
-                } else {
-                    pendingCsvImport = preview
-                }
-            }
-        }
+    val csvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { statementImports.select(it, "CSV") }
     }
 
     val receiptLauncher = rememberLauncherForActivityResult(
@@ -361,31 +335,9 @@ fun CidoAppRoot(
                     onLaunchReceipt = { receiptLauncher.launch(arrayOf("application/pdf", "image/*")) },
                 )
 
-                if (pendingOfxImport != null || pendingCsvImport != null) {
-                    val allAccounts by sessionCoordinator.allAccounts.collectAsStateWithLifecycle(initialValue = emptyList())
-                    pendingOfxImport?.let { preview ->
-                        OfxImportReviewDialog(
-                            preview = preview,
-                            activeAccounts = allAccounts.filterNot { it.isArchived },
-                            onDismiss = { pendingOfxImport = null },
-                            onConfirm = { accountId ->
-                                pendingOfxImport = null
-                                scope.launch { sessionCoordinator.commitOfxImport(preview, accountId) }
-                            },
-                        )
-                    }
-
-                    pendingCsvImport?.let { preview ->
-                        CsvImportReviewDialog(
-                            preview = preview,
-                            activeAccounts = allAccounts.filterNot { it.isArchived },
-                            onDismiss = { pendingCsvImport = null },
-                            onConfirm = { mapping, fallbackAccountId ->
-                                pendingCsvImport = null
-                                scope.launch { sessionCoordinator.commitCsvImport(preview, mapping, fallbackAccountId) }
-                            },
-                        )
-                    }
+                if (statementImportState.phase != StatementImportPhase.IDLE) {
+                    val accounts by sessionCoordinator.allAccounts.collectAsStateWithLifecycle(initialValue = emptyList())
+                    StatementImportDialogs(statementImports, statementImportState, accounts)
                 }
             }
         }

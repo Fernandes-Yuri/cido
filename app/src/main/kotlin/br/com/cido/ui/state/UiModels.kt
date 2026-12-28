@@ -31,11 +31,13 @@ data class PendingOfxImport(
     val parsed: OfxParseResult,
     val matchResult: AccountMatchResult,
     val suggestedAccountId: String?,
+    val encoding: String = "UTF-8",
 )
 
 data class PendingCsvImport(
     val rawContent: String,
     val inspection: CsvInspection,
+    val encoding: String = "UTF-8",
 )
 
 data class PriceHistoryContext(
