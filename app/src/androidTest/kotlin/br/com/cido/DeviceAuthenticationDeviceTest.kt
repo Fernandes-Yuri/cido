@@ -2,7 +2,6 @@ package br.com.cido
 
 import android.app.KeyguardManager
 import androidx.biometric.BiometricManager
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -78,6 +77,24 @@ class DeviceAuthenticationDeviceTest {
                     assertNull(session.authenticationRequest.value)
                 }
                 awaitLocked()
+                scenario.onActivity { activity ->
+                    val session = ViewModelProvider(activity)["prod-session", SessionCoordinator::class.java]
+                    var changes = 0
+                    session.requestAuthentication("Ação sintética de teste") { changes++ }
+                    val id = requireNotNull(session.authenticationRequest.value).id
+                    session.markAuthenticationStage(id, AuthenticationStage.CREDENTIAL)
+                    // Exercise the coordinator contract; this does not simulate a physical sensor.
+                    session.completeAuthentication(id, DeviceAuthenticationResult.Authenticated)
+                    session.completeAuthentication(id, DeviceAuthenticationResult.Authenticated)
+                    assertEquals(1, changes)
+                    assertEquals(false, session.isLocked.value)
+                }
+                scenario.recreate()
+                compose.waitForIdle()
+                scenario.onActivity { activity ->
+                    val session = ViewModelProvider(activity)["prod-session", SessionCoordinator::class.java]
+                    assertEquals(false, session.isLocked.value)
+                }
             }
         } finally {
             runBlocking { container.database.localProfileDao().upsert(original) }
