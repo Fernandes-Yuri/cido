@@ -353,4 +353,25 @@ class VaultCodecTest {
         assertEquals(1, header.kdf.parallelism)
         assertEquals("75d91a550ae20fcbc467ef5ce3072b0ae75e7b45b902d565ab658b544049df4f", header.payloadSha256Hex)
     }
+
+    @Test
+    fun `frozen v10 vault fixture exposes valid canonical v2 streaming header with production Argon2id params`() {
+        val dir = listOf(File("fixtures/vault"), File("../../fixtures/vault")).firstOrNull { it.isDirectory }
+            ?: error("Could not locate fixtures/vault directory from ${File(".").absolutePath}")
+        val vaultBytes = File(dir, "v10.vault").readBytes()
+
+        val header = VaultCodec(kdf = CountingFakeKdf()).inspectHeader(vaultBytes)
+        assertEquals(2, header.formatVersion)
+        assertEquals("1.7", header.appVersion)
+        assertEquals(10_700, header.appVersionCode)
+        assertEquals(10, header.schemaVersion)
+        assertEquals(VaultHeader.CIPHER_AES_256_GCM, header.cipher)
+        assertEquals(VaultHeader.PAYLOAD_ENCODING_SQLITE3_RAW, header.payloadEncoding)
+        assertEquals(65_536, header.chunkPlainSizeBytes)
+        assertEquals(495_616L, header.payloadPlainSizeBytes)
+        assertEquals(65_536, header.kdf.memoryKiB)
+        assertEquals(3, header.kdf.iterations)
+        assertEquals(1, header.kdf.parallelism)
+        assertEquals("8c2e236be45644e7d62098152021e1839c3e974062ab34e9018ad7d37350a3fa", header.payloadSha256Hex)
+    }
 }

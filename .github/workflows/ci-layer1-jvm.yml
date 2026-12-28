@@ -82,7 +82,36 @@ jobs:
             git diff-tree --check "$(git hash-object -t tree /dev/null)" HEAD -- ':!LICENSE' ':!gradlew' ':!gradlew.bat' ':!*.jar'
           fi
 
-          echo "All static guardrails passed."
+          echo "8. Checking appVersionName (two-segment) matches README.md..."
+          APP_VERSION=$(sed -nE 's/^appVersionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' gradle/libs.versions.toml | head -n 1)
+          if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::appVersionName '$APP_VERSION' must follow strict two-segment versioning (e.g. 1.7, 1.8)."
+            exit 1
+          fi
+          if ! grep -Fq "> **Status:** em validação na versão \`${APP_VERSION}\`." README.md; then
+            echo "::error::README.md status line must match appVersionName '\`${APP_VERSION}\`' in gradle/libs.versions.toml."
+            exit 1
+          fi
+
+          echo "9. Checking frozen .vault fixture exists for latest Room schema..."
+          SCHEMA_DIR="core/data/schemas/br.com.cido.core.data.local.CidoDatabase"
+          MAX_SCHEMA=$(find "$SCHEMA_DIR" -maxdepth 1 -type f -name '*.json' -printf '%f\n' | sed -E 's/\.json$//' | sort -n | tail -n 1)
+          if [[ ! "$MAX_SCHEMA" =~ ^[0-9]+$ ]] || [ "$MAX_SCHEMA" -lt 1 ]; then
+            echo "::error::Unable to determine MAX_SCHEMA in $SCHEMA_DIR."
+            exit 1
+          fi
+          if [ ! -s "fixtures/vault/v${MAX_SCHEMA}.vault" ]; then
+            echo "::error::Missing or empty frozen fixture fixtures/vault/v${MAX_SCHEMA}.vault for Room schema v${MAX_SCHEMA}."
+            exit 1
+          fi
+
+          echo "10. Checking release build configures native SYMBOL_TABLE..."
+          if ! grep -Eq 'debugSymbolLevel[[:space:]]*=[[:space:]]*"SYMBOL_TABLE"' app/build.gradle.kts; then
+            echo "::error::app/build.gradle.kts must configure debugSymbolLevel = \"SYMBOL_TABLE\" for release."
+            exit 1
+          fi
+
+          echo "All static guardrails passed (appVersion=${APP_VERSION}, maxSchema=${MAX_SCHEMA})."
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -110,6 +139,81 @@ jobs:
             :app:bundleRelease \
             --no-daemon --no-build-cache --stacktrace
 
+      - name: Verify native debug symbols in Release AAB
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - << 'PY'
+          import os, pathlib, subprocess, sys, tempfile, zipfile
+
+          aab = pathlib.Path("app/build/outputs/bundle/release/app-release.aab")
+          if not aab.is_file() or aab.stat().st_size == 0:
+              sys.exit(f"::error::Missing release AAB at {aab}")
+
+          print(f"Release AAB size: {aab.stat().st_size} bytes")
+
+          def elf_sections(path: pathlib.Path) -> tuple[bool, bool]:
+              out = subprocess.check_output(["readelf", "-S", "-W", str(path)], text=True, stderr=subprocess.STDOUT)
+              has_symtab = " .symtab " in out
+              has_debug = ".debug_" in out
+              return has_symtab, has_debug
+
+          with zipfile.ZipFile(aab) as zf, tempfile.TemporaryDirectory() as td:
+              names = set(zf.namelist())
+              proguard = "BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map"
+              if proguard not in names:
+                  sys.exit(f"::error::Missing {proguard} in release AAB")
+              print(f"Verified {proguard} is bundled.")
+
+              sym_entries = sorted(
+                  n for n in names
+                  if n.startswith("BUNDLE-METADATA/com.android.tools.build.debugsymbols/")
+                  and (n.endswith(".so.sym") or n.endswith(".so.dbg"))
+              )
+              print(f"Bundled debugsymbol entries: {len(sym_entries)}")
+              for e in sym_entries:
+                  print(f"  - {e}")
+
+              # 1) Verify every packaged .so inside base/lib/ is stripped (no .symtab/.debug_ bloat).
+              unstripped_packaged = []
+              packaged_sos = sorted(n for n in names if n.startswith("base/lib/") and n.endswith(".so"))
+              print(f"Packaged .so files in base/lib/: {len(packaged_sos)}")
+              tmp_dir = pathlib.Path(td)
+              for entry in packaged_sos:
+                  out_path = tmp_dir / entry.replace("/", "_")
+                  out_path.write_bytes(zf.read(entry))
+                  has_symtab, has_debug = elf_sections(out_path)
+                  if has_symtab or has_debug:
+                      unstripped_packaged.append(f"{entry} (symtab={has_symtab}, debug={has_debug})")
+              if unstripped_packaged:
+                  sys.exit("::error::Unstripped .so packaged inside release AAB:\n" + "\n".join(unstripped_packaged))
+
+              # 2) Verify every input .so in merged_native_libs/release that carries .symtab/.debug_
+              #    has a matching symbol entry under BUNDLE-METADATA/com.android.tools.build.debugsymbols/.
+              merged_root = pathlib.Path("app/build/intermediates/merged_native_libs/release")
+              input_with_syms = []
+              missing_symbols = []
+              if merged_root.is_dir():
+                  for so_file in sorted(merged_root.rglob("*.so")):
+                      has_symtab, has_debug = elf_sections(so_file)
+                      if has_symtab or has_debug:
+                          abi = so_file.parent.name
+                          so_name = so_file.name
+                          input_with_syms.append(f"{abi}/{so_name}")
+                          expected_prefix = f"BUNDLE-METADATA/com.android.tools.build.debugsymbols/{abi}/{so_name}."
+                          if not any(e.startswith(expected_prefix) for e in sym_entries):
+                              missing_symbols.append(f"{abi}/{so_name}")
+              if missing_symbols:
+                  sys.exit(
+                      "::error::Input .so files had symbols but are missing from BUNDLE-METADATA/com.android.tools.build.debugsymbols/:\n"
+                      + "\n".join(missing_symbols)
+                  )
+              if not input_with_syms:
+                  print("All input third-party .so libraries arrived pre-stripped from Maven (0 unstripped inputs; 0 unstripped outputs).")
+              else:
+                  print(f"Verified symbols bundled for all {len(input_with_syms)} unstripped input .so libraries.")
+          PY
+
       - name: Upload Room exported schemas artifact
         if: always()
         uses: actions/upload-artifact@v7
@@ -130,17 +234,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for SCHEMA_FILE in \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/1.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/2.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/3.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/4.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/5.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/6.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/7.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/8.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/9.json" \
-            "core/data/schemas/br.com.cido.core.data.local.CidoDatabase/10.json"; do
+          SCHEMA_DIR="core/data/schemas/br.com.cido.core.data.local.CidoDatabase"
+          MAX_SCHEMA=$(find "$SCHEMA_DIR" -maxdepth 1 -type f -name '*.json' -printf '%f\n' | sed -E 's/\.json$//' | sort -n | tail -n 1)
+          for v in $(seq 1 "$MAX_SCHEMA"); do
+            SCHEMA_FILE="${SCHEMA_DIR}/${v}.json"
             if [ ! -f "$SCHEMA_FILE" ]; then
               echo "::error::Missing versioned Room schema file: $SCHEMA_FILE"
               exit 1
@@ -152,4 +249,4 @@ jobs:
             git diff core/data/schemas
             exit 1
           fi
-          echo "Room schema check passed: all versioned schemas (1.json..10.json) are up to date."
+          echo "Room schema check passed: all versioned schemas (1.json..${MAX_SCHEMA}.json) are up to date."

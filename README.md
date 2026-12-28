@@ -2,7 +2,7 @@
 
 Aplicativo Android nativo de **Finanças Pessoais 100% on-device (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, login remoto ou servidores próprios.
 
-> **Status:** em validação na versão `1.5`.
+> **Status:** em validação na versão `1.7`.
 
 ## Princípios
 
@@ -23,7 +23,7 @@ Para habilitar o backup opcional **zero-knowledge** na pasta privada `appDataFol
    - **SHA-1 certificate fingerprint:** impressão digital da sua keystore de `debug` ou `release` (`keytool -list -v -keystore ...`).
 4. **Nunca** comite `google-services.json`, keystores (`.jks`), senhas ou tokens no repositório.
 
-O arquivo enviado é exatamente o mesmo snapshot `.vault` v1 cifrado no aparelho (Argon2id + AES-256-GCM). O token OAuth permanece apenas em memória durante a sessão.
+O arquivo enviado é exatamente o mesmo snapshot `.vault` v2 cifrado em streaming no aparelho (Argon2id + AES-256-GCM, com leitura retroativa de `v1`). O token OAuth permanece apenas em memória durante a sessão.
 
 ## Contribuindo
 
