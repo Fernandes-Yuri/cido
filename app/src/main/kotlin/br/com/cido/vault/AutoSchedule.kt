@@ -7,6 +7,12 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
 import androidx.work.Constraints
+import androidx.work.BackoffPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.workDataOf
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
@@ -53,7 +59,7 @@ object AutoSchedule {
 
     fun read(context: Context): Schedule = with(prefs(context)) {
         Schedule(
-            Frequency.valueOf(getString("frequency", null) ?: "OFF"),
+            runCatching { Frequency.valueOf(getString("frequency", null) ?: "OFF") }.getOrDefault(Frequency.OFF),
             getBoolean("drive", false),
             getString("folder", null),
             getBoolean("wifi", true),
@@ -79,6 +85,7 @@ object AutoSchedule {
         } finally {
             release(context, folder)
             WorkManager.getInstance(context).cancelUniqueWork(NAME).result.get()
+            WorkManager.getInstance(context).cancelUniqueWork("$NAME-retry").result.get()
         }
     }
 
@@ -114,20 +121,15 @@ object AutoSchedule {
             throw error
         }
         try {
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(when {
-                    plan.wifi -> NetworkType.CONNECTED
-                    plan.drive && plan.folder == null -> NetworkType.CONNECTED
-                    else -> NetworkType.NOT_REQUIRED
-                })
-                .setRequiresCharging(plan.charging)
-                .build()
             val request = PeriodicWorkRequestBuilder<AutoBackupWorker>(1, TimeUnit.DAYS)
-                .setInitialDelay(15, TimeUnit.MINUTES).setConstraints(constraints).build()
+                .setInitialDelay(15, TimeUnit.MINUTES)
+                .setConstraints(constraints(plan))
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES).build()
             check(prefs(context).edit().clear().putString("frequency", plan.frequency.name)
                 .putBoolean("drive", plan.drive).putString("folder", plan.folder)
                 .putBoolean("wifi", plan.wifi).putBoolean("charging", plan.charging)
                 .putString("id", request.id.toString()).commit())
+            WorkManager.getInstance(context).cancelUniqueWork("$NAME-retry").result.get()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 NAME, ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE, request,
             ).result.get()
@@ -143,7 +145,7 @@ object AutoSchedule {
         val config = prefs(context)
         if (config.getString("id", null) != id) return null
         val plan = read(context)
-        if (!plan.frequency.due(config.getString("last", null)?.let { LocalDate.parse(it) }, today)) return null
+        if (destinations(plan).none { state(context, it).let { s -> s.due(plan.frequency, today) || s.cleanupPending } }) return null
         val blob = file(context).readFully()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, keys().getKey(NAME, null), GCMParameterSpec(128, blob.copyOf(12)))
@@ -159,12 +161,85 @@ object AutoSchedule {
         }
     }
 
-    @Synchronized
-    fun finish(context: Context, id: String, today: LocalDate, status: String): Boolean {
-        val config = prefs(context)
-        return config.getString("id", null) == id &&
-            config.edit().putString("last", today.toString()).putString("status", status).commit()
+    const val SCHEDULE_ID = "schedule_id"
+
+    fun destinations(plan: Schedule) = buildList {
+        if (plan.folder != null) add(AutomaticDestination.LOCAL)
+        if (plan.drive) add(AutomaticDestination.DRIVE)
     }
 
-    fun status(context: Context): String? = prefs(context).getString("status", null)
+    private fun constraints(plan: Schedule) = Constraints.Builder()
+        .setRequiredNetworkType(when {
+            plan.folder != null || !plan.drive -> NetworkType.NOT_REQUIRED
+            plan.wifi -> NetworkType.UNMETERED
+            else -> NetworkType.CONNECTED
+        }).setRequiresCharging(plan.charging).build()
+
+    fun isCurrent(context: Context, id: String) = prefs(context).getString("id", null) == id
+
+    fun state(context: Context, target: AutomaticDestination): AutomaticBackupState = with(prefs(context)) {
+        fun date(key: String) = getString("${target.name}_$key", null)?.let {
+            runCatching { LocalDate.parse(it) }.getOrNull()
+        }
+        AutomaticBackupState(
+            lastAttempt = date("attempt"), lastSuccess = date("success"),
+            problem = getString("${target.name}_problem", null)?.let { raw ->
+                runCatching { BackupProblem.valueOf(raw) }.getOrNull()
+            },
+            cleanupPending = getBoolean("${target.name}_cleanup", false),
+        )
+    }
+
+    @Synchronized
+    fun record(context: Context, id: String, target: AutomaticDestination, state: AutomaticBackupState) {
+        if (!isCurrent(context, id)) throw kotlinx.coroutines.CancellationException("Agendamento substituído.")
+        check(prefs(context).edit()
+            .putString("${target.name}_attempt", state.lastAttempt?.toString())
+            .putString("${target.name}_success", state.lastSuccess?.toString())
+            .putString("${target.name}_problem", state.problem?.name)
+            .putBoolean("${target.name}_cleanup", state.cleanupPending).commit())
+    }
+
+    @Synchronized
+    fun claimNotice(context: Context, id: String, today: LocalDate): Boolean {
+        val config = prefs(context)
+        if (!isCurrent(context, id) || config.getString("notice", null) == today.toString()) return false
+        return config.edit().putString("notice", today.toString()).commit()
+    }
+
+    @Synchronized
+    fun retryNow(context: Context) {
+        val plan = read(context)
+        val id = prefs(context).getString("id", null) ?: return
+        if (plan.frequency == Frequency.OFF) return
+        val request = OneTimeWorkRequestBuilder<AutoBackupWorker>()
+            .setInputData(workDataOf(SCHEDULE_ID to id))
+            .setConstraints(constraints(plan))
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.MINUTES).build()
+        WorkManager.getInstance(context).enqueueUniqueWork("$NAME-retry", ExistingWorkPolicy.KEEP, request)
+    }
+
+    fun status(context: Context): String? {
+        val targets = destinations(read(context))
+        if (targets.isEmpty()) return null
+        return targets.joinToString("\n") { target ->
+            val s = state(context, target)
+            buildString {
+                append("${target.label} · Última cópia concluída: ${s.lastSuccess ?: "nenhuma"}")
+                s.lastAttempt?.let { append(" · Última tentativa: $it") }
+                if (s.cleanupPending) append(" · Limpeza de cópias antigas pendente")
+                s.problem?.let { append(" · ${it.message}") }
+            }
+        }
+    }
+
+    fun observeStatus(context: Context) = callbackFlow {
+        val config = prefs(context)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            trySend(status(context))
+        }
+        config.registerOnSharedPreferenceChangeListener(listener)
+        trySend(status(context))
+        awaitClose { config.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
 }

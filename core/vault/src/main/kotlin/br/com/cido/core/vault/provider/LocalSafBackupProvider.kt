@@ -10,6 +10,8 @@ import java.io.InputStream
 import java.io.OutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 
 /**
  * Storage Access Framework (SAF) implementation of [BackupProvider].
@@ -31,16 +33,32 @@ class LocalSafBackupProvider(
     ): BackupWriteResult = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val destUri = targetDocumentUri ?: createDocumentInTree(suggestedName)
-        val bytesWritten = resolver.openOutputStream(destUri, "wt")?.use { output ->
-            sourceStream.copyTo(output)
-        } ?: throw IOException("Não foi possível abrir destino SAF para escrita: $destUri")
-
-        val resolvedName = queryDisplayName(destUri) ?: suggestedName
-        BackupWriteResult(
-            uriString = destUri.toString(),
-            fileName = resolvedName,
-            byteSize = bytesWritten,
-        )
+        var complete = false
+        try {
+            val bytesWritten = resolver.openOutputStream(destUri, "wt")?.use { output ->
+                val buffer = ByteArray(65_536)
+                var total = 0L
+                while (true) {
+                    coroutineContext.ensureActive()
+                    val count = sourceStream.read(buffer)
+                    if (count < 0) break
+                    output.write(buffer, 0, count)
+                    total += count
+                }
+                total
+            } ?: throw IOException("Não foi possível abrir destino SAF para escrita.")
+            coroutineContext.ensureActive()
+            BackupWriteResult(
+                uriString = destUri.toString(),
+                fileName = queryDisplayName(destUri) ?: suggestedName,
+                byteSize = bytesWritten,
+            ).also { complete = true }
+        } finally {
+            // Only remove a document created by this operation, never a user-supplied URI.
+            if (!complete && targetDocumentUri == null) {
+                runCatching { DocumentsContract.deleteDocument(resolver, destUri) }
+            }
+        }
     }
 
     override suspend fun listAvailable(): List<BackupRemoteRef> = withContext(Dispatchers.IO) {

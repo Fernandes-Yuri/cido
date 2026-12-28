@@ -32,6 +32,7 @@ import br.com.cido.core.designsystem.theme.CidoTextStyles
 import br.com.cido.core.designsystem.theme.CidoTheme
 import br.com.cido.core.vault.format.VaultPasswordPolicy
 import br.com.cido.ui.state.CofreViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.cido.vault.AutoSchedule
 import br.com.cido.vault.Frequency
 import br.com.cido.vault.Schedule
@@ -135,6 +136,8 @@ internal fun CofreHelp(label: String, details: String) {
 internal fun AutoBackupSettings(viewModel: CofreViewModel, connected: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val backupStatus by remember(context) { AutoSchedule.observeStatus(context) }
+        .collectAsStateWithLifecycle(initialValue = AutoSchedule.status(context))
     var active by remember { mutableStateOf(AutoSchedule.read(context)) }
     var plan by remember { mutableStateOf(active) }
     var askPassword by remember { mutableStateOf(false) }
@@ -157,7 +160,7 @@ internal fun AutoBackupSettings(viewModel: CofreViewModel, connected: Boolean) {
                 }
                 active = next
                 plan = next
-                if (next.drive && android.os.Build.VERSION.SDK_INT >= 33) {
+                if (next.frequency != Frequency.OFF && android.os.Build.VERSION.SDK_INT >= 33) {
                     notifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                 }
             } catch (_: Exception) {
@@ -172,7 +175,13 @@ internal fun AutoBackupSettings(viewModel: CofreViewModel, connected: Boolean) {
 
     Column(Modifier.padding(CidoSpacing.md), verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
         Text("Backup automático · ${active.frequency.label}", style = CidoTextStyles.title)
-        AutoSchedule.status(context)?.let { Text(it, style = CidoTextStyles.label) }
+        backupStatus?.let { Text(it, style = CidoTextStyles.label) }
+        if (active.frequency != Frequency.OFF) {
+            TextButton(enabled = !saving, onClick = {
+                AutoSchedule.retryNow(context)
+                viewModel.showMessage("Nova tentativa agendada para os destinos pendentes.")
+            }) { Text("Tentar destinos pendentes") }
+        }
         Frequency.entries.forEach { frequency ->
             TextButton(
                 enabled = !saving,
