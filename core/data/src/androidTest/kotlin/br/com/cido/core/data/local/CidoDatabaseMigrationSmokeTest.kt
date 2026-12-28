@@ -3,6 +3,7 @@ package br.com.cido.core.data.local
 import br.com.cido.core.data.repository.PurchaseEditor
 import br.com.cido.core.data.repository.PurchaseEdit
 import br.com.cido.core.domain.receipt.FullReceiptItemParser
+import br.com.cido.core.data.catalog.BrEanSeedIndex
 import br.com.cido.core.data.local.entity.CatalogProductEntity
 import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
 import br.com.cido.core.data.local.entity.StoreProductCodeEntity
@@ -227,6 +228,63 @@ class CidoDatabaseMigrationSmokeTest {
                 assertTrue(dao.offersFor("a").single().wasPurchased)
                 assertNull(finish())
                 assertTrue(runCatching { editor.undo(removed) }.isFailure)
+            } finally {
+                db.close()
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
+    fun copyOnUseEanSeed_keepsInitialDbEmpty_andHandlesSameEanShrinkflation() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "cido-copy-on-use-ean.db"
+        context.deleteDatabase(name)
+        val baseTime = 1_766_950_000_000L
+        try {
+            val db = CidoDatabaseFactory.open(context, testPassphrase.copyOf(), name)
+            try {
+                CidoInitialSeeder.seedIfNeeded(db, nowEpochMs = baseTime)
+                val seedCatalog = BrEanSeedIndex.fromContextAssets(context)
+                val repo = CidoRepository(db)
+
+                // Looking up offline seed does NOT bloat SQLCipher catalog_products.
+                assertEquals(0, db.catalogDao().countProducts())
+                val seedHit = requireNotNull(seedCatalog.lookupByCode("7896005800027"))
+                assertEquals("3 Corações", seedHit.brandDisplay)
+                assertEquals(250_000L, seedHit.massMg)
+                assertEquals(0, db.catalogDao().countProducts())
+
+                // First real use materializes exactly 1 row (copy-on-use).
+                val first = requireNotNull(
+                    repo.resolveOrMaterializeByEan(
+                        rawEanOrGtin = "7896005800027",
+                        eanSeedCatalog = seedCatalog,
+                        nowEpochMs = baseTime,
+                    ),
+                )
+                assertEquals("7896005800027", first.eanGtin)
+                assertEquals(250_000L, first.massMg)
+                assertEquals(1, db.catalogDao().countProducts())
+
+                // Same EAN with smaller observed physical measure (shrinkflation 250g -> 200g):
+                // old 250g row keeps history with eanGtin detached; new 200g row owns eanGtin.
+                val shrunk = requireNotNull(
+                    repo.resolveOrMaterializeByEan(
+                        rawEanOrGtin = "7896005800027",
+                        eanSeedCatalog = seedCatalog,
+                        observedLabel = "Café Torrado e Moído 200g",
+                        nowEpochMs = baseTime + 1_000L,
+                    ),
+                )
+                assertEquals(2, db.catalogDao().countProducts())
+                assertEquals("7896005800027", shrunk.eanGtin)
+                assertEquals(200_000L, shrunk.massMg)
+                assertEquals(shrunk.id, db.catalogDao().findByEanGtin("7896005800027")?.id)
+                val oldRow = requireNotNull(db.catalogDao().product(first.canonicalKey))
+                assertNull(oldRow.eanGtin)
+                assertEquals(250_000L, oldRow.massMg)
             } finally {
                 db.close()
             }

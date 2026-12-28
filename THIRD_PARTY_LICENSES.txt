@@ -1,0 +1,44 @@
+THIRD-PARTY LICENSES AND DATA ATTRIBUTIONS
+===========================================
+
+Cido is licensed under the Apache License, Version 2.0.
+This file documents third-party open data and core open-source components
+included in the application.
+
+------------------------------------------------------------------------
+1. Offline Brazilian Barcode Seed Index (`br_ean_seed.bin`)
+------------------------------------------------------------------------
+The read-only offline barcode index shipped in `:core:data`
+(`core/data/src/main/assets/br_ean_seed.bin`) is a sanitized, compacted
+derivative subset of Brazilian GTINs (GS1 prefixes `789` / `790`)
+containing product titles, brand names, and normalized physical measures
+from:
+
+- Open Food Facts (https://br.openfoodfacts.org/)
+- Open Beauty Facts (https://world.openbeautyfacts.org/)
+- Open Products Facts (https://world.openproductsfacts.org/)
+
+License: Open Database License (ODbL) v1.0
+  https://opendatacommons.org/licenses/odbl/1-0/
+Database Contents: Database Contents License (DbCL) v1.0
+  https://opendatacommons.org/licenses/dbcl/1-0/
+
+Notice: All lookups against `br_ean_seed.bin` happen 100% locally on the
+user's device with zero outbound network queries or telemetry.
+
+------------------------------------------------------------------------
+2. Core Open-Source Software Notices
+------------------------------------------------------------------------
+- AndroidX (Compose, Room, Lifecycle, WorkManager, Biometric, CameraX,
+  SQLite, Security) — Apache License 2.0
+- Kotlin Standard Library, Coroutines, kotlinx.serialization —
+  Apache License 2.0
+- Material Components / Material Icons — Apache License 2.0
+- SQLCipher for Android (`net.zetetic:sqlcipher-android`) —
+  BSD-3-Clause License (Zetetic LLC)
+- argon2kt (`com.lambdapioneer.argon2kt`) — MIT License /
+  Argon2 reference implementation (CC0 / Apache 2.0)
+- Google ML Kit On-Device Text Recognition & Barcode Scanning —
+  Google APIs Terms of Service / ML Kit on-device SDK
+- Retrofit / OkHttp (used only when user explicitly opts in to Google
+  Drive backup or BYOK AI) — Apache License 2.0

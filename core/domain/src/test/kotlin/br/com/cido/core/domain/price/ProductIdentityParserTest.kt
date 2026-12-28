@@ -311,4 +311,35 @@ class ProductIdentityParserTest {
         assertNotNull(parsed.leadingRootToken)
         assertEquals(300_000L, parsed.measureSignature.massMg)
     }
+
+    @Test
+    fun `ambiguous short brands avoid false positives in everyday Portuguese phrases`() {
+        listOf(
+            "Pao do dia",
+            "Prato do dia",
+            "Azeite extra virgem 500ml",
+            "Cafe extra forte 500g",
+            "Limpeza extra",
+            "Iogurte natural receita original 170g",
+            "Bolo da dona clara",
+            "Lider de vendas",
+        ).forEach { phrase ->
+            val parsed = ProductIdentityParser.parse(phrase)
+            assertNull("Expected null brand for '$phrase', got '${parsed.brandNorm}'", parsed.brandNorm)
+        }
+    }
+
+    @Test
+    fun `ambiguous short brands match when brand or product context is explicit`() {
+        assertEquals("dia", ProductIdentityParser.parse("Leite UHT integral Dia 1L").brandNorm)
+        assertEquals("dia", ProductIdentityParser.parse("Oferta do dia leite Dia 1L").brandNorm)
+        assertEquals("extra", ProductIdentityParser.parse("Arroz tipo 1 marca Extra 5kg").brandNorm)
+        assertEquals("original", ProductIdentityParser.parse("Cerveja Original 600ml").brandNorm)
+        assertEquals("dona benta", ProductIdentityParser.parse("Farinha de trigo Dona Benta 1kg").brandNorm)
+        assertEquals("lider", ProductIdentityParser.parse("Leite UHT integral Lider 1L").brandNorm)
+        assertEquals(
+            "extra",
+            ProductIdentityParser.parse("Arroz tipo 1 5kg", explicitBrand = "Extra").brandNorm,
+        )
+    }
 }

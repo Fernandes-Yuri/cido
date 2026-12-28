@@ -1,12 +1,16 @@
 package br.com.cido.di
 
 import android.content.Context
+import br.com.cido.core.data.catalog.AssetPdvLexiconLoader
+import br.com.cido.core.data.catalog.BrEanSeedIndex
 import br.com.cido.core.data.local.CidoDatabase
 import br.com.cido.core.data.local.CidoDatabaseFactory
 import br.com.cido.core.data.local.DatabaseMaintenanceLock
 import br.com.cido.core.data.repository.CidoRepository
 import br.com.cido.core.data.security.SqlCipherKeyManager
 import br.com.cido.core.domain.model.SecurityDefaults
+import br.com.cido.core.domain.price.EanSeedCatalog
+import br.com.cido.core.domain.price.PdvLexicon
 import br.com.cido.core.domain.rules.HornClauseRuleEngine
 import br.com.cido.core.domain.rules.RuleEngine
 import br.com.cido.core.domain.time.ClockProvider
@@ -32,6 +36,10 @@ interface AppContainer {
     val clockProvider: ClockProvider
     val maintenanceLock: DatabaseMaintenanceLock
     val vaultBackupManager: VaultBackupManager
+    val eanSeedCatalog: EanSeedCatalog
+        get() = EanSeedCatalog.EMPTY
+    val pdvLexicon: PdvLexicon
+        get() = PdvLexicon.EMPTY
     val databaseGeneration: StateFlow<Int>
 
     val database: CidoDatabase
@@ -57,6 +65,14 @@ class DefaultAppContainer(
 
     override val vaultBackupManager: VaultBackupManager by lazy {
         VaultBackupManager(applicationContext)
+    }
+
+    override val eanSeedCatalog: EanSeedCatalog by lazy {
+        BrEanSeedIndex.fromContextAssets(applicationContext)
+    }
+
+    override val pdvLexicon: PdvLexicon by lazy {
+        AssetPdvLexiconLoader.loadFromContextAssets(applicationContext)
     }
 
     private val _databaseGeneration = MutableStateFlow(0)

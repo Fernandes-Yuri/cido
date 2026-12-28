@@ -63,6 +63,45 @@ object BrazilianBrandLexicon {
         "bompreco", "extra", "atacadao", "assai",
     )
 
+    private val AMBIGUOUS_SHORT_BRANDS: Set<String> = setOf(
+        "dia",
+        "extra",
+        "original",
+        "dona",
+        "lider",
+    )
+
+    private val EXPLICIT_BRAND_PRECEDERS: Set<String> = setOf(
+        "marca",
+        "mercado",
+        "supermercado",
+        "hipermercado",
+        "rede",
+        "loja",
+    )
+
+    private val DIA_BAD_PRECEDERS: Set<String> = setOf(
+        "do", "da", "de", "no", "na", "todo", "cada", "bom", "boa", "por", "oferta", "pao", "prato", "sopa",
+    )
+
+    private val LIDER_BAD_FOLLOWERS: Set<String> = setOf("de", "em", "do", "da", "no", "na", "nos", "nas")
+    private val LIDER_BAD_PRECEDERS: Set<String> = setOf("o", "a", "preco", "como")
+
+    private val LIDER_PRODUCT_CONTEXT: Set<String> = setOf(
+        "leite", "lt", "creme", "queijo", "qjo", "manteiga", "achocolatado",
+        "bebida", "cafe", "arroz", "feijao", "iogurte", "requeijao", "condensado",
+    )
+
+    private val BEER_CONTEXT_TOKENS: Set<String> = setOf(
+        "cerveja", "cerv", "chopp", "chope", "pilsen", "malte", "antarctica", "lata", "long", "neck",
+    )
+
+    private val PRODUCT_STOPWORDS: Set<String> = setOf(
+        "do", "da", "de", "dos", "das", "no", "na", "a", "o", "e", "em", "por", "para",
+        "com", "sem", "un", "kg", "g", "ml", "l", "lt", "oferta", "promo", "promocao",
+        "hoje", "todo", "cada", "bom", "boa", "dia", "marca",
+    )
+
     data class BrandMatch(
         val rawSpan: String,
         val normalizedBrand: String,
@@ -82,6 +121,9 @@ object BrazilianBrandLexicon {
     /**
      * Finds the longest known brand phrase inside [normalizedText] respecting word boundaries.
      * User-learned brands are merged dynamically on top of the built-in Brazilian lexicon.
+     * Ambiguous short brands (`dia`, `extra`, `original`, `dona`, `lider`) require valid
+     * brand/product context so phrases like `"pao do dia"` or `"azeite extra virgem"` never
+     * produce false-positive brand matches.
      */
     fun findBrandInNormalizedText(
         normalizedText: String,
@@ -102,23 +144,66 @@ object BrazilianBrandLexicon {
             .distinct()
             .sortedByDescending { it.length }
 
+        val tokens = normalizedText.split(' ').filter { it.isNotEmpty() }
+
         for (brand in candidates) {
-            val idx = findWholePhraseIndex(normalizedText, brand)
-            if (idx >= 0) {
+            var searchFrom = 0
+            while (searchFrom <= normalizedText.length - brand.length) {
+                val idx = findWholePhraseIndex(normalizedText, brand, startFrom = searchFrom)
+                if (idx < 0) break
                 val end = idx + brand.length
-                return BrandMatch(
-                    rawSpan = normalizedText.substring(idx, end),
-                    normalizedBrand = brand,
-                    startIndex = idx,
-                    endIndex = end,
-                )
+                val isValid = brand !in AMBIGUOUS_SHORT_BRANDS ||
+                    isAmbiguousShortBrandValidInContext(brand, normalizedText, tokens, idx, end)
+                if (isValid) {
+                    return BrandMatch(
+                        rawSpan = normalizedText.substring(idx, end),
+                        normalizedBrand = brand,
+                        startIndex = idx,
+                        endIndex = end,
+                    )
+                }
+                searchFrom = idx + 1
             }
         }
         return null
     }
 
-    private fun findWholePhraseIndex(haystack: String, needle: String): Int {
-        var searchFrom = 0
+    private fun isAmbiguousShortBrandValidInContext(
+        brand: String,
+        normalizedText: String,
+        allTokens: List<String>,
+        startIdx: Int,
+        endIdx: Int,
+    ): Boolean {
+        val before = normalizedText.substring(0, startIdx).trim().split(' ').filter { it.isNotEmpty() }
+        val after = normalizedText.substring(endIdx).trim().split(' ').filter { it.isNotEmpty() }
+        val prev = before.lastOrNull()
+        val next = after.firstOrNull()
+
+        if (prev != null && prev in EXPLICIT_BRAND_PRECEDERS) {
+            return true
+        }
+
+        return when (brand) {
+            "dia" -> {
+                if (prev != null && prev in DIA_BAD_PRECEDERS) return false
+                if (next == "a") return false
+                allTokens.any { it.length >= 3 && it !in PRODUCT_STOPWORDS && !it.all(Char::isDigit) }
+            }
+            "extra" -> false // Allowed only with explicit brand/store markers checked above.
+            "original" -> allTokens.any { it in BEER_CONTEXT_TOKENS }
+            "dona" -> false // Multi-word brands ("dona benta", "dona maria") match earlier by length.
+            "lider" -> {
+                if (prev != null && prev in LIDER_BAD_PRECEDERS) return false
+                if (next != null && next in LIDER_BAD_FOLLOWERS) return false
+                allTokens.any { it in LIDER_PRODUCT_CONTEXT }
+            }
+            else -> true
+        }
+    }
+
+    private fun findWholePhraseIndex(haystack: String, needle: String, startFrom: Int = 0): Int {
+        var searchFrom = startFrom
         while (searchFrom <= haystack.length - needle.length) {
             val idx = haystack.indexOf(needle, startIndex = searchFrom)
             if (idx < 0) return -1
