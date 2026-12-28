@@ -6,7 +6,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -41,44 +41,42 @@ class DatabaseMaintenanceLockTest {
         val lock = DatabaseMaintenanceLock()
         val readerEntered = CompletableDeferred<Unit>()
         val releaseReader = CompletableDeferred<Unit>()
-        val writerEntered = AtomicBoolean(false)
-        val writerDone = CompletableDeferred<Unit>()
-        val lateReaderEnteredBeforeWriterDone = AtomicBoolean(false)
+        val writerEntered = CompletableDeferred<Unit>()
+        val releaseWriter = CompletableDeferred<Unit>()
+        val writerBodyFinished = AtomicBoolean(false)
+        val lateReaderEntered = AtomicBoolean(false)
 
-        val reader1 = launch(Dispatchers.Default) {
+        val reader1 = launch(start = CoroutineStart.UNDISPATCHED) {
             lock.withSharedAccess {
                 readerEntered.complete(Unit)
                 releaseReader.await()
             }
         }
         readerEntered.await()
-
-        val writer = launch(Dispatchers.Default) {
+        // UNDISPATCHED runs until lock acquisition suspends: the writer is queued before reader2.
+        val writer = launch(start = CoroutineStart.UNDISPATCHED) {
             lock.withExclusiveMaintenance {
-                writerEntered.set(true)
-                delay(40)
+                writerEntered.complete(Unit)
+                releaseWriter.await()
+                writerBodyFinished.set(true)
             }
-            writerDone.complete(Unit)
         }
-        delay(20)
-        assertFalse("Writer must wait for active reader", writerEntered.get())
-
-        val reader2 = launch(Dispatchers.Default) {
+        assertFalse("Writer must wait for active reader", writerEntered.isCompleted)
+        val reader2 = launch(start = CoroutineStart.UNDISPATCHED) {
             lock.withSharedAccess {
-                if (!writerDone.isCompleted) {
-                    lateReaderEnteredBeforeWriterDone.set(true)
-                }
+                assertTrue("Reader cannot overlap the exclusive body", writerBodyFinished.get())
+                lateReaderEntered.set(true)
             }
         }
-        delay(20)
+        assertFalse(lateReaderEntered.get())
         releaseReader.complete(Unit)
-
+        writerEntered.await()
+        assertFalse("Reader must wait while the writer owns the lock", lateReaderEntered.get())
+        releaseWriter.complete(Unit)
         reader1.join()
         writer.join()
         reader2.join()
-
-        assertTrue(writerEntered.get())
-        assertFalse("New reader must not bypass queued/active writer", lateReaderEnteredBeforeWriterDone.get())
+        assertTrue(lateReaderEntered.get())
     }
 
     @Test

@@ -28,6 +28,17 @@ class AutoScheduleDeviceTest {
             val restored = requireNotNull(AutoSchedule.unlock(context, first, LocalDate.now())).second
             assertArrayEquals(sample, restored)
             restored.fill('\u0000')
+            // Legacy 'last' represented attempts, not proven copies; it must not postpone a cycle.
+            context.getSharedPreferences("cido-auto", 0).edit().putString("last", LocalDate.now().toString()).commit()
+            requireNotNull(AutoSchedule.unlock(context, first, LocalDate.now())).second.fill('\u0000')
+            AutoSchedule.record(context, first, AutomaticDestination.DRIVE,
+                AutomaticBackupState(lastAttempt = LocalDate.now(), problem = BackupProblem.AUTHORIZATION))
+            requireNotNull(AutoSchedule.unlock(context, first, LocalDate.now())).second.fill('\u0000')
+            AutoSchedule.record(context, first, AutomaticDestination.DRIVE,
+                AutomaticBackupState(lastAttempt = LocalDate.now(), lastSuccess = LocalDate.now()))
+            assertNull(AutoSchedule.unlock(context, first, LocalDate.now()))
+            assertTrue(AutoSchedule.claimNotice(context, first, LocalDate.now()))
+            assertFalse(AutoSchedule.claimNotice(context, first, LocalDate.now()))
             AutoSchedule.enable(context, plan.copy(frequency = Frequency.WEEKLY), sample)
             assertNull(AutoSchedule.unlock(context, first, LocalDate.now()))
             assertEquals(1, active().size)
