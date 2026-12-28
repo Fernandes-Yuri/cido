@@ -1,5 +1,6 @@
 package br.com.cido.ui.extrato
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -11,6 +12,7 @@ import br.com.cido.core.data.local.entity.ShoppingSessionItemEntity
 import br.com.cido.core.data.repository.Purchase
 import br.com.cido.core.data.repository.PurchaseEdit
 import br.com.cido.core.domain.normalize.PtBrNormalizer
+import br.com.cido.core.domain.price.FreshProduceCatalog
 import br.com.cido.core.domain.price.ProductIdentityParser
 import br.com.cido.core.domain.price.ProductNameConfidence
 import br.com.cido.core.domain.receipt.ParsedFullReceipt
@@ -83,7 +85,15 @@ internal fun PurchaseDialog(
                     HorizontalDivider()
                     Text(item.label, style = MaterialTheme.typography.titleSmall)
                     item.brandRaw?.let { Text(it) }
-                    if (item.nameConfidence == "LOW_CONFIDENCE") Text("Revisar nome", color = MaterialTheme.colorScheme.error)
+                    if (item.nameConfidence == "LOW_CONFIDENCE") {
+                        Text("Revisar nome", color = MaterialTheme.colorScheme.error)
+                        Text(
+                            "Sigla nova neste mercado — toque para nomear para próximas compras",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { target = item; editing = true },
+                        )
+                    }
                     Text((modes[item.priceKind] ?: "Varejo") + (item.programName?.let { " · $it" } ?: ""))
                     Text(br.com.cido.core.domain.price.formatQuantity(item.quantityMilli, item.isPerKg) +
                         " × " + money(item.unitPriceCents) + " = " + money(item.lineTotalCents))
@@ -141,7 +151,12 @@ internal fun ReconciliationDialog(
                     val line = match.line
                     HorizontalDivider()
                     if (ProductNameConfidence.evaluate(line.rawDescription, line.identity.brandRaw) == ProductNameConfidence.LOW_CONFIDENCE) {
-                        Text("Revisar nome")
+                        Text("Revisar nome", color = MaterialTheme.colorScheme.error)
+                        Text(
+                            "Sigla nova neste mercado — toque para nomear para próximas compras",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
                     }
                     OutlinedTextField(line.rawDescription, { title ->
                         val items = receipt.items.toMutableList()
@@ -185,6 +200,7 @@ internal fun ReconciliationDialog(
         }, dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("Cancelar") } })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ItemEditor(
     item: ShoppingSessionItemEntity?, busy: Boolean, error: Boolean, reconciled: Boolean, deletable: Boolean,
@@ -207,6 +223,30 @@ internal fun ItemEditor(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(title, { title = it }, label = { Text("Produto") })
+                val produceSuggestions = remember(title) {
+                    if (title.length >= 2) {
+                        FreshProduceCatalog.suggest(title, limit = 4)
+                            .filterNot { it.displayName.equals(title.trim(), ignoreCase = true) }
+                    } else {
+                        emptyList()
+                    }
+                }
+                if (produceSuggestions.isNotEmpty()) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        produceSuggestions.forEach { suggestion ->
+                            SuggestionChip(
+                                onClick = {
+                                    title = suggestion.displayName
+                                    if (suggestion.defaultPerKg) kg = true
+                                },
+                                label = { Text(suggestion.displayName) },
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(brand, { brand = it }, label = { Text("Marca (opcional)") })
                 OutlinedTextField(qty, { qty = it }, label = { Text(if (kg) "Peso em kg" else "Quantidade") })
                 Row { Checkbox(kg, { kg = it }); Text("Preço por quilo", Modifier.padding(top = 12.dp)) }

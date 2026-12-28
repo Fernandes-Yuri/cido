@@ -19,11 +19,13 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import br.com.cido.assistant.LocalVoiceController
 import br.com.cido.core.designsystem.components.CidoIcons
+import br.com.cido.core.domain.price.FreshProduceCatalog
 import br.com.cido.ui.cofre.LocalTour
 import br.com.cido.ui.cofre.guideTarget
 import kotlinx.coroutines.delay
 
 /** Recognition is scoped to this visible control. Leaving the list, pausing or opening a dialog stops it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MarketInput(
     planning: Boolean, blocked: Boolean, busy: Boolean, draft: String,
@@ -87,6 +89,28 @@ internal fun MarketInput(
                     Icon(CidoIcons.Add, "Preencher item manualmente")
                 }
             }, minLines = 1, maxLines = 3)
+        val produceSuggestions = remember(planning, active, draft) {
+            if (!planning && !active && draft.length >= 2 && draft.none(Char::isDigit)) {
+                FreshProduceCatalog.suggest(draft, limit = 4)
+            } else {
+                emptyList()
+            }
+        }
+        if (produceSuggestions.isNotEmpty()) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                produceSuggestions.forEach { item ->
+                    SuggestionChip(
+                        onClick = {
+                            write(if (item.defaultPerKg) "1 kg de ${item.displayName} a " else "1 ${item.displayName} a ")
+                        },
+                        label = { Text(item.displayName) },
+                    )
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({
                 tour.advance("Entrada")

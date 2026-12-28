@@ -5,6 +5,7 @@ import android.view.SoundEffectConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.Brush
 import br.com.cido.core.designsystem.theme.LocalCidoVisualStyle
@@ -275,6 +276,14 @@ internal fun MarketScreen(
                             Card(Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(12.dp)) {
                                     Text(row.label, style = MaterialTheme.typography.titleMedium)
+                                    if (row.nameConfidence == "LOW_CONFIDENCE") {
+                                        Text(
+                                            "Sigla nova neste mercado — toque para nomear para próximas compras",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.clickable { editor = row; editError = false },
+                                        )
+                                    }
                                     Text(formatQuantity(row.quantityMilli, row.isPerKg) + " × " + money(row.unitPriceCents) +
                                         (if (row.isPerKg) "/kg" else "") + " = " + money(row.lineTotalCents))
                                     val kind = when (row.priceKind) {
