@@ -8,7 +8,8 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import br.com.cido.core.domain.normalize.PtBrNormalizer
-import java.util.Locale
+import android.os.Handler
+import android.os.Looper
 
 /**
  * On-demand local Android voice controller (dictation + TTS).
@@ -20,6 +21,8 @@ import java.util.Locale
 class LocalVoiceController(private val context: Context) {
     private var speechRecognizer: SpeechRecognizer? = null
     private var textToSpeech: TextToSpeech? = null
+    private var ttsReady = false
+    private var speechGeneration = 0L
 
     fun startDictation(
         onResult: (String) -> Unit,
@@ -111,38 +114,71 @@ class LocalVoiceController(private val context: Context) {
         val textToSpeak = prepareSpokenText(rawText, hideBalances)
         runCatching {
             val existing = textToSpeech
-            if (existing != null) {
-                val res = existing.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, "cido-tts-${System.nanoTime()}")
-                if (res == TextToSpeech.ERROR) onUnavailable("Leitura em voz alta indisponível.")
+            if (existing != null && ttsReady && existing.voice?.isNetworkConnectionRequired == false) {
+                val result = existing.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, "cido-local-tts")
+                if (result == TextToSpeech.ERROR) onUnavailable("Leitura em voz alta indisponível.")
                 return
             }
+            stopSpeaking()
+            val generation = ++speechGeneration
             var created: TextToSpeech? = null
             created = TextToSpeech(context.applicationContext) { status ->
-                val engine = created ?: return@TextToSpeech
-                if (status != TextToSpeech.SUCCESS) {
-                    onUnavailable("Síntese de voz local indisponível neste aparelho.")
-                    return@TextToSpeech
+                // Some engines initialize immediately. Post until the constructor has assigned its result.
+                Handler(Looper.getMainLooper()).post {
+                    runCatching {
+                        val engine = created ?: return@post
+                        if (generation != speechGeneration) {
+                            engine.shutdown()
+                            return@post
+                        }
+                        if (status != TextToSpeech.SUCCESS) {
+                            stopSpeaking()
+                            onUnavailable("Síntese de voz local indisponível neste aparelho.")
+                            return@post
+                        }
+                        val voices = engine.voices.orEmpty()
+                        val selection = LocalSpeechVoicePolicy.select(voices.map {
+                            SpeechVoiceOption(it.name, it.locale.language, it.locale.country,
+                                it.isNetworkConnectionRequired, it.quality, it.latency)
+                        })
+                        val voice = voices.firstOrNull { it.name == selection?.id }
+                        if (voice == null || engine.setVoice(voice) != TextToSpeech.SUCCESS) {
+                            stopSpeaking()
+                            onUnavailable("Instale uma voz offline em português do Brasil nas configurações do aparelho. Você pode continuar por texto.")
+                            return@post
+                        }
+                        ttsReady = true
+                        if (engine.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, "cido-local-tts") == TextToSpeech.ERROR) {
+                            onUnavailable("Leitura em voz alta indisponível.")
+                        }
+                    }.onFailure {
+                        if (generation == speechGeneration) {
+                            stopSpeaking()
+                            onUnavailable("Síntese de voz local indisponível. Continue por texto.")
+                        }
+                    }
                 }
-                val langStatus = engine.setLanguage(Locale.forLanguageTag("pt-BR"))
-                if (langStatus == TextToSpeech.LANG_MISSING_DATA || langStatus == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    onUnavailable("Voz em português offline não instalada neste aparelho.")
-                    return@TextToSpeech
-                }
-                engine.speak(textToSpeak, TextToSpeech.QUEUE_FLUSH, null, "cido-tts-${System.nanoTime()}")
             }
             textToSpeech = created
         }.onFailure {
-            onUnavailable("Síntese de voz indisponível neste aparelho.")
+            stopSpeaking()
+            onUnavailable("Síntese de voz indisponível neste aparelho. Continue por texto.")
         }
     }
 
-    fun release() {
-        stopDictation()
+    fun stopSpeaking() {
+        speechGeneration++
+        ttsReady = false
         runCatching {
             textToSpeech?.stop()
             textToSpeech?.shutdown()
         }
         textToSpeech = null
+    }
+
+    fun release() {
+        stopDictation()
+        stopSpeaking()
     }
 
     companion object {

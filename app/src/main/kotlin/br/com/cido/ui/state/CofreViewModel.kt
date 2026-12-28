@@ -249,8 +249,9 @@ class CofreViewModel(
     }
 
     suspend fun clearNlsDiagnosticEvents() = withDatabaseAccess(container) {
-        NlsDiagnosticLogStore(container.applicationContext).clear()
-        messageBus.showMessage("Log local de notificações limpo.")
+        val cleared = NlsDiagnosticLogStore(container.applicationContext).clear()
+        messageBus.showMessage(if (cleared) "Log local de notificações limpo." else "Não foi possível limpar o diagnóstico. Tente novamente.")
+        cleared
     }
 
     suspend fun exportVaultToUri(uri: Uri, password: CharArray): VaultExportResult = withDatabaseAccess(container) {

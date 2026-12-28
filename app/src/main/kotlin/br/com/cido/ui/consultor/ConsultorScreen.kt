@@ -92,6 +92,9 @@ import br.com.cido.core.domain.price.StoreLeaderboardEntry
 import br.com.cido.core.domain.report.FinancialReportBuilder
 import br.com.cido.core.domain.tax.IrpfTaxTable
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import br.com.cido.ui.state.ConsultorViewModel
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -135,10 +138,24 @@ fun ConsultorScreen(
     val voiceController = remember(context) { LocalVoiceController(context) }
     val geminiClient = remember { GeminiByokClient() }
     val mutationCoordinator = remember { AssistantMutationCoordinator() }
-    DisposableEffect(voiceController) {
-        onDispose { voiceController.release() }
-    }
     var isListeningVoice by remember { mutableStateOf(false) }
+    val voiceLifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(voiceController, voiceLifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                voiceController.release()
+                isListeningVoice = false
+            }
+        }
+        voiceLifecycle.addObserver(observer)
+        onDispose {
+            voiceLifecycle.removeObserver(observer)
+            voiceController.release()
+        }
+    }
+    LaunchedEffect(hideBalances) {
+        if (hideBalances) voiceController.stopSpeaking()
+    }
     var isAssistantBusy by remember { mutableStateOf(false) }
     var pendingMutation by remember { mutableStateOf<PendingAssistantMutation?>(null) }
     var snapshot by remember { mutableStateOf<FinancialSnapshot?>(null) }
