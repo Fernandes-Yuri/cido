@@ -94,6 +94,13 @@ fun DeviceAuthenticationHost(
     }
 
     LaunchedEffect(request?.id) {
+        val pending = request ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(120_000L)
+        prompt.cancelAuthentication()
+        onResult(pending.id, DeviceAuthenticationResult.Denied("Autenticação expirada. Tente novamente."))
+    }
+
+    LaunchedEffect(request?.id) {
         val active = request?.takeIf { it.stage == AuthenticationStage.REQUESTED } ?: return@LaunchedEffect
         val manager = BiometricManager.from(activity)
         val route = DeviceAuthenticationPolicy.route(

@@ -27,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import br.com.cido.core.designsystem.theme.CidoSpacing
 import br.com.cido.core.designsystem.theme.CidoTextStyles
 import br.com.cido.core.designsystem.theme.CidoTheme
@@ -72,7 +74,7 @@ internal fun VaultPasswordDialog(
             Column(verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm)) {
                 if (enforceMinimum) {
                     Text(
-                        "A senha-mestre não é armazenada. Se perdê-la, não será possível recuperar o backup.",
+                        "Guarde a senha-mestre fora deste celular. A autorização biométrica ou automática é opcional e mantém uma cópia cifrada somente neste aparelho. Sem a senha, não há recuperação em outro celular.",
                         style = CidoTextStyles.label,
                         color = CidoTheme.semantics.warning,
                     )
@@ -82,6 +84,7 @@ internal fun VaultPasswordDialog(
                     onValueChange = { text = it },
                     label = { Text("Senha-mestre") },
                     visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -91,6 +94,7 @@ internal fun VaultPasswordDialog(
                         onValueChange = { confirmText = it },
                         label = { Text("Confirmar senha") },
                         visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -207,7 +211,7 @@ internal fun AutoBackupSettings(viewModel: CofreViewModel, connected: Boolean) {
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Somente com Wi-Fi", Modifier.weight(1f))
+                Text("Drive somente com Wi-Fi", Modifier.weight(1f))
                 Switch(plan.wifi, { plan = plan.copy(wifi = it) }, enabled = !saving)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

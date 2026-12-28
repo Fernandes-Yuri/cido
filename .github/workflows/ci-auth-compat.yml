@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'app/src/main/kotlin/br/com/cido/security/**'
+      - 'app/src/main/kotlin/br/com/cido/vault/BiometricBackupCredentialStore.kt'
+      - 'app/src/androidTest/kotlin/br/com/cido/BiometricBackupCredentialDeviceTest.kt'
       - 'app/src/main/kotlin/br/com/cido/ui/state/SessionCoordinator.kt'
       - 'app/src/main/kotlin/br/com/cido/ui/navigation/CidoAppRoot.kt'
       - 'app/src/androidTest/kotlin/br/com/cido/DeviceAuthenticationDeviceTest.kt'
@@ -26,7 +28,7 @@ jobs:
       fail-fast: false
       max-parallel: 1
       matrix:
-        api: [26, 29]
+        api: [26, 29, 34]
     steps:
       - uses: actions/checkout@v7
       - name: Enable KVM
@@ -49,7 +51,7 @@ jobs:
           heap-size: 512M
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=br.com.cido.DeviceAuthenticationDeviceTest --no-daemon --stacktrace
+          script: ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=br.com.cido.DeviceAuthenticationDeviceTest,br.com.cido.BiometricBackupCredentialDeviceTest -Pandroid.testInstrumentationRunnerArguments.cidoAuthEnrollmentTest=true --no-daemon --stacktrace
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v7

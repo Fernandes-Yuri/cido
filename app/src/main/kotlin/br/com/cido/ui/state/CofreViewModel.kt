@@ -3,6 +3,7 @@ package br.com.cido.ui.state
 import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import br.com.cido.BuildConfig
 import br.com.cido.core.data.local.entity.BackupHistoryEntity
 import br.com.cido.core.data.local.entity.CategoryEntity
@@ -46,6 +47,28 @@ class CofreViewModel(
     private val savedStateHandle: SavedStateHandle,
     private val messageBus: UiMessageBus,
 ) : ViewModel() {
+    private val backupOperationsDelegate = lazy {
+        BackupOperations(this, container.applicationContext, viewModelScope, savedStateHandle)
+    }
+    val backupOperations: BackupOperations by backupOperationsDelegate
+
+    override fun onCleared() {
+        if (backupOperationsDelegate.isInitialized()) backupOperations.close()
+        super.onCleared()
+    }
+
+    suspend fun currentRestoreCounts(): RestoreDataCounts = withDatabaseAccess(container) {
+        val database = container.database.openHelper.readableDatabase
+        // Fixed identifiers only; the counts are preview metadata, not a retained DB reference.
+        fun count(table: String): Int = database.query("SELECT COUNT(*) FROM $table").use {
+            check(it.moveToFirst())
+            it.getInt(0)
+        }
+        RestoreDataCounts(count("transactions"), count("accounts"), count("categories"),
+            count("shopping_sessions"), count("shopping_session_items"), count("budgets"),
+            count("goals"), count("notification_allowlist"))
+    }
+
     private val dbGen = container.databaseGeneration
 
     val activeSectionName: StateFlow<String?> = savedStateHandle.getStateFlow(KEY_ACTIVE_SECTION, null)
