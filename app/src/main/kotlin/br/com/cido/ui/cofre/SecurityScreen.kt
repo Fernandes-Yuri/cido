@@ -367,7 +367,7 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "• Microfone (opcional): usado apenas ao tocar em Falar no Consultor para ditado local do Android.",
+                    "• Microfone (opcional): usado apenas ao tocar em Ditar no Mercado ou Falar no Consultor para ditado local do Android, sem gravar nem enviar áudio.",
                     style = CidoTextStyles.body,
                     color = neutrals.textSecondary,
                 )
