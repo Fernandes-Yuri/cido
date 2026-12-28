@@ -309,6 +309,11 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                                 style = CidoTextStyles.label,
                                 color = neutrals.textSecondary,
                             )
+                            Text(
+                                "Base offline de EANs: Open Food/Beauty/Products Facts (ODbL 1.0)",
+                                style = CidoTextStyles.label,
+                                color = neutrals.textSecondary,
+                            )
                         }
                     }
                     OutlinedButton(
@@ -383,6 +388,12 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                 )
                 Text(
                     "Backup automático do Android desativado (allowBackup=\"false\"). Para apagar tudo, basta limpar o armazenamento do app ou desinstalá-lo.",
+                    style = CidoTextStyles.label,
+                    color = neutrals.textSecondary,
+                )
+                Text("Dados abertos offline", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                Text(
+                    "O índice local somente-leitura de códigos de barras brasileiros (br_ean_seed.bin) é derivado de Open Food Facts, Open Beauty Facts e Open Products Facts sob a licença ODbL 1.0 (https://opendatacommons.org/licenses/odbl/1-0/) e consultado 100% no aparelho, sem rede. Consulte THIRD_PARTY_LICENSES.txt no repositório para detalhes.",
                     style = CidoTextStyles.label,
                     color = neutrals.textSecondary,
                 )

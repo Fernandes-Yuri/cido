@@ -1,0 +1,3196 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "abbr": "sab",
+      "canonical": "sabao",
+      "category": "CLEANING",
+      "aliases": [
+        "sb"
+      ]
+    },
+    {
+      "abbr": "sab po",
+      "canonical": "sabao em po",
+      "category": "CLEANING",
+      "aliases": [
+        "sabao po",
+        "s po"
+      ]
+    },
+    {
+      "abbr": "sab liq",
+      "canonical": "sabao liquido",
+      "category": "CLEANING",
+      "aliases": [
+        "lava roup liq"
+      ]
+    },
+    {
+      "abbr": "sab bar",
+      "canonical": "sabao em barra",
+      "category": "CLEANING",
+      "aliases": [
+        "sb barra"
+      ]
+    },
+    {
+      "abbr": "det",
+      "canonical": "detergente",
+      "category": "CLEANING",
+      "aliases": [
+        "deterg",
+        "dtg"
+      ]
+    },
+    {
+      "abbr": "det liq",
+      "canonical": "detergente liquido",
+      "category": "CLEANING",
+      "aliases": [
+        "deterg liq"
+      ]
+    },
+    {
+      "abbr": "det neut",
+      "canonical": "detergente neutro",
+      "category": "CLEANING",
+      "aliases": [
+        "det ntr"
+      ]
+    },
+    {
+      "abbr": "amac",
+      "canonical": "amaciante",
+      "category": "CLEANING",
+      "aliases": [
+        "amac roupa",
+        "amaci"
+      ]
+    },
+    {
+      "abbr": "amac conc",
+      "canonical": "amaciante concentrado",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "desinf",
+      "canonical": "desinfetante",
+      "category": "CLEANING",
+      "aliases": [
+        "desinfet",
+        "dsf"
+      ]
+    },
+    {
+      "abbr": "alv",
+      "canonical": "alvejante",
+      "category": "CLEANING",
+      "aliases": [
+        "alvej",
+        "alv s cloro"
+      ]
+    },
+    {
+      "abbr": "ag sanit",
+      "canonical": "agua sanitaria",
+      "category": "CLEANING",
+      "aliases": [
+        "a sanit",
+        "ag san",
+        "sanit"
+      ]
+    },
+    {
+      "abbr": "limp",
+      "canonical": "limpador",
+      "category": "CLEANING",
+      "aliases": [
+        "limpador",
+        "lmp"
+      ]
+    },
+    {
+      "abbr": "limp multi",
+      "canonical": "limpador multiuso",
+      "category": "CLEANING",
+      "aliases": [
+        "multiuso",
+        "multi uso"
+      ]
+    },
+    {
+      "abbr": "limp perf",
+      "canonical": "limpador perfumado",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "limp pes",
+      "canonical": "limpador pesado",
+      "category": "CLEANING",
+      "aliases": [
+        "deseng"
+      ]
+    },
+    {
+      "abbr": "deseng",
+      "canonical": "desengordurante",
+      "category": "CLEANING",
+      "aliases": [
+        "desengord"
+      ]
+    },
+    {
+      "abbr": "desod amb",
+      "canonical": "desodorizador ambiente",
+      "category": "CLEANING",
+      "aliases": [
+        "odori",
+        "odoriz"
+      ]
+    },
+    {
+      "abbr": "tira manch",
+      "canonical": "tira manchas",
+      "category": "CLEANING",
+      "aliases": [
+        "t manch",
+        "tira man"
+      ]
+    },
+    {
+      "abbr": "lava roup",
+      "canonical": "lava roupas",
+      "category": "CLEANING",
+      "aliases": [
+        "l roup",
+        "lv roup"
+      ]
+    },
+    {
+      "abbr": "lava louc",
+      "canonical": "lava loucas",
+      "category": "CLEANING",
+      "aliases": [
+        "l louc",
+        "lv louc"
+      ]
+    },
+    {
+      "abbr": "espon",
+      "canonical": "esponja",
+      "category": "CLEANING",
+      "aliases": [
+        "esp",
+        "esponj"
+      ]
+    },
+    {
+      "abbr": "esp aco",
+      "canonical": "esponja de aco",
+      "category": "CLEANING",
+      "aliases": [
+        "la aco",
+        "palha aco"
+      ]
+    },
+    {
+      "abbr": "pano micro",
+      "canonical": "pano microfibra",
+      "category": "CLEANING",
+      "aliases": [
+        "pn micro"
+      ]
+    },
+    {
+      "abbr": "pano chao",
+      "canonical": "pano de chao",
+      "category": "CLEANING",
+      "aliases": [
+        "pn chao"
+      ]
+    },
+    {
+      "abbr": "saco lixo",
+      "canonical": "saco de lixo",
+      "category": "CLEANING",
+      "aliases": [
+        "sc lixo",
+        "s lixo"
+      ]
+    },
+    {
+      "abbr": "papel toal",
+      "canonical": "papel toalha",
+      "category": "CLEANING",
+      "aliases": [
+        "pap toal",
+        "p toalha"
+      ]
+    },
+    {
+      "abbr": "papel alum",
+      "canonical": "papel aluminio",
+      "category": "CLEANING",
+      "aliases": [
+        "pap alum",
+        "fl alum"
+      ]
+    },
+    {
+      "abbr": "papel mant",
+      "canonical": "papel manteiga",
+      "category": "CLEANING",
+      "aliases": [
+        "pap mant"
+      ]
+    },
+    {
+      "abbr": "filme pvc",
+      "canonical": "filme pvc",
+      "category": "CLEANING",
+      "aliases": [
+        "rolo pvc",
+        "pl filme"
+      ]
+    },
+    {
+      "abbr": "inset",
+      "canonical": "inseticida",
+      "category": "CLEANING",
+      "aliases": [
+        "insetic",
+        "aerossol inset"
+      ]
+    },
+    {
+      "abbr": "repel",
+      "canonical": "repelente",
+      "category": "CLEANING",
+      "aliases": [
+        "repelent"
+      ]
+    },
+    {
+      "abbr": "naft",
+      "canonical": "naftalina",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "pedra san",
+      "canonical": "pedra sanitaria",
+      "category": "CLEANING",
+      "aliases": [
+        "bloco san"
+      ]
+    },
+    {
+      "abbr": "cera liq",
+      "canonical": "cera liquida",
+      "category": "CLEANING",
+      "aliases": [
+        "cera"
+      ]
+    },
+    {
+      "abbr": "lustra mov",
+      "canonical": "lustra moveis",
+      "category": "CLEANING",
+      "aliases": [
+        "lustr mov"
+      ]
+    },
+    {
+      "abbr": "limpa vid",
+      "canonical": "limpa vidros",
+      "category": "CLEANING",
+      "aliases": [
+        "l vidro",
+        "limp vidr"
+      ]
+    },
+    {
+      "abbr": "limpa alum",
+      "canonical": "limpa aluminio",
+      "category": "CLEANING",
+      "aliases": [
+        "brilha alum"
+      ]
+    },
+    {
+      "abbr": "limpa ped",
+      "canonical": "limpa pedras",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "limpa piso",
+      "canonical": "limpa pisos",
+      "category": "CLEANING",
+      "aliases": [
+        "l piso"
+      ]
+    },
+    {
+      "abbr": "sapon",
+      "canonical": "saponaceo",
+      "category": "CLEANING",
+      "aliases": [
+        "sap cremoso"
+      ]
+    },
+    {
+      "abbr": "cloro gel",
+      "canonical": "cloro em gel",
+      "category": "CLEANING",
+      "aliases": [
+        "cloro"
+      ]
+    },
+    {
+      "abbr": "bicarb",
+      "canonical": "bicarbonato",
+      "category": "CLEANING",
+      "aliases": [
+        "bicarb sodio"
+      ]
+    },
+    {
+      "abbr": "alc gel",
+      "canonical": "alcool em gel",
+      "category": "CLEANING",
+      "aliases": [
+        "alcool gel"
+      ]
+    },
+    {
+      "abbr": "alc 70",
+      "canonical": "alcool 70",
+      "category": "CLEANING",
+      "aliases": [
+        "alcool liq"
+      ]
+    },
+    {
+      "abbr": "acet",
+      "canonical": "acetona",
+      "category": "CLEANING",
+      "aliases": [
+        "rem esm"
+      ]
+    },
+    {
+      "abbr": "vass",
+      "canonical": "vassoura",
+      "category": "CLEANING",
+      "aliases": [
+        "vassoura"
+      ]
+    },
+    {
+      "abbr": "rodo",
+      "canonical": "rodo",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "pa lixo",
+      "canonical": "pa de lixo",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "balde",
+      "canonical": "balde",
+      "category": "CLEANING",
+      "aliases": [
+        "bld"
+      ]
+    },
+    {
+      "abbr": "flan",
+      "canonical": "flanela",
+      "category": "CLEANING",
+      "aliases": [
+        "flanel"
+      ]
+    },
+    {
+      "abbr": "luva borr",
+      "canonical": "luva de borracha",
+      "category": "CLEANING",
+      "aliases": [
+        "lv borr"
+      ]
+    },
+    {
+      "abbr": "fosf",
+      "canonical": "fosforo",
+      "category": "CLEANING",
+      "aliases": [
+        "fosfor"
+      ]
+    },
+    {
+      "abbr": "acend",
+      "canonical": "acendedor",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "vela",
+      "canonical": "vela",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "filtro caf",
+      "canonical": "filtro de cafe",
+      "category": "CLEANING",
+      "aliases": [
+        "fl caf",
+        "coador pap"
+      ]
+    },
+    {
+      "abbr": "guardan",
+      "canonical": "guardanapo",
+      "category": "CLEANING",
+      "aliases": [
+        "guard",
+        "grdn"
+      ]
+    },
+    {
+      "abbr": "copo desc",
+      "canonical": "copo descartavel",
+      "category": "CLEANING",
+      "aliases": [
+        "cp desc"
+      ]
+    },
+    {
+      "abbr": "prato desc",
+      "canonical": "prato descartavel",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "talh desc",
+      "canonical": "talher descartavel",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "canudo",
+      "canonical": "canudo",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "palito",
+      "canonical": "palito de dente",
+      "category": "CLEANING",
+      "aliases": [
+        "pal dente"
+      ]
+    },
+    {
+      "abbr": "prend",
+      "canonical": "prendedor de roupa",
+      "category": "CLEANING",
+      "aliases": [
+        "prend roupa"
+      ]
+    },
+    {
+      "abbr": "escova lav",
+      "canonical": "escova de lavar",
+      "category": "CLEANING",
+      "aliases": [
+        "esc roupa"
+      ]
+    },
+    {
+      "abbr": "mop",
+      "canonical": "mop",
+      "category": "CLEANING",
+      "aliases": [
+        "refil mop"
+      ]
+    },
+    {
+      "abbr": "past san",
+      "canonical": "pastilha sanitaria",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "purif ar",
+      "canonical": "purificador de ar",
+      "category": "CLEANING",
+      "aliases": [
+        "arom amb"
+      ]
+    },
+    {
+      "abbr": "neutraliz",
+      "canonical": "neutralizador",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "removedor",
+      "canonical": "removedor",
+      "category": "CLEANING",
+      "aliases": [
+        "remov"
+      ]
+    },
+    {
+      "abbr": "soda caust",
+      "canonical": "soda caustica",
+      "category": "CLEANING",
+      "aliases": [
+        "soda"
+      ]
+    },
+    {
+      "abbr": "agua dest",
+      "canonical": "agua destilada",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "agua raz",
+      "canonical": "aguarras",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "secante",
+      "canonical": "secante",
+      "category": "CLEANING",
+      "aliases": [
+        "sec lava louc"
+      ]
+    },
+    {
+      "abbr": "brilh",
+      "canonical": "brilhante",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "neut",
+      "canonical": "neutro",
+      "category": "CLEANING",
+      "aliases": [
+        "ntr"
+      ]
+    },
+    {
+      "abbr": "perf",
+      "canonical": "perfumado",
+      "category": "CLEANING",
+      "aliases": [
+        "perfum"
+      ]
+    },
+    {
+      "abbr": "conc",
+      "canonical": "concentrado",
+      "category": "CLEANING",
+      "aliases": [
+        "conct"
+      ]
+    },
+    {
+      "abbr": "refil",
+      "canonical": "refil",
+      "category": "CLEANING",
+      "aliases": [
+        "rf"
+      ]
+    },
+    {
+      "abbr": "aerossol",
+      "canonical": "aerossol",
+      "category": "CLEANING",
+      "aliases": [
+        "aero",
+        "spray"
+      ]
+    },
+    {
+      "abbr": "past",
+      "canonical": "pastilha",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "tira ferr",
+      "canonical": "tira ferrugem",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "anti mofo",
+      "canonical": "antimofo",
+      "category": "CLEANING",
+      "aliases": [
+        "evita mofo"
+      ]
+    },
+    {
+      "abbr": "desentup",
+      "canonical": "desentupidor",
+      "category": "CLEANING",
+      "aliases": []
+    },
+    {
+      "abbr": "sh",
+      "canonical": "shampoo",
+      "category": "HYGIENE",
+      "aliases": [
+        "shamp",
+        "xampu",
+        "shp"
+      ]
+    },
+    {
+      "abbr": "cond",
+      "canonical": "condicionador",
+      "category": "HYGIENE",
+      "aliases": [
+        "condic",
+        "cnd"
+      ]
+    },
+    {
+      "abbr": "masc cap",
+      "canonical": "mascara capilar",
+      "category": "HYGIENE",
+      "aliases": [
+        "masc hidrat"
+      ]
+    },
+    {
+      "abbr": "cr pent",
+      "canonical": "creme de pentear",
+      "category": "HYGIENE",
+      "aliases": [
+        "cr pentear"
+      ]
+    },
+    {
+      "abbr": "leave in",
+      "canonical": "leave in",
+      "category": "HYGIENE",
+      "aliases": [
+        "finaliz"
+      ]
+    },
+    {
+      "abbr": "oleo cap",
+      "canonical": "oleo capilar",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "tintura",
+      "canonical": "tintura capilar",
+      "category": "HYGIENE",
+      "aliases": [
+        "coloracao"
+      ]
+    },
+    {
+      "abbr": "gel cap",
+      "canonical": "gel fixador",
+      "category": "HYGIENE",
+      "aliases": [
+        "gel cabelo"
+      ]
+    },
+    {
+      "abbr": "desod",
+      "canonical": "desodorante",
+      "category": "HYGIENE",
+      "aliases": [
+        "desod aero",
+        "desod roll"
+      ]
+    },
+    {
+      "abbr": "antitrans",
+      "canonical": "antitranspirante",
+      "category": "HYGIENE",
+      "aliases": [
+        "antitransp"
+      ]
+    },
+    {
+      "abbr": "roll on",
+      "canonical": "roll on",
+      "category": "HYGIENE",
+      "aliases": [
+        "rollon"
+      ]
+    },
+    {
+      "abbr": "sabo",
+      "canonical": "sabonete",
+      "category": "HYGIENE",
+      "aliases": [
+        "sabon",
+        "sbnt"
+      ]
+    },
+    {
+      "abbr": "sabo liq",
+      "canonical": "sabonete liquido",
+      "category": "HYGIENE",
+      "aliases": [
+        "sbnt liq"
+      ]
+    },
+    {
+      "abbr": "sabo int",
+      "canonical": "sabonete intimo",
+      "category": "HYGIENE",
+      "aliases": [
+        "sbnt int"
+      ]
+    },
+    {
+      "abbr": "sabo glic",
+      "canonical": "sabonete glicerinado",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "sabo bact",
+      "canonical": "sabonete antibacteriano",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "cr dent",
+      "canonical": "creme dental",
+      "category": "HYGIENE",
+      "aliases": [
+        "pasta dent",
+        "c dental"
+      ]
+    },
+    {
+      "abbr": "gel dent",
+      "canonical": "gel dental",
+      "category": "HYGIENE",
+      "aliases": [
+        "g dental"
+      ]
+    },
+    {
+      "abbr": "esc dent",
+      "canonical": "escova dental",
+      "category": "HYGIENE",
+      "aliases": [
+        "esc dente"
+      ]
+    },
+    {
+      "abbr": "fio dent",
+      "canonical": "fio dental",
+      "category": "HYGIENE",
+      "aliases": [
+        "fita dent"
+      ]
+    },
+    {
+      "abbr": "enxag buc",
+      "canonical": "enxaguante bucal",
+      "category": "HYGIENE",
+      "aliases": [
+        "antisept buc",
+        "enx bucal"
+      ]
+    },
+    {
+      "abbr": "abs",
+      "canonical": "absorvente",
+      "category": "HYGIENE",
+      "aliases": [
+        "absorv",
+        "abs c abas"
+      ]
+    },
+    {
+      "abbr": "prot diar",
+      "canonical": "protetor diario",
+      "category": "HYGIENE",
+      "aliases": [
+        "p diario"
+      ]
+    },
+    {
+      "abbr": "abs int",
+      "canonical": "absorvente interno",
+      "category": "HYGIENE",
+      "aliases": [
+        "tampon"
+      ]
+    },
+    {
+      "abbr": "abs not",
+      "canonical": "absorvente noturno",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "frald",
+      "canonical": "fralda",
+      "category": "HYGIENE",
+      "aliases": [
+        "fralda desc",
+        "fr"
+      ]
+    },
+    {
+      "abbr": "frald inf",
+      "canonical": "fralda infantil",
+      "category": "HYGIENE",
+      "aliases": [
+        "fr inf"
+      ]
+    },
+    {
+      "abbr": "frald ger",
+      "canonical": "fralda geriatrica",
+      "category": "HYGIENE",
+      "aliases": [
+        "fr ger"
+      ]
+    },
+    {
+      "abbr": "lenco um",
+      "canonical": "lenco umedecido",
+      "category": "HYGIENE",
+      "aliases": [
+        "lencos umed",
+        "toalh umed"
+      ]
+    },
+    {
+      "abbr": "pap hig",
+      "canonical": "papel higienico",
+      "category": "HYGIENE",
+      "aliases": [
+        "p hig",
+        "ph dup",
+        "ph simp"
+      ]
+    },
+    {
+      "abbr": "fl dup",
+      "canonical": "folha dupla",
+      "category": "HYGIENE",
+      "aliases": [
+        "f dupla",
+        "fd"
+      ]
+    },
+    {
+      "abbr": "fl trip",
+      "canonical": "folha tripla",
+      "category": "HYGIENE",
+      "aliases": [
+        "f tripla",
+        "ft"
+      ]
+    },
+    {
+      "abbr": "coton",
+      "canonical": "cotonete",
+      "category": "HYGIENE",
+      "aliases": [
+        "haste flex"
+      ]
+    },
+    {
+      "abbr": "algod",
+      "canonical": "algodao",
+      "category": "HYGIENE",
+      "aliases": [
+        "alg hidr",
+        "disco algod"
+      ]
+    },
+    {
+      "abbr": "lam barb",
+      "canonical": "lamina de barbear",
+      "category": "HYGIENE",
+      "aliases": [
+        "ap barb",
+        "aparelho barb"
+      ]
+    },
+    {
+      "abbr": "esp barb",
+      "canonical": "espuma de barbear",
+      "category": "HYGIENE",
+      "aliases": [
+        "gel barb"
+      ]
+    },
+    {
+      "abbr": "pos barb",
+      "canonical": "pos barba",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "hidrat",
+      "canonical": "hidratante",
+      "category": "HYGIENE",
+      "aliases": [
+        "locao hidr",
+        "cr hidr"
+      ]
+    },
+    {
+      "abbr": "prot sol",
+      "canonical": "protetor solar",
+      "category": "HYGIENE",
+      "aliases": [
+        "filtr sol",
+        "bloq sol"
+      ]
+    },
+    {
+      "abbr": "pos sol",
+      "canonical": "pos sol",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "bronzead",
+      "canonical": "bronzeador",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "oleo corp",
+      "canonical": "oleo corporal",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "esfol",
+      "canonical": "esfoliante",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "talco",
+      "canonical": "talco",
+      "category": "HYGIENE",
+      "aliases": [
+        "tlc"
+      ]
+    },
+    {
+      "abbr": "perfume",
+      "canonical": "perfume",
+      "category": "HYGIENE",
+      "aliases": [
+        "deo col",
+        "colonia"
+      ]
+    },
+    {
+      "abbr": "body spl",
+      "canonical": "body splash",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "esmalte",
+      "canonical": "esmalte",
+      "category": "HYGIENE",
+      "aliases": [
+        "esm"
+      ]
+    },
+    {
+      "abbr": "base un",
+      "canonical": "base fortalecedora",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "alicate",
+      "canonical": "alicate de unha",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "cort unha",
+      "canonical": "cortador de unha",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "lixa un",
+      "canonical": "lixa de unha",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "pinc",
+      "canonical": "pinca",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "bucha ban",
+      "canonical": "bucha de banho",
+      "category": "HYGIENE",
+      "aliases": [
+        "esp banho"
+      ]
+    },
+    {
+      "abbr": "touca ban",
+      "canonical": "touca de banho",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "depil",
+      "canonical": "depilatorio",
+      "category": "HYGIENE",
+      "aliases": [
+        "cera depil",
+        "cr depil"
+      ]
+    },
+    {
+      "abbr": "agua mic",
+      "canonical": "agua micelar",
+      "category": "HYGIENE",
+      "aliases": [
+        "ag mic"
+      ]
+    },
+    {
+      "abbr": "tonico fac",
+      "canonical": "tonico facial",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "sab fac",
+      "canonical": "sabonete facial",
+      "category": "HYGIENE",
+      "aliases": [
+        "gel limp fac"
+      ]
+    },
+    {
+      "abbr": "demaq",
+      "canonical": "demaquilante",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "balm lab",
+      "canonical": "protetor labial",
+      "category": "HYGIENE",
+      "aliases": [
+        "mant cacau"
+      ]
+    },
+    {
+      "abbr": "batom",
+      "canonical": "batom",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "rimel",
+      "canonical": "mascara de cilios",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "delinead",
+      "canonical": "delineador",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "corret",
+      "canonical": "corretivo",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "po comp",
+      "canonical": "po compacto",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "base fac",
+      "canonical": "base facial",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "serum",
+      "canonical": "serum facial",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "creme maos",
+      "canonical": "creme para maos",
+      "category": "HYGIENE",
+      "aliases": [
+        "cr maos"
+      ]
+    },
+    {
+      "abbr": "creme pes",
+      "canonical": "creme para pes",
+      "category": "HYGIENE",
+      "aliases": [
+        "cr pes"
+      ]
+    },
+    {
+      "abbr": "anti caspa",
+      "canonical": "anticaspa",
+      "category": "HYGIENE",
+      "aliases": [
+        "anticasp"
+      ]
+    },
+    {
+      "abbr": "anti idade",
+      "canonical": "anti idade",
+      "category": "HYGIENE",
+      "aliases": [
+        "antissinais"
+      ]
+    },
+    {
+      "abbr": "pos parto",
+      "canonical": "pos parto",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "preserv",
+      "canonical": "preservativo",
+      "category": "HYGIENE",
+      "aliases": [
+        "camisinha"
+      ]
+    },
+    {
+      "abbr": "lubrif",
+      "canonical": "lubrificante",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "mascara",
+      "canonical": "mascara",
+      "category": "HYGIENE",
+      "aliases": [
+        "masc"
+      ]
+    },
+    {
+      "abbr": "toalha pap",
+      "canonical": "toalha de papel",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "lenco pap",
+      "canonical": "lenco de papel",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "chup",
+      "canonical": "chupeta",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "mamad",
+      "canonical": "mamadeira",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "bico mam",
+      "canonical": "bico de mamadeira",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "pom assad",
+      "canonical": "pomada para assadura",
+      "category": "HYGIENE",
+      "aliases": [
+        "cr assad"
+      ]
+    },
+    {
+      "abbr": "sh inf",
+      "canonical": "shampoo infantil",
+      "category": "HYGIENE",
+      "aliases": [
+        "sh baby"
+      ]
+    },
+    {
+      "abbr": "sabo inf",
+      "canonical": "sabonete infantil",
+      "category": "HYGIENE",
+      "aliases": [
+        "sabo baby"
+      ]
+    },
+    {
+      "abbr": "oleo inf",
+      "canonical": "oleo infantil",
+      "category": "HYGIENE",
+      "aliases": [
+        "oleo baby"
+      ]
+    },
+    {
+      "abbr": "talco inf",
+      "canonical": "talco infantil",
+      "category": "HYGIENE",
+      "aliases": []
+    },
+    {
+      "abbr": "dip",
+      "canonical": "dipirona",
+      "category": "PHARMACY",
+      "aliases": [
+        "dipir",
+        "dip sod"
+      ]
+    },
+    {
+      "abbr": "parac",
+      "canonical": "paracetamol",
+      "category": "PHARMACY",
+      "aliases": [
+        "paracet",
+        "pcm"
+      ]
+    },
+    {
+      "abbr": "ibup",
+      "canonical": "ibuprofeno",
+      "category": "PHARMACY",
+      "aliases": [
+        "ibupr",
+        "ibu"
+      ]
+    },
+    {
+      "abbr": "nimes",
+      "canonical": "nimesulida",
+      "category": "PHARMACY",
+      "aliases": [
+        "nimesul"
+      ]
+    },
+    {
+      "abbr": "diclof",
+      "canonical": "diclofenaco",
+      "category": "PHARMACY",
+      "aliases": [
+        "dicl"
+      ]
+    },
+    {
+      "abbr": "cetoprof",
+      "canonical": "cetoprofeno",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "melox",
+      "canonical": "meloxicam",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "naprox",
+      "canonical": "naproxeno",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "aas",
+      "canonical": "acido acetilsalicilico",
+      "category": "PHARMACY",
+      "aliases": [
+        "aspir"
+      ]
+    },
+    {
+      "abbr": "omep",
+      "canonical": "omeprazol",
+      "category": "PHARMACY",
+      "aliases": [
+        "omepr"
+      ]
+    },
+    {
+      "abbr": "pantop",
+      "canonical": "pantoprazol",
+      "category": "PHARMACY",
+      "aliases": [
+        "pantopr"
+      ]
+    },
+    {
+      "abbr": "esomep",
+      "canonical": "esomeprazol",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "lansop",
+      "canonical": "lansoprazol",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "ranit",
+      "canonical": "ranitidina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "simet",
+      "canonical": "simeticona",
+      "category": "PHARMACY",
+      "aliases": [
+        "dimeticona"
+      ]
+    },
+    {
+      "abbr": "domper",
+      "canonical": "domperidona",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "ondans",
+      "canonical": "ondansetrona",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "metocl",
+      "canonical": "metoclopramida",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "loper",
+      "canonical": "loperamida",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "losart",
+      "canonical": "losartana",
+      "category": "PHARMACY",
+      "aliases": [
+        "losart pot"
+      ]
+    },
+    {
+      "abbr": "enalap",
+      "canonical": "enalapril",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "captop",
+      "canonical": "captopril",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "anlod",
+      "canonical": "anlodipino",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "atenol",
+      "canonical": "atenolol",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "propran",
+      "canonical": "propranolol",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "hidrocl",
+      "canonical": "hidroclorotiazida",
+      "category": "PHARMACY",
+      "aliases": [
+        "hctz"
+      ]
+    },
+    {
+      "abbr": "metform",
+      "canonical": "metformina",
+      "category": "PHARMACY",
+      "aliases": [
+        "metf"
+      ]
+    },
+    {
+      "abbr": "gliben",
+      "canonical": "glibenclamida",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "sinvast",
+      "canonical": "sinvastatina",
+      "category": "PHARMACY",
+      "aliases": [
+        "sinv"
+      ]
+    },
+    {
+      "abbr": "atorv",
+      "canonical": "atorvastatina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "rosuv",
+      "canonical": "rosuvastatina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "levot",
+      "canonical": "levotiroxina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "amox",
+      "canonical": "amoxicilina",
+      "category": "PHARMACY",
+      "aliases": [
+        "amoxic"
+      ]
+    },
+    {
+      "abbr": "azitr",
+      "canonical": "azitromicina",
+      "category": "PHARMACY",
+      "aliases": [
+        "azitrom"
+      ]
+    },
+    {
+      "abbr": "cefal",
+      "canonical": "cefalexina",
+      "category": "PHARMACY",
+      "aliases": [
+        "cefalex"
+      ]
+    },
+    {
+      "abbr": "cipro",
+      "canonical": "ciprofloxacino",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "lorat",
+      "canonical": "loratadina",
+      "category": "PHARMACY",
+      "aliases": [
+        "loratad"
+      ]
+    },
+    {
+      "abbr": "deslor",
+      "canonical": "desloratadina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "cetir",
+      "canonical": "cetirizina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "fexof",
+      "canonical": "fexofenadina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "dexcl",
+      "canonical": "dexclorfeniramina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "promet",
+      "canonical": "prometazina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "ambrox",
+      "canonical": "ambroxol",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "acetilc",
+      "canonical": "acetilcisteina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "bromex",
+      "canonical": "bromexina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "carboc",
+      "canonical": "carbocisteina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "escopol",
+      "canonical": "escopolamina",
+      "category": "PHARMACY",
+      "aliases": [
+        "butilbr"
+      ]
+    },
+    {
+      "abbr": "ciclob",
+      "canonical": "ciclobenzaprina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "orphen",
+      "canonical": "orfenadrina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "dexam",
+      "canonical": "dexametasona",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "predn",
+      "canonical": "prednisona",
+      "category": "PHARMACY",
+      "aliases": [
+        "prednisol"
+      ]
+    },
+    {
+      "abbr": "betam",
+      "canonical": "betametasona",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "cetoc",
+      "canonical": "cetoconazol",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "micon",
+      "canonical": "miconazol",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "clotrim",
+      "canonical": "clotrimazol",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "nistat",
+      "canonical": "nistatina",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "aciclov",
+      "canonical": "aciclovir",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "comp",
+      "canonical": "comprimido",
+      "category": "PHARMACY",
+      "aliases": [
+        "cp",
+        "cpr",
+        "compr"
+      ]
+    },
+    {
+      "abbr": "caps",
+      "canonical": "capsula",
+      "category": "PHARMACY",
+      "aliases": [
+        "cap",
+        "cps"
+      ]
+    },
+    {
+      "abbr": "gts",
+      "canonical": "gotas",
+      "category": "PHARMACY",
+      "aliases": [
+        "gt",
+        "gota"
+      ]
+    },
+    {
+      "abbr": "xrp",
+      "canonical": "xarope",
+      "category": "PHARMACY",
+      "aliases": [
+        "xar"
+      ]
+    },
+    {
+      "abbr": "susp",
+      "canonical": "suspensao",
+      "category": "PHARMACY",
+      "aliases": [
+        "susp oral"
+      ]
+    },
+    {
+      "abbr": "sol oral",
+      "canonical": "solucao oral",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "sol oft",
+      "canonical": "solucao oftalmica",
+      "category": "PHARMACY",
+      "aliases": [
+        "colir",
+        "colirio"
+      ]
+    },
+    {
+      "abbr": "sol nas",
+      "canonical": "solucao nasal",
+      "category": "PHARMACY",
+      "aliases": [
+        "descong nas"
+      ]
+    },
+    {
+      "abbr": "pom",
+      "canonical": "pomada",
+      "category": "PHARMACY",
+      "aliases": [
+        "pomad"
+      ]
+    },
+    {
+      "abbr": "drg",
+      "canonical": "dragea",
+      "category": "PHARMACY",
+      "aliases": [
+        "drag"
+      ]
+    },
+    {
+      "abbr": "eferv",
+      "canonical": "efervescente",
+      "category": "PHARMACY",
+      "aliases": [
+        "efv"
+      ]
+    },
+    {
+      "abbr": "gen",
+      "canonical": "generico",
+      "category": "PHARMACY",
+      "aliases": [
+        "gener",
+        "med gen"
+      ]
+    },
+    {
+      "abbr": "vit",
+      "canonical": "vitamina",
+      "category": "PHARMACY",
+      "aliases": [
+        "vitam",
+        "polivit"
+      ]
+    },
+    {
+      "abbr": "vit c",
+      "canonical": "vitamina c",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "vit d",
+      "canonical": "vitamina d",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "omega 3",
+      "canonical": "omega 3",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "soro fis",
+      "canonical": "soro fisiologico",
+      "category": "PHARMACY",
+      "aliases": [
+        "sf 09",
+        "cloreto sodio"
+      ]
+    },
+    {
+      "abbr": "agua ox",
+      "canonical": "agua oxigenada",
+      "category": "PHARMACY",
+      "aliases": [
+        "ag oxig"
+      ]
+    },
+    {
+      "abbr": "gaze",
+      "canonical": "gaze",
+      "category": "PHARMACY",
+      "aliases": [
+        "comp gaze"
+      ]
+    },
+    {
+      "abbr": "espar",
+      "canonical": "esparadrapo",
+      "category": "PHARMACY",
+      "aliases": [
+        "fita microp"
+      ]
+    },
+    {
+      "abbr": "curat",
+      "canonical": "curativo",
+      "category": "PHARMACY",
+      "aliases": [
+        "band aid"
+      ]
+    },
+    {
+      "abbr": "atad",
+      "canonical": "atadura",
+      "category": "PHARMACY",
+      "aliases": [
+        "faixa"
+      ]
+    },
+    {
+      "abbr": "seringa",
+      "canonical": "seringa",
+      "category": "PHARMACY",
+      "aliases": [
+        "ser"
+      ]
+    },
+    {
+      "abbr": "termom",
+      "canonical": "termometro",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "teste grav",
+      "canonical": "teste de gravidez",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "antiac",
+      "canonical": "antiacido",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "lax",
+      "canonical": "laxante",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "probiot",
+      "canonical": "probiotico",
+      "category": "PHARMACY",
+      "aliases": []
+    },
+    {
+      "abbr": "lt",
+      "canonical": "leite",
+      "category": "DAIRY",
+      "aliases": [
+        "lte",
+        "leit"
+      ]
+    },
+    {
+      "abbr": "lt int",
+      "canonical": "leite integral",
+      "category": "DAIRY",
+      "aliases": [
+        "leit int"
+      ]
+    },
+    {
+      "abbr": "lt desn",
+      "canonical": "leite desnatado",
+      "category": "DAIRY",
+      "aliases": [
+        "lt desnat"
+      ]
+    },
+    {
+      "abbr": "lt semi",
+      "canonical": "leite semidesnatado",
+      "category": "DAIRY",
+      "aliases": [
+        "lt s desn"
+      ]
+    },
+    {
+      "abbr": "lt cond",
+      "canonical": "leite condensado",
+      "category": "DAIRY",
+      "aliases": [
+        "l cond",
+        "condens"
+      ]
+    },
+    {
+      "abbr": "lt po",
+      "canonical": "leite em po",
+      "category": "DAIRY",
+      "aliases": []
+    },
+    {
+      "abbr": "cr lt",
+      "canonical": "creme de leite",
+      "category": "DAIRY",
+      "aliases": [
+        "crem lt",
+        "c leite"
+      ]
+    },
+    {
+      "abbr": "qjo",
+      "canonical": "queijo",
+      "category": "DAIRY",
+      "aliases": [
+        "qj",
+        "queij"
+      ]
+    },
+    {
+      "abbr": "muss",
+      "canonical": "mussarela",
+      "category": "DAIRY",
+      "aliases": [
+        "muc",
+        "mucarela",
+        "mussar"
+      ]
+    },
+    {
+      "abbr": "prat",
+      "canonical": "prato",
+      "category": "DAIRY",
+      "aliases": [
+        "qjo prato"
+      ]
+    },
+    {
+      "abbr": "parmes",
+      "canonical": "parmesao",
+      "category": "DAIRY",
+      "aliases": [
+        "parm"
+      ]
+    },
+    {
+      "abbr": "provol",
+      "canonical": "provolone",
+      "category": "DAIRY",
+      "aliases": []
+    },
+    {
+      "abbr": "ric",
+      "canonical": "ricota",
+      "category": "DAIRY",
+      "aliases": []
+    },
+    {
+      "abbr": "cot",
+      "canonical": "cottage",
+      "category": "DAIRY",
+      "aliases": []
+    },
+    {
+      "abbr": "req",
+      "canonical": "requeijao",
+      "category": "DAIRY",
+      "aliases": [
+        "requeij",
+        "req crem"
+      ]
+    },
+    {
+      "abbr": "mant",
+      "canonical": "manteiga",
+      "category": "DAIRY",
+      "aliases": [
+        "manteig",
+        "mnt"
+      ]
+    },
+    {
+      "abbr": "marg",
+      "canonical": "margarina",
+      "category": "DAIRY",
+      "aliases": [
+        "margar",
+        "mrg"
+      ]
+    },
+    {
+      "abbr": "iog",
+      "canonical": "iogurte",
+      "category": "DAIRY",
+      "aliases": [
+        "iogurt",
+        "yog"
+      ]
+    },
+    {
+      "abbr": "iog nat",
+      "canonical": "iogurte natural",
+      "category": "DAIRY",
+      "aliases": []
+    },
+    {
+      "abbr": "iog grego",
+      "canonical": "iogurte grego",
+      "category": "DAIRY",
+      "aliases": []
+    },
+    {
+      "abbr": "coalh",
+      "canonical": "coalhada",
+      "category": "DAIRY",
+      "aliases": []
+    },
+    {
+      "abbr": "chant",
+      "canonical": "chantilly",
+      "category": "DAIRY",
+      "aliases": []
+    },
+    {
+      "abbr": "nata",
+      "canonical": "nata",
+      "category": "DAIRY",
+      "aliases": []
+    },
+    {
+      "abbr": "beb lact",
+      "canonical": "bebida lactea",
+      "category": "DAIRY",
+      "aliases": [
+        "b lact",
+        "achoc liq"
+      ]
+    },
+    {
+      "abbr": "lt ferm",
+      "canonical": "leite fermentado",
+      "category": "DAIRY",
+      "aliases": [
+        "ferm"
+      ]
+    },
+    {
+      "abbr": "doce lt",
+      "canonical": "doce de leite",
+      "category": "DAIRY",
+      "aliases": [
+        "d leite"
+      ]
+    },
+    {
+      "abbr": "int",
+      "canonical": "integral",
+      "category": "DAIRY",
+      "aliases": [
+        "integ"
+      ]
+    },
+    {
+      "abbr": "desn",
+      "canonical": "desnatado",
+      "category": "DAIRY",
+      "aliases": [
+        "desnat"
+      ]
+    },
+    {
+      "abbr": "semidesn",
+      "canonical": "semidesnatado",
+      "category": "DAIRY",
+      "aliases": [
+        "s desn",
+        "semi desn"
+      ]
+    },
+    {
+      "abbr": "zlact",
+      "canonical": "zero lactose",
+      "category": "DAIRY",
+      "aliases": [
+        "z lact",
+        "s lact"
+      ]
+    },
+    {
+      "abbr": "cr qjo",
+      "canonical": "cream cheese",
+      "category": "DAIRY",
+      "aliases": [
+        "cream ch"
+      ]
+    },
+    {
+      "abbr": "whey",
+      "canonical": "whey protein",
+      "category": "DAIRY",
+      "aliases": []
+    },
+    {
+      "abbr": "frg",
+      "canonical": "frango",
+      "category": "MEAT",
+      "aliases": [
+        "frng",
+        "fgo"
+      ]
+    },
+    {
+      "abbr": "peito frg",
+      "canonical": "peito de frango",
+      "category": "MEAT",
+      "aliases": [
+        "pto frg",
+        "fil peito"
+      ]
+    },
+    {
+      "abbr": "coxa frg",
+      "canonical": "coxa de frango",
+      "category": "MEAT",
+      "aliases": [
+        "cx frg"
+      ]
+    },
+    {
+      "abbr": "sobrecoxa",
+      "canonical": "sobrecoxa",
+      "category": "MEAT",
+      "aliases": [
+        "sobrcx"
+      ]
+    },
+    {
+      "abbr": "asa frg",
+      "canonical": "asa de frango",
+      "category": "MEAT",
+      "aliases": [
+        "tulipa"
+      ]
+    },
+    {
+      "abbr": "coracao frg",
+      "canonical": "coracao de frango",
+      "category": "MEAT",
+      "aliases": []
+    },
+    {
+      "abbr": "moela",
+      "canonical": "moela",
+      "category": "MEAT",
+      "aliases": []
+    },
+    {
+      "abbr": "figado",
+      "canonical": "figado",
+      "category": "MEAT",
+      "aliases": []
+    },
+    {
+      "abbr": "ling",
+      "canonical": "linguica",
+      "category": "MEAT",
+      "aliases": [
+        "lingui"
+      ]
+    },
+    {
+      "abbr": "ling calab",
+      "canonical": "linguica calabresa",
+      "category": "MEAT",
+      "aliases": [
+        "calab",
+        "calabresa"
+      ]
+    },
+    {
+      "abbr": "ling tosc",
+      "canonical": "linguica toscana",
+      "category": "MEAT",
+      "aliases": [
+        "tosc"
+      ]
+    },
+    {
+      "abbr": "sals",
+      "canonical": "salsicha",
+      "category": "MEAT",
+      "aliases": [
+        "salsich"
+      ]
+    },
+    {
+      "abbr": "pres",
+      "canonical": "presunto",
+      "category": "MEAT",
+      "aliases": [
+        "presunt"
+      ]
+    },
+    {
+      "abbr": "mort",
+      "canonical": "mortadela",
+      "category": "MEAT",
+      "aliases": [
+        "mortad"
+      ]
+    },
+    {
+      "abbr": "peito peru",
+      "canonical": "peito de peru",
+      "category": "MEAT",
+      "aliases": [
+        "p peru"
+      ]
+    },
+    {
+      "abbr": "salam",
+      "canonical": "salame",
+      "category": "MEAT",
+      "aliases": [
+        "salm"
+      ]
+    },
+    {
+      "abbr": "blanq",
+      "canonical": "blanquet",
+      "category": "MEAT",
+      "aliases": []
+    },
+    {
+      "abbr": "bcn",
+      "canonical": "bacon",
+      "category": "MEAT",
+      "aliases": []
+    },
+    {
+      "abbr": "paio",
+      "canonical": "paio",
+      "category": "MEAT",
+      "aliases": []
+    },
+    {
+      "abbr": "carne bov",
+      "canonical": "carne bovina",
+      "category": "MEAT",
+      "aliases": [
+        "c bov"
+      ]
+    },
+    {
+      "abbr": "carne sui",
+      "canonical": "carne suina",
+      "category": "MEAT",
+      "aliases": [
+        "c sui",
+        "suino"
+      ]
+    },
+    {
+      "abbr": "carne moid",
+      "canonical": "carne moida",
+      "category": "MEAT",
+      "aliases": [
+        "moida"
+      ]
+    },
+    {
+      "abbr": "patinho",
+      "canonical": "patinho",
+      "category": "MEAT",
+      "aliases": [
+        "patinh"
+      ]
+    },
+    {
+      "abbr": "alcatra",
+      "canonical": "alcatra",
+      "category": "MEAT",
+      "aliases": [
+        "alcat"
+      ]
+    },
+    {
+      "abbr": "contra fil",
+      "canonical": "contra file",
+      "category": "MEAT",
+      "aliases": [
+        "c file",
+        "contrafile"
+      ]
+    },
+    {
+      "abbr": "picanha",
+      "canonical": "picanha",
+      "category": "MEAT",
+      "aliases": [
+        "pic"
+      ]
+    },
+    {
+      "abbr": "acem",
+      "canonical": "acem",
+      "category": "MEAT",
+      "aliases": []
+    },
+    {
+      "abbr": "coxao mole",
+      "canonical": "coxao mole",
+      "category": "MEAT",
+      "aliases": [
+        "cx mole"
+      ]
+    },
+    {
+      "abbr": "coxao duro",
+      "canonical": "coxao duro",
+      "category": "MEAT",
+      "aliases": [
+        "cx duro"
+      ]
+    },
+    {
+      "abbr": "costela",
+      "canonical": "costela",
+      "category": "MEAT",
+      "aliases": [
+        "cost"
+      ]
+    },
+    {
+      "abbr": "lombo",
+      "canonical": "lombo",
+      "category": "MEAT",
+      "aliases": []
+    },
+    {
+      "abbr": "pernil",
+      "canonical": "pernil",
+      "category": "MEAT",
+      "aliases": []
+    },
+    {
+      "abbr": "bist",
+      "canonical": "bisteca",
+      "category": "MEAT",
+      "aliases": []
+    },
+    {
+      "abbr": "hamb",
+      "canonical": "hamburguer",
+      "category": "MEAT",
+      "aliases": [
+        "hambg"
+      ]
+    },
+    {
+      "abbr": "nugg",
+      "canonical": "nuggets",
+      "category": "MEAT",
+      "aliases": [
+        "empan"
+      ]
+    },
+    {
+      "abbr": "arr",
+      "canonical": "arroz",
+      "category": "GROCERY",
+      "aliases": [
+        "arz",
+        "arro"
+      ]
+    },
+    {
+      "abbr": "feij",
+      "canonical": "feijao",
+      "category": "GROCERY",
+      "aliases": [
+        "fj",
+        "feijao"
+      ]
+    },
+    {
+      "abbr": "mac",
+      "canonical": "macarrao",
+      "category": "GROCERY",
+      "aliases": [
+        "macarr",
+        "mcr"
+      ]
+    },
+    {
+      "abbr": "esp",
+      "canonical": "espaguete",
+      "category": "GROCERY",
+      "aliases": [
+        "espag"
+      ]
+    },
+    {
+      "abbr": "paraf",
+      "canonical": "parafuso",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "lasanh",
+      "canonical": "lasanha",
+      "category": "GROCERY",
+      "aliases": [
+        "las"
+      ]
+    },
+    {
+      "abbr": "miojo",
+      "canonical": "macarrao instantaneo",
+      "category": "GROCERY",
+      "aliases": [
+        "mac inst"
+      ]
+    },
+    {
+      "abbr": "far",
+      "canonical": "farinha",
+      "category": "GROCERY",
+      "aliases": [
+        "farinh"
+      ]
+    },
+    {
+      "abbr": "far trigo",
+      "canonical": "farinha de trigo",
+      "category": "GROCERY",
+      "aliases": [
+        "f trigo"
+      ]
+    },
+    {
+      "abbr": "far mand",
+      "canonical": "farinha de mandioca",
+      "category": "GROCERY",
+      "aliases": [
+        "f mand"
+      ]
+    },
+    {
+      "abbr": "far rosc",
+      "canonical": "farinha de rosca",
+      "category": "GROCERY",
+      "aliases": [
+        "f rosc"
+      ]
+    },
+    {
+      "abbr": "far milho",
+      "canonical": "farinha de milho",
+      "category": "GROCERY",
+      "aliases": [
+        "fuba"
+      ]
+    },
+    {
+      "abbr": "polv",
+      "canonical": "polvilho",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "tap",
+      "canonical": "tapioca",
+      "category": "GROCERY",
+      "aliases": [
+        "goma tap"
+      ]
+    },
+    {
+      "abbr": "amido",
+      "canonical": "amido de milho",
+      "category": "GROCERY",
+      "aliases": [
+        "maiz"
+      ]
+    },
+    {
+      "abbr": "acuc",
+      "canonical": "acucar",
+      "category": "GROCERY",
+      "aliases": [
+        "acr",
+        "ac"
+      ]
+    },
+    {
+      "abbr": "acuc ref",
+      "canonical": "acucar refinado",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "acuc crist",
+      "canonical": "acucar cristal",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "acuc masc",
+      "canonical": "acucar mascavo",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "adoc",
+      "canonical": "adocante",
+      "category": "GROCERY",
+      "aliases": [
+        "adocant"
+      ]
+    },
+    {
+      "abbr": "ol soja",
+      "canonical": "oleo de soja",
+      "category": "GROCERY",
+      "aliases": [
+        "oleo sj"
+      ]
+    },
+    {
+      "abbr": "azeit",
+      "canonical": "azeite",
+      "category": "GROCERY",
+      "aliases": [
+        "az"
+      ]
+    },
+    {
+      "abbr": "az ext vir",
+      "canonical": "azeite extra virgem",
+      "category": "GROCERY",
+      "aliases": [
+        "ext virg"
+      ]
+    },
+    {
+      "abbr": "vinag",
+      "canonical": "vinagre",
+      "category": "GROCERY",
+      "aliases": [
+        "vin"
+      ]
+    },
+    {
+      "abbr": "molh",
+      "canonical": "molho",
+      "category": "GROCERY",
+      "aliases": [
+        "mlh"
+      ]
+    },
+    {
+      "abbr": "molh tom",
+      "canonical": "molho de tomate",
+      "category": "GROCERY",
+      "aliases": [
+        "ext tom",
+        "extr tom"
+      ]
+    },
+    {
+      "abbr": "maion",
+      "canonical": "maionese",
+      "category": "GROCERY",
+      "aliases": [
+        "maio"
+      ]
+    },
+    {
+      "abbr": "ketch",
+      "canonical": "ketchup",
+      "category": "GROCERY",
+      "aliases": [
+        "catchup"
+      ]
+    },
+    {
+      "abbr": "most",
+      "canonical": "mostarda",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "shoy",
+      "canonical": "shoyu",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "temp",
+      "canonical": "tempero",
+      "category": "GROCERY",
+      "aliases": [
+        "condim"
+      ]
+    },
+    {
+      "abbr": "pimenta",
+      "canonical": "pimenta",
+      "category": "GROCERY",
+      "aliases": [
+        "pim"
+      ]
+    },
+    {
+      "abbr": "oregano",
+      "canonical": "oregano",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "caldo gal",
+      "canonical": "caldo de galinha",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "caldo car",
+      "canonical": "caldo de carne",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "bisc",
+      "canonical": "biscoito",
+      "category": "GROCERY",
+      "aliases": [
+        "biscoit",
+        "bolach"
+      ]
+    },
+    {
+      "abbr": "rech",
+      "canonical": "recheado",
+      "category": "GROCERY",
+      "aliases": [
+        "rechead",
+        "rchead"
+      ]
+    },
+    {
+      "abbr": "cracker",
+      "canonical": "cream cracker",
+      "category": "GROCERY",
+      "aliases": [
+        "cr crack"
+      ]
+    },
+    {
+      "abbr": "waf",
+      "canonical": "wafer",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "choc",
+      "canonical": "chocolate",
+      "category": "GROCERY",
+      "aliases": [
+        "chocol",
+        "ch"
+      ]
+    },
+    {
+      "abbr": "achoc",
+      "canonical": "achocolatado",
+      "category": "GROCERY",
+      "aliases": [
+        "achocol"
+      ]
+    },
+    {
+      "abbr": "cereal",
+      "canonical": "cereal",
+      "category": "GROCERY",
+      "aliases": [
+        "granola"
+      ]
+    },
+    {
+      "abbr": "aveia",
+      "canonical": "aveia",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "mel",
+      "canonical": "mel",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "geleia",
+      "canonical": "geleia",
+      "category": "GROCERY",
+      "aliases": [
+        "gel"
+      ]
+    },
+    {
+      "abbr": "pipoc",
+      "canonical": "pipoca",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "salgad",
+      "canonical": "salgadinho",
+      "category": "GROCERY",
+      "aliases": [
+        "slgd"
+      ]
+    },
+    {
+      "abbr": "amendoim",
+      "canonical": "amendoim",
+      "category": "GROCERY",
+      "aliases": [
+        "amend"
+      ]
+    },
+    {
+      "abbr": "bat palha",
+      "canonical": "batata palha",
+      "category": "GROCERY",
+      "aliases": [
+        "bt palha"
+      ]
+    },
+    {
+      "abbr": "conserv",
+      "canonical": "conserva",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "milho verd",
+      "canonical": "milho verde",
+      "category": "GROCERY",
+      "aliases": [
+        "mlh vd"
+      ]
+    },
+    {
+      "abbr": "ervilha",
+      "canonical": "ervilha",
+      "category": "GROCERY",
+      "aliases": [
+        "erv"
+      ]
+    },
+    {
+      "abbr": "azeitona",
+      "canonical": "azeitona",
+      "category": "GROCERY",
+      "aliases": [
+        "azt"
+      ]
+    },
+    {
+      "abbr": "palmito",
+      "canonical": "palmito",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "sardin",
+      "canonical": "sardinha",
+      "category": "GROCERY",
+      "aliases": [
+        "sard"
+      ]
+    },
+    {
+      "abbr": "atum",
+      "canonical": "atum",
+      "category": "GROCERY",
+      "aliases": []
+    },
+    {
+      "abbr": "refr",
+      "canonical": "refrigerante",
+      "category": "BEVERAGE",
+      "aliases": [
+        "refrig",
+        "rfg"
+      ]
+    },
+    {
+      "abbr": "cerv",
+      "canonical": "cerveja",
+      "category": "BEVERAGE",
+      "aliases": [
+        "crv",
+        "cervej"
+      ]
+    },
+    {
+      "abbr": "ag min",
+      "canonical": "agua mineral",
+      "category": "BEVERAGE",
+      "aliases": [
+        "ag min s gas"
+      ]
+    },
+    {
+      "abbr": "ag gas",
+      "canonical": "agua com gas",
+      "category": "BEVERAGE",
+      "aliases": [
+        "c gas"
+      ]
+    },
+    {
+      "abbr": "ag coco",
+      "canonical": "agua de coco",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "ag ton",
+      "canonical": "agua tonica",
+      "category": "BEVERAGE",
+      "aliases": [
+        "tonica"
+      ]
+    },
+    {
+      "abbr": "suco",
+      "canonical": "suco",
+      "category": "BEVERAGE",
+      "aliases": [
+        "sc"
+      ]
+    },
+    {
+      "abbr": "nect",
+      "canonical": "nectar",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "refresco",
+      "canonical": "refresco em po",
+      "category": "BEVERAGE",
+      "aliases": [
+        "suco po"
+      ]
+    },
+    {
+      "abbr": "cha",
+      "canonical": "cha",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "caf",
+      "canonical": "cafe",
+      "category": "BEVERAGE",
+      "aliases": [
+        "cf"
+      ]
+    },
+    {
+      "abbr": "caf tor",
+      "canonical": "cafe torrado e moido",
+      "category": "BEVERAGE",
+      "aliases": [
+        "torr moid"
+      ]
+    },
+    {
+      "abbr": "caf sol",
+      "canonical": "cafe soluvel",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "caps caf",
+      "canonical": "capsula de cafe",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "capp",
+      "canonical": "cappuccino",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "energ",
+      "canonical": "energetico",
+      "category": "BEVERAGE",
+      "aliases": [
+        "energét"
+      ]
+    },
+    {
+      "abbr": "isoton",
+      "canonical": "isotonico",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "vinho",
+      "canonical": "vinho",
+      "category": "BEVERAGE",
+      "aliases": [
+        "vnh"
+      ]
+    },
+    {
+      "abbr": "vinho tto",
+      "canonical": "vinho tinto",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "vinho bco",
+      "canonical": "vinho branco",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "espum",
+      "canonical": "espumante",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "cachaca",
+      "canonical": "cachaça",
+      "category": "BEVERAGE",
+      "aliases": [
+        "aguard"
+      ]
+    },
+    {
+      "abbr": "vodka",
+      "canonical": "vodka",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "whisky",
+      "canonical": "whisky",
+      "category": "BEVERAGE",
+      "aliases": [
+        "uiski"
+      ]
+    },
+    {
+      "abbr": "gin",
+      "canonical": "gin",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "chopp",
+      "canonical": "chopp",
+      "category": "BEVERAGE",
+      "aliases": [
+        "chope"
+      ]
+    },
+    {
+      "abbr": "pilsen",
+      "canonical": "pilsen",
+      "category": "BEVERAGE",
+      "aliases": []
+    },
+    {
+      "abbr": "gar",
+      "canonical": "garrafa",
+      "category": "BEVERAGE",
+      "aliases": [
+        "gf",
+        "gfa"
+      ]
+    },
+    {
+      "abbr": "pao",
+      "canonical": "pao",
+      "category": "BAKERY",
+      "aliases": []
+    },
+    {
+      "abbr": "pao fr",
+      "canonical": "pao frances",
+      "category": "BAKERY",
+      "aliases": [
+        "p frances"
+      ]
+    },
+    {
+      "abbr": "pao forma",
+      "canonical": "pao de forma",
+      "category": "BAKERY",
+      "aliases": [
+        "p forma"
+      ]
+    },
+    {
+      "abbr": "pao qjo",
+      "canonical": "pao de queijo",
+      "category": "BAKERY",
+      "aliases": [
+        "p queijo"
+      ]
+    },
+    {
+      "abbr": "torr",
+      "canonical": "torrada",
+      "category": "BAKERY",
+      "aliases": [
+        "torrad"
+      ]
+    },
+    {
+      "abbr": "bolo",
+      "canonical": "bolo",
+      "category": "BAKERY",
+      "aliases": []
+    },
+    {
+      "abbr": "sonho",
+      "canonical": "sonho",
+      "category": "BAKERY",
+      "aliases": []
+    },
+    {
+      "abbr": "croiss",
+      "canonical": "croissant",
+      "category": "BAKERY",
+      "aliases": []
+    },
+    {
+      "abbr": "ban",
+      "canonical": "banana",
+      "category": "PRODUCE",
+      "aliases": []
+    },
+    {
+      "abbr": "tom",
+      "canonical": "tomate",
+      "category": "PRODUCE",
+      "aliases": [
+        "tomat"
+      ]
+    },
+    {
+      "abbr": "ceb",
+      "canonical": "cebola",
+      "category": "PRODUCE",
+      "aliases": [
+        "cebol"
+      ]
+    },
+    {
+      "abbr": "bat",
+      "canonical": "batata",
+      "category": "PRODUCE",
+      "aliases": [
+        "batat"
+      ]
+    },
+    {
+      "abbr": "cen",
+      "canonical": "cenoura",
+      "category": "PRODUCE",
+      "aliases": [
+        "cenour"
+      ]
+    },
+    {
+      "abbr": "alf",
+      "canonical": "alface",
+      "category": "PRODUCE",
+      "aliases": []
+    },
+    {
+      "abbr": "lar",
+      "canonical": "laranja",
+      "category": "PRODUCE",
+      "aliases": [
+        "laranj"
+      ]
+    },
+    {
+      "abbr": "lim",
+      "canonical": "limao",
+      "category": "PRODUCE",
+      "aliases": []
+    },
+    {
+      "abbr": "mam",
+      "canonical": "mamao",
+      "category": "PRODUCE",
+      "aliases": []
+    },
+    {
+      "abbr": "melanc",
+      "canonical": "melancia",
+      "category": "PRODUCE",
+      "aliases": []
+    },
+    {
+      "abbr": "pct",
+      "canonical": "pacote",
+      "category": "PACKAGING",
+      "aliases": [
+        "pac"
+      ]
+    },
+    {
+      "abbr": "cx",
+      "canonical": "caixa",
+      "category": "PACKAGING",
+      "aliases": [
+        "cxa"
+      ]
+    },
+    {
+      "abbr": "fd",
+      "canonical": "fardo",
+      "category": "PACKAGING",
+      "aliases": [
+        "fdo"
+      ]
+    },
+    {
+      "abbr": "emb",
+      "canonical": "embalagem",
+      "category": "PACKAGING",
+      "aliases": []
+    },
+    {
+      "abbr": "und",
+      "canonical": "unidade",
+      "category": "PACKAGING",
+      "aliases": [
+        "un",
+        "unid"
+      ]
+    },
+    {
+      "abbr": "trad",
+      "canonical": "tradicional",
+      "category": "PACKAGING",
+      "aliases": [
+        "tradic"
+      ]
+    }
+  ]
+}

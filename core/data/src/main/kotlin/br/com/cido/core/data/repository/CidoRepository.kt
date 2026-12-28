@@ -49,6 +49,14 @@ import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.tax.BrazilianTaxIdValidator
 import br.com.cido.core.domain.tax.TaxDeductibleKind
 import br.com.cido.core.domain.json.RuleExplanationJson
+import br.com.cido.core.domain.price.BarcodeClassification
+import br.com.cido.core.domain.price.BarcodeClassifier
+import br.com.cido.core.domain.price.EanSeedCatalog
+import br.com.cido.core.domain.price.EanSeedResolver
+import br.com.cido.core.domain.price.ProductIdentityParser
+import br.com.cido.core.domain.price.ProductMeasureSignature
+import br.com.cido.core.domain.price.ProductNameConfidence
+import br.com.cido.core.domain.price.DosageUnit
 import br.com.cido.core.domain.rules.HornClauseRuleEngine
 import br.com.cido.core.domain.rules.RuleContext
 import br.com.cido.core.domain.rules.RuleEngine
@@ -101,6 +109,115 @@ class CidoRepository(
 
     suspend fun learnedProduct(key: String) =
         db.catalogDao().confirmedAlias(key) ?: catalogProduct(key)?.takeIf { it.confirmedByUser }
+
+    /**
+     * Copy-on-use resolution for global GS1 EAN/GTIN barcodes.
+     *
+     * Queries Room first, then falls back to the read-only offline [eanSeedCatalog] (`br_ean_seed.bin`)
+     * without ever bulk-loading seed rows into SQLCipher. When an observed shelf label or receipt
+     * carries a diverging physical measure for the same EAN (manufacturer shrinkflation, e.g. `90g`
+     * -> `80g`), the observed measure always wins: any previous row holding that EAN has `eanGtin`
+     * detached to `null` (preserving historical prices for the old size) while the new SKU receives
+     * the EAN cleanly under the partial unique index.
+     */
+    suspend fun resolveOrMaterializeByEan(
+        rawEanOrGtin: String,
+        eanSeedCatalog: EanSeedCatalog? = null,
+        observedLabel: String? = null,
+        observedBrand: String? = null,
+        knownUserBrands: Set<String> = emptySet(),
+        isPerKgHint: Boolean = false,
+        confirmedByUser: Boolean = false,
+        nowEpochMs: Long = clockProvider.nowEpochMs(),
+    ): CatalogProductEntity? = db.withTransaction {
+        val classified = BarcodeClassifier.classify(rawEanOrGtin)
+        if (classified !is BarcodeClassification.GlobalGtin) return@withTransaction null
+        val ean = classified.storageCode
+
+        val obsParsed = observedLabel?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            ProductIdentityParser.parse(
+                rawLabel = it,
+                explicitBrand = observedBrand,
+                knownUserBrands = knownUserBrands,
+                isPerKgHint = isPerKgHint,
+            )
+        }
+
+        val existingByEan = db.catalogDao().findByEanGtin(ean)
+        if (existingByEan != null) {
+            val existingMeasure = ProductMeasureSignature(
+                dosageMcg = existingByEan.dosageMcg,
+                dosageUnit = existingByEan.dosageUnit?.let { runCatching { DosageUnit.valueOf(it) }.getOrNull() },
+                massMg = existingByEan.massMg,
+                volumeMicroL = existingByEan.volumeMicroL,
+                packCount = existingByEan.packCount,
+                isPerKg = existingByEan.isPerKg,
+            )
+            val obsHasExplicit = obsParsed?.measureSignature?.hasExplicitMeasure == true
+            val shrinkflationDivergence = obsHasExplicit &&
+                existingMeasure.hasExplicitMeasure &&
+                !obsParsed!!.measureSignature.isStrictlyComparableWith(existingMeasure)
+            if (!shrinkflationDivergence) {
+                return@withTransaction existingByEan
+            }
+            // Detach EAN from the historical size so both price series stay separated & valid.
+            db.catalogDao().save(existingByEan.copy(eanGtin = null, updatedAt = nowEpochMs))
+        }
+
+        val seed = eanSeedCatalog?.lookupByGtin(classified.gtinLong)
+        val displayTitle: String
+        val brandDisplay: String?
+        val identity = if (seed != null) {
+            val merged = EanSeedResolver.mergeWithObservation(
+                seed = seed,
+                observedLabel = observedLabel,
+                observedBrand = observedBrand,
+                knownUserBrands = knownUserBrands,
+                isPerKgHint = isPerKgHint,
+            )
+            displayTitle = merged.displayTitle
+            brandDisplay = merged.brandDisplay
+            merged.identity
+        } else {
+            val parsed = obsParsed ?: return@withTransaction null
+            displayTitle = parsed.displayName
+            brandDisplay = observedBrand?.trim()?.takeIf { it.isNotEmpty() } ?: parsed.brandRaw
+            parsed
+        }
+
+        val canonicalKey = identity.canonicalProductKey.ifBlank { "ean:$ean" }
+        val measure = identity.measureSignature
+        val existingByKey = db.catalogDao().product(canonicalKey)
+        val product = if (existingByKey != null) {
+            existingByKey.copy(
+                eanGtin = existingByKey.eanGtin ?: ean,
+                confirmedByUser = existingByKey.confirmedByUser || confirmedByUser,
+                updatedAt = nowEpochMs,
+            )
+        } else {
+            val confidence = ProductNameConfidence.evaluate(displayTitle, brandDisplay, confirmedByUser)
+            CatalogProductEntity(
+                id = EntityId.newUuidV4(),
+                canonicalKey = canonicalKey,
+                displayTitle = displayTitle,
+                brandDisplay = brandDisplay,
+                brandNorm = identity.brandNorm,
+                massMg = measure.massMg,
+                volumeMicroL = measure.volumeMicroL,
+                packCount = measure.packCount,
+                dosageMcg = measure.dosageMcg,
+                dosageUnit = measure.dosageUnit?.name,
+                isPerKg = measure.isPerKg,
+                needsNameReview = confidence == ProductNameConfidence.LOW_CONFIDENCE,
+                confirmedByUser = confirmedByUser,
+                createdAt = nowEpochMs,
+                updatedAt = nowEpochMs,
+                eanGtin = ean,
+            )
+        }
+        db.catalogDao().save(product)
+        product
+    }
 
     suspend fun confirmProduct(sourceKey: String, product: CatalogProductEntity) = db.withTransaction {
         val updated = product.copy(confirmedByUser = true, needsNameReview = false)
