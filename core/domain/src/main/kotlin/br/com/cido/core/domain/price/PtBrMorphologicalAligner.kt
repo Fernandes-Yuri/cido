@@ -327,13 +327,20 @@ object PtBrMorphologicalAligner {
         return 0
     }
 
+    private val DAIRY_LT_CONTEXT_TOKENS: Set<String> = setOf(
+        "uht", "int", "integ", "integral", "desn", "desnat", "desnatado", "semidesn", "semidesnatado",
+        "cond", "condensado", "lactose", "zlact", "po", "creme", "cr", "doce", "ferm", "fermentado",
+        "pirac", "piracanjuba", "italac", "parmalat", "elege", "itambe", "tirol", "molico", "ninho",
+        "shefa", "jussara", "lider", "quata", "paulista", "batavo",
+    )
+
     private fun expandTokens(identity: ParsedProductIdentity, lexicon: PdvLexicon): List<String> {
         val rawTokens = if (identity.coreTokens.isNotEmpty()) {
             identity.coreTokens.toList()
         } else {
             tokenizeNormalized(identity.displayName)
         }
-        val out = ArrayList<String>(rawTokens.size)
+        val out = ArrayList<String>(rawTokens.size + 1)
         for (raw in rawTokens) {
             val clean = normalizeToken(raw)
             if (clean.isEmpty()) continue
@@ -344,6 +351,14 @@ object PtBrMorphologicalAligner {
                 }
             } else {
                 out.add(clean)
+            }
+        }
+        // Recover "LT" -> "leite" when ProductIdentityParser stripped "lt" as packaging stopword ("lata")
+        // in clear Brazilian dairy context (e.g. "LT UHT INT PIRAC 1L"), without affecting "CERV LT 350ML".
+        if ("leite" !in out) {
+            val displayTokens = tokenizeNormalized(identity.displayName)
+            if ("lt" in displayTokens && displayTokens.any { it in DAIRY_LT_CONTEXT_TOKENS }) {
+                out.add(0, "leite")
             }
         }
         return out
