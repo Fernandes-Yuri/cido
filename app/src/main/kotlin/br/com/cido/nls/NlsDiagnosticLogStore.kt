@@ -3,6 +3,7 @@ package br.com.cido.nls
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import br.com.cido.core.domain.json.CidoJson
 import java.io.File
 import java.nio.charset.StandardCharsets
 import java.security.KeyStore
@@ -10,8 +11,19 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+
+@Serializable
+private data class StoredNlsDiagnosticEvent(
+    val timestampMs: Long = 0L,
+    val packageName: String = "",
+    val appLabel: String = "",
+    val outcome: String = "",
+    val reason: String = "",
+    val amountCents: Long? = null,
+    val previewText: String = "",
+)
 
 enum class NlsEventOutcome(val labelPtBr: String) {
     CONFIRMED("Confirmada"),
@@ -81,45 +93,37 @@ class NlsDiagnosticLogStore(
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv))
         val jsonText = cipher.doFinal(ciphertext).toString(StandardCharsets.UTF_8)
-        val array = JSONArray(jsonText)
-        return buildList(array.length()) {
-            for (i in 0 until array.length()) {
-                val obj = array.optJSONObject(i) ?: continue
-                val outcome = obj.optString("outcome")
-                    .let { name -> runCatching { NlsEventOutcome.valueOf(name) }.getOrNull() }
-                    ?: continue
-                val amount = if (obj.isNull("amountCents")) null else obj.optLong("amountCents")
-                add(
-                    NlsDiagnosticEvent(
-                        timestampMs = obj.optLong("timestampMs"),
-                        packageName = obj.optString("packageName"),
-                        appLabel = obj.optString("appLabel"),
-                        outcome = outcome,
-                        reason = obj.optString("reason"),
-                        amountCents = amount,
-                        previewText = obj.optString("previewText"),
-                    ),
-                )
-            }
+        val decoded = runCatching {
+            CidoJson.decodeFromString<List<StoredNlsDiagnosticEvent>>(jsonText)
+        }.getOrDefault(emptyList())
+        return decoded.mapNotNull { dto ->
+            val outcome = runCatching { NlsEventOutcome.valueOf(dto.outcome) }.getOrNull()
+                ?: return@mapNotNull null
+            NlsDiagnosticEvent(
+                timestampMs = dto.timestampMs,
+                packageName = dto.packageName,
+                appLabel = dto.appLabel,
+                outcome = outcome,
+                reason = dto.reason,
+                amountCents = dto.amountCents,
+                previewText = dto.previewText,
+            )
         }
     }
 
     private fun writeUnlocked(events: List<NlsDiagnosticEvent>) {
-        val array = JSONArray()
-        events.forEach { e ->
-            array.put(
-                JSONObject().apply {
-                    put("timestampMs", e.timestampMs)
-                    put("packageName", e.packageName)
-                    put("appLabel", e.appLabel)
-                    put("outcome", e.outcome.name)
-                    put("reason", e.reason)
-                    if (e.amountCents != null) put("amountCents", e.amountCents) else put("amountCents", JSONObject.NULL)
-                    put("previewText", e.previewText)
-                },
+        val dtos = events.map { e ->
+            StoredNlsDiagnosticEvent(
+                timestampMs = e.timestampMs,
+                packageName = e.packageName,
+                appLabel = e.appLabel,
+                outcome = e.outcome.name,
+                reason = e.reason,
+                amountCents = e.amountCents,
+                previewText = e.previewText,
             )
         }
-        val plain = array.toString().toByteArray(StandardCharsets.UTF_8)
+        val plain = CidoJson.encodeToString(dtos).toByteArray(StandardCharsets.UTF_8)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
         val iv = cipher.iv

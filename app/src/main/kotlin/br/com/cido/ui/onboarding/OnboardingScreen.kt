@@ -225,7 +225,7 @@ private fun AccentPicker(draft: Appearance, update: (Appearance) -> Unit) {
 @Composable
 private fun PreviewCard(name: String, transactions: List<TransactionEntity>, masked: Boolean) {
     val style = LocalCidoVisualStyle.current
-    val currentHour = remember { LocalTime.now(ZoneOffset.ofHours(-3)).hour }
+    val currentHour = remember { br.com.cido.core.domain.time.SystemClockProvider.currentLocalTime().hour }
     val greeting = remember(name, currentHour) { GreetingFormatter.format(name, currentHour) }
     val balance = remember(transactions) {
         transactions.sumOf {

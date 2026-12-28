@@ -33,6 +33,7 @@ object RecurringReminderScheduler {
             dueDate = dueDate,
             reminderDaysBefore = daysBefore,
             nowEpochMs = nowEpochMs,
+            zoneOffset = br.com.cido.core.domain.time.SystemClockProvider.currentOffset(nowEpochMs),
         )
         if (delayMs == null) {
             cancelOccurrence(context, occurrence.id)

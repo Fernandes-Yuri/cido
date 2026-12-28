@@ -6,8 +6,10 @@ import br.com.cido.core.data.local.CidoDatabaseFactory
 import br.com.cido.core.data.repository.CidoRepository
 import br.com.cido.core.data.security.SqlCipherKeyManager
 import br.com.cido.core.domain.model.SecurityDefaults
-import br.com.cido.core.domain.rules.DeclarativeKotlinRuleEngine
+import br.com.cido.core.domain.rules.HornClauseRuleEngine
 import br.com.cido.core.domain.rules.RuleEngine
+import br.com.cido.core.domain.time.ClockProvider
+import br.com.cido.core.domain.time.SystemClockProvider
 import br.com.cido.core.vault.kdf.Argon2IdPasswordKdf
 import br.com.cido.core.vault.kdf.PasswordKdf
 import br.com.cido.core.vault.manager.VaultBackupManager
@@ -26,6 +28,7 @@ interface AppContainer {
     val defaultBiometricGraceSeconds: Int
     val keyManager: SqlCipherKeyManager
     val ruleEngine: RuleEngine
+    val clockProvider: ClockProvider
     val vaultBackupManager: VaultBackupManager
     val databaseGeneration: StateFlow<Int>
 
@@ -41,7 +44,8 @@ class DefaultAppContainer(
     override val applicationContext: Context,
     override val passwordKdf: PasswordKdf = Argon2IdPasswordKdf(),
     override val defaultBiometricGraceSeconds: Int = SecurityDefaults.DEFAULT_BIOMETRIC_GRACE_SECONDS,
-    override val ruleEngine: RuleEngine = DeclarativeKotlinRuleEngine(),
+    override val ruleEngine: RuleEngine = HornClauseRuleEngine(),
+    override val clockProvider: ClockProvider = SystemClockProvider,
 ) : AppContainer {
     override val keyManager: SqlCipherKeyManager by lazy {
         SqlCipherKeyManager(applicationContext)
@@ -69,7 +73,7 @@ class DefaultAppContainer(
                 )
             }.also { db ->
                 activeDatabase = db
-                activeRepository = CidoRepository(db, ruleEngine)
+                activeRepository = CidoRepository(db, ruleEngine, clockProvider)
             }
         }
 
@@ -77,7 +81,7 @@ class DefaultAppContainer(
         get() {
             database
             return activeRepository ?: synchronized(this) {
-                activeRepository ?: CidoRepository(database, ruleEngine).also { activeRepository = it }
+                activeRepository ?: CidoRepository(database, ruleEngine, clockProvider).also { activeRepository = it }
             }
         }
 
@@ -107,7 +111,7 @@ class DefaultAppContainer(
                 )
             }
             activeDatabase = fresh
-            activeRepository = CidoRepository(fresh, ruleEngine)
+            activeRepository = CidoRepository(fresh, ruleEngine, clockProvider)
             _databaseGeneration.value += 1
             return fresh
         }

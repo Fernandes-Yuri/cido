@@ -26,15 +26,14 @@ import br.com.cido.core.designsystem.theme.*
 import br.com.cido.core.domain.model.GreetingFormatter
 import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.recurring.FreeBalanceBreakdown
-import java.time.LocalTime
-import java.time.ZoneOffset
+import br.com.cido.core.domain.time.SystemClockProvider
 
 @Composable
 internal fun ResumoHeading(
     name: String?, month: String, hidden: Boolean, secure: Boolean,
     previous: () -> Unit, next: () -> Unit, toggle: () -> Unit, organize: () -> Unit,
 ) {
-    val currentHour = remember { LocalTime.now(ZoneOffset.ofHours(-3)).hour }
+    val currentHour = remember { SystemClockProvider.currentLocalTime().hour }
     val greeting = remember(name, currentHour) { GreetingFormatter.format(name, currentHour) }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {

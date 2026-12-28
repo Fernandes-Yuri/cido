@@ -1,5 +1,8 @@
 package br.com.cido.core.domain.model
 
+import br.com.cido.core.domain.json.CidoJson
+import kotlinx.serialization.encodeToString
+
 enum class SurfaceAtmosphere(val label: String, val dark: Boolean) {
     EDITORIAL_LIGHT("Claro", false), WARM_PAPER("Papel quente", false),
     SLATE_DARK("Ardósia", true), PURE_AMOLED("Preto AMOLED", true),
@@ -25,22 +28,22 @@ data class BlockSetting(val block: DashboardBlock, val visible: Boolean = true)
 
 // Persist a JSON array of stable names. A leading minus hides a block without losing its position.
 data class DashboardLayoutConfig(val items: List<BlockSetting> = defaults) {
-    fun toJson() = items.joinToString(",", "[", "]") {
-        "\"" + (if (it.visible) "" else "-") + it.block.name + "\""
-    }
+    fun toJson(): String = CidoJson.encodeToString(
+        items.map { (if (it.visible) "" else "-") + it.block.name },
+    )
 
     companion object {
         private val defaults = DashboardBlock.entries.map { BlockSetting(it) }
-        private val token = Regex("\"(-?)([A-Z_]+)\"")
         fun parse(json: String?): DashboardLayoutConfig {
-            if (json == null || json.length > 1024) return DashboardLayoutConfig()
-            val raw = json.trim()
-            if (!raw.startsWith("[") || !raw.endsWith("]")) return DashboardLayoutConfig()
+            if (json.isNullOrBlank() || json.length > 1024) return DashboardLayoutConfig()
+            val encoded = runCatching { CidoJson.decodeFromString<List<String>>(json) }.getOrNull()
+                ?: return DashboardLayoutConfig()
             val settings = linkedMapOf<DashboardBlock, BlockSetting>()
-            for (part in raw.drop(1).dropLast(1).split(',')) {
-                val match = token.matchEntire(part.trim()) ?: return DashboardLayoutConfig()
-                val block = DashboardBlock.entries.find { it.name == match.groupValues[2] } ?: continue
-                if (block !in settings) settings[block] = BlockSetting(block, match.groupValues[1].isEmpty())
+            for (rawEntry in encoded) {
+                val visible = !rawEntry.startsWith("-")
+                val name = if (visible) rawEntry else rawEntry.drop(1)
+                val block = DashboardBlock.entries.find { it.name == name } ?: continue
+                if (block !in settings) settings[block] = BlockSetting(block, visible)
             }
             return DashboardLayoutConfig(settings.values + defaults.filter { it.block !in settings })
         }

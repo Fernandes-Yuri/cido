@@ -199,11 +199,13 @@ fun ExtratoScreen(
         ExtratoFilter.EXPENSE -> counts.total_expense
         ExtratoFilter.DUPLICATES -> matchingDuplicates.size
     }
-    val offset = ZoneOffset.ofHours(-3)
-    val today = LocalDate.now(offset)
+    val defaultOffset = remember { br.com.cido.core.domain.time.SystemClockProvider.currentOffset() }
+    val today = remember { br.com.cido.core.domain.time.SystemClockProvider.today() }
     val days = remember(filteredTxs) {
-        filteredTxs.sortedByDescending { it.occurredAtEpochMs }.groupBy {
-            Instant.ofEpochMilli(it.occurredAtEpochMs).atOffset(offset).toLocalDate()
+        filteredTxs.sortedByDescending { it.occurredAtEpochMs }.groupBy { tx ->
+            val txOffset = runCatching { ZoneOffset.ofTotalSeconds(tx.zoneOffsetMinutes * 60) }
+                .getOrDefault(defaultOffset)
+            Instant.ofEpochMilli(tx.occurredAtEpochMs).atOffset(txOffset).toLocalDate()
         }
     }
 
@@ -907,9 +909,11 @@ private fun CidoDatePickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Long) -> Unit,
 ) {
-    val brOffset = ZoneOffset.ofHours(-3)
-    val initialUtcMidnight = remember(initialEpochMs) {
-        val localDate = Instant.ofEpochMilli(initialEpochMs).atOffset(brOffset).toLocalDate()
+    val localOffset = remember(initialEpochMs) {
+        br.com.cido.core.domain.time.SystemClockProvider.currentOffset(initialEpochMs)
+    }
+    val initialUtcMidnight = remember(initialEpochMs, localOffset) {
+        val localDate = Instant.ofEpochMilli(initialEpochMs).atOffset(localOffset).toLocalDate()
         localDate.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
     }
     val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialUtcMidnight)
@@ -921,8 +925,8 @@ private fun CidoDatePickerDialog(
                 onClick = {
                     val selectedUtc = pickerState.selectedDateMillis ?: initialUtcMidnight
                     val pickedDate: LocalDate = Instant.ofEpochMilli(selectedUtc).atZone(ZoneOffset.UTC).toLocalDate()
-                    val anchoredNoonBr = pickedDate.atTime(12, 0).toInstant(brOffset).toEpochMilli()
-                    onConfirm(anchoredNoonBr)
+                    val anchoredNoon = pickedDate.atTime(12, 0).atZone(br.com.cido.core.domain.time.SystemClockProvider.zoneId()).toInstant().toEpochMilli()
+                    onConfirm(anchoredNoon)
                 },
             ) { Text("Confirmar") }
         },

@@ -129,7 +129,7 @@ fun RecurringBillEditorDialog(
     }
     var dueDayText by remember(existing?.id) { mutableStateOf(existing?.dueDay?.toString() ?: "10") }
     var startDateText by remember(existing?.id) {
-        mutableStateOf(existing?.startDateIso ?: LocalDate.now(ZoneOffset.ofHours(-3)).toString())
+        mutableStateOf(existing?.startDateIso ?: br.com.cido.core.domain.time.SystemClockProvider.today().toString())
     }
     var frequency by remember(existing?.id) {
         mutableStateOf(

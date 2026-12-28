@@ -6,12 +6,30 @@ import br.com.cido.core.domain.assistant.AssistantReply
 import br.com.cido.core.domain.assistant.AssistantToolGateway
 import br.com.cido.core.domain.assistant.LocalFinancialAssistant
 import br.com.cido.core.domain.assistant.OutboundConsentState
+import br.com.cido.core.domain.json.CidoJson
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+
+@Serializable
+private data class GeminiPartDto(val text: String? = null)
+
+@Serializable
+private data class GeminiContentDto(val parts: List<GeminiPartDto> = emptyList())
+
+@Serializable
+private data class GeminiGenerateRequestDto(val contents: List<GeminiContentDto>)
+
+@Serializable
+private data class GeminiCandidateDto(val content: GeminiContentDto? = null)
+
+@Serializable
+private data class GeminiGenerateResponseDto(val candidates: List<GeminiCandidateDto> = emptyList())
 
 data class ByokHttpRequest(
     val url: String,
@@ -105,7 +123,11 @@ class GeminiByokClient(
             appendLine("RESUMO_ESTRUTURADO_AUTORIZADO:")
             appendLine(structuredPayload.toWireSummary())
         }
-        val jsonBody = """{"contents":[{"parts":[{"text":"${escapeJson(prompt)}"}]}]}"""
+        val jsonBody = CidoJson.encodeToString(
+            GeminiGenerateRequestDto(
+                contents = listOf(GeminiContentDto(parts = listOf(GeminiPartDto(text = prompt)))),
+            ),
+        )
         val request = ByokHttpRequest(
             url = GEMINI_ENDPOINT_URL,
             headers = mapOf("x-goog-api-key" to cleanKey),
@@ -155,26 +177,16 @@ class GeminiByokClient(
         const val GEMINI_ENDPOINT_URL =
             "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
 
-        private val TEXT_EXTRACTION_REGEX = Regex("\"text\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"")
-
-        internal fun extractGeminiText(body: String): String? =
-            TEXT_EXTRACTION_REGEX.find(body)?.groupValues?.get(1)
-                ?.replace("\\n", "\n")
-                ?.replace("\\\"", "\"")
-                ?.replace("\\\\", "\\")
-                ?.trim()
-
-        private fun escapeJson(value: String): String = buildString(value.length + 16) {
-            for (ch in value) {
-                when (ch) {
-                    '\\' -> append("\\\\")
-                    '"' -> append("\\\"")
-                    '\n' -> append("\\n")
-                    '\r' -> append("\\r")
-                    '\t' -> append("\\t")
-                    else -> append(ch)
-                }
-            }
+        internal fun extractGeminiText(body: String): String? {
+            if (body.isBlank()) return null
+            val response = runCatching {
+                CidoJson.decodeFromString<GeminiGenerateResponseDto>(body)
+            }.getOrNull() ?: return null
+            val parts = response.candidates.firstOrNull()?.content?.parts.orEmpty()
+            return parts.mapNotNull { it.text?.trim()?.takeIf(String::isNotEmpty) }
+                .joinToString("\n")
+                .trim()
+                .takeIf { it.isNotEmpty() }
         }
     }
 }

@@ -24,9 +24,9 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import br.com.cido.core.designsystem.components.CidoIcons
+import br.com.cido.core.domain.json.SeenTutorialsJson
 import br.com.cido.ui.state.CidoAppState
 import kotlinx.coroutines.launch
-import org.json.JSONArray
 
 internal enum class Guide(val title: String, vararg val steps: String) {
     WELCOME_TOUR("Boas-vindas ao Cido",
@@ -77,8 +77,7 @@ internal fun GuidedStart(
     val scope = rememberCoroutineScope()
     val tour = remember { Walkthrough() }
     val unseen = remember(json) {
-        val seen = runCatching { JSONArray(json) }.getOrDefault(JSONArray())
-        (0 until seen.length()).none { seen.optString(it) == CHOICE }
+        CHOICE !in SeenTutorialsJson.decode(json)
     }
     var choosing by remember(unseen) { mutableStateOf(unseen) }
     fun choose(vararg steps: Pair<String, String>) {

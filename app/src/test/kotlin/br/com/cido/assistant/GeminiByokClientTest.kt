@@ -183,4 +183,27 @@ class GeminiByokClientTest {
         transport.responseProvider = { throw IOException("offline") }
         assertTrue(client.askOrFallback("Resumo?", universe, AssistantConversationContext(), consent, secretKey) is ByokOutcome.FallbackToLocal)
     }
+
+    @Test
+    fun `decodes unicode escapes quotes and multipart candidate text accurately`() {
+        val raw = """
+            {
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      {"text": "Aten\u00e7\u00e3o aos gastos em alimenta\u00e7\u00e3o."},
+                      {"text": "Resumo com \"aspas\" e a\u00e7\u00e3o sugerida."}
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val extracted = GeminiByokClient.extractGeminiText(raw)
+        assertEquals(
+            "Atenção aos gastos em alimentação.\nResumo com \"aspas\" e ação sugerida.",
+            extracted,
+        )
+    }
 }

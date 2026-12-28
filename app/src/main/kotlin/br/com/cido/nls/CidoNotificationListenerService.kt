@@ -158,6 +158,7 @@ class CidoNotificationListenerService : NotificationListenerService() {
                         amountCents = parsed.amountCents,
                         direction = parsed.direction,
                         occurredAtEpochMs = postTime,
+                        zoneOffsetMinutes = container.clockProvider.currentOffsetMinutes(postTime),
                         counterpartyRaw = parsed.counterpartyRaw.ifBlank { allowEntry.appLabel },
                         notes = reviewNote,
                         sourceType = SourceType.NOTIFICATION,

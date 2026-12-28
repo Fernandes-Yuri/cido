@@ -5,6 +5,7 @@ import br.com.cido.core.domain.recurring.FreeBalanceBreakdown
 import java.math.BigInteger
 import java.time.Instant
 import java.time.YearMonth
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 data class MonthTotals(val month: YearMonth, val income: Long, val expense: Long)
@@ -22,12 +23,16 @@ object AdaptiveMetrics {
     private fun ratio(value: Long, total: Long) =
         (value.toBigInteger() * BigInteger.valueOf(100) / total.toBigInteger()).boundedLong()
 
-    fun monthOf(time: Long): YearMonth =
-        YearMonth.from(Instant.ofEpochMilli(time).atOffset(ZoneOffset.ofHours(-3)))
+    fun monthOf(time: Long, zoneId: ZoneId = ZoneOffset.ofHours(-3)): YearMonth =
+        YearMonth.from(Instant.ofEpochMilli(time).atZone(zoneId))
 
-    fun basketChange(history: List<HistoricalProductPrice>, month: YearMonth): Long? {
+    fun basketChange(
+        history: List<HistoricalProductPrice>,
+        month: YearMonth,
+        zoneId: ZoneId = ZoneOffset.ofHours(-3),
+    ): Long? {
         val prices = history.filter { it.canonicalProductKey.isNotBlank() && it.unitPriceCents > 0 }
-            .groupBy { monthOf(it.recordedAtEpochMs) }
+            .groupBy { monthOf(it.recordedAtEpochMs, zoneId) }
         fun basket(key: YearMonth) = prices[key].orEmpty()
             .groupBy { Triple(it.canonicalProductKey, it.brandNorm, it.measureSignature) }
             .mapValues { (_, rows) -> rows.maxBy { it.recordedAtEpochMs }.unitPriceCents }
