@@ -7,6 +7,33 @@ import org.junit.Test
 
 class MarketInsightsBenchmarkTest {
     @Test(timeout = 600_000)
+    fun timeTheCompletePipelineWithOneBoundedIdentityCache() {
+        assumeTrue(System.getenv("CIDO_RUN_PRICE_BENCHMARK") == "true")
+        for (size in listOf(1_000, 10_000, 50_000)) {
+            for (distinct in listOf(true, false)) {
+                val rows = (0 until size).map { index ->
+                    HistoricalProductPrice("item-$index", "session-$index", "Loja ${index % 2}",
+                        "Produto ${if (distinct) index else index % 101} 1kg", null, null, "product-${if (distinct) index else index % 101}",
+                        ProductMeasureSignature(massMg = 1_000_000L), 500L + index % 200, index.toLong())
+                }
+                var summaries = 0
+                var rankings = 0
+                val fullNanos = measureNanoTime {
+                    val identities = ProductIdentityCache()
+                    summaries = ProductPriceHistoryMatcher.buildRecentSummaries(rows, PriceComparisonWindow.LAST_PURCHASE,
+                        identities = identities).size
+                    val stores = MarketIntelligenceEngine.compareStoresByProduct(rows, identities = identities)
+                    rankings = stores.size
+                    MarketIntelligenceEngine.buildStoreLeaderboard(stores)
+                    MarketIntelligenceEngine.computePersonalInflationRadar(rows, identities = identities)
+                }
+                assertEquals(20, summaries)
+                println("CIDO_MARKET_FULL_BENCH rows=$size distinct=$distinct full_pipeline_ms=${fullNanos / 1_000_000} summaries=$summaries rankings=$rankings")
+            }
+        }
+    }
+
+    @Test(timeout = 600_000)
     fun compareLegacyGroupingAndIndexedFullEngineAtIncreasingCardinality() {
         assumeTrue(System.getenv("CIDO_RUN_PRICE_BENCHMARK") == "true")
         for (size in listOf(1_000, 10_000, 50_000)) {

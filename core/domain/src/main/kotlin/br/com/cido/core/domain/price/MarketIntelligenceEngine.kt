@@ -81,6 +81,7 @@ object MarketIntelligenceEngine {
         knownUserBrands: Set<String> = emptySet(),
         sinceEpochMs: Long = 0L,
         nowEpochMs: Long = Long.MAX_VALUE,
+        identities: ProductIdentityLookup = ProductIdentityCache(knownUserBrands),
         checkCancellation: () -> Unit = {},
     ): List<ProductStoreRanking> {
         val eligible = history.filter {
@@ -94,7 +95,7 @@ object MarketIntelligenceEngine {
         val groups = clusterEquivalentItems(
             items = eligible,
             aliases = aliases,
-            knownUserBrands = knownUserBrands,
+            identities = identities,
             requireSameBrand = false,
             checkCancellation = checkCancellation,
         )
@@ -203,6 +204,7 @@ object MarketIntelligenceEngine {
         windowDays: Long? = null,
         nowEpochMs: Long? = null,
         knownUserBrands: Set<String> = emptySet(),
+        identities: ProductIdentityLookup = ProductIdentityCache(knownUserBrands),
         checkCancellation: () -> Unit = {},
     ): PersonalInflationReport {
         val valid = history.filter { checkCancellation(); it.wasPurchased && it.unitPriceCents > 0L && it.canonicalProductKey.isNotBlank() }
@@ -220,7 +222,7 @@ object MarketIntelligenceEngine {
         val clusters = clusterEquivalentItems(
             items = filtered,
             aliases = aliases,
-            knownUserBrands = knownUserBrands,
+            identities = identities,
             requireSameBrand = true,
             checkCancellation = checkCancellation,
         )
@@ -291,13 +293,12 @@ object MarketIntelligenceEngine {
     )
 
     private data class IndexedCluster(val order: Int, val rows: MutableList<HistoricalProductPrice>)
-    private data class ParseKey(val label: String, val brand: String?, val perKg: Boolean)
 
     /** Direct alias neighbors only. Transitive aliases must not merge groups the user never linked. */
     private fun clusterEquivalentItems(
         items: List<HistoricalProductPrice>,
         aliases: List<ProductAliasRule>,
-        knownUserBrands: Set<String>,
+        identities: ProductIdentityLookup,
         requireSameBrand: Boolean,
         checkCancellation: () -> Unit,
     ): List<List<HistoricalProductPrice>> {
@@ -313,15 +314,11 @@ object MarketIntelligenceEngine {
                 rejected.add(alias.targetKey to alias.sourceKey)
             }
         }
-        val parsed = mutableMapOf<ParseKey, ParsedProductIdentity>()
         val clusters = mutableListOf<MutableList<HistoricalProductPrice>>()
         val index = mutableMapOf<ClusterBucket, IndexedCluster>()
         for (item in items) {
             checkCancellation()
-            val identity = parsed.getOrPut(ParseKey(item.label, item.brandRaw, item.measureSignature.isPerKg)) {
-                ProductIdentityParser.parse(item.label, item.brandRaw, knownUserBrands = knownUserBrands,
-                    isPerKgHint = item.measureSignature.isPerKg)
-            }
+            val identity = identities.parse(item)
             val measure = if (item.measureSignature.isPerKg) ProductMeasureSignature(isPerKg = true) else item.measureSignature
             val bucket = ClusterBucket(item.canonicalProductKey, item.tier, item.minQtyMilli, measure,
                 identity.criticalQualifiers, if (requireSameBrand) item.brandNorm?.trim()?.lowercase().orEmpty() else null)
