@@ -108,7 +108,7 @@ class ReleaseAuditTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val prefs = context.getSharedPreferences("cido-byok-prefs", android.content.Context.MODE_PRIVATE)
         prefs.edit().putBoolean("byok_enabled", true).putBoolean("byok_consented", true).commit()
-        val vm = ConsultorViewModel(AppContainer(context), UiMessageBus())
+        val vm = ConsultorViewModel((context.applicationContext as CidoApplication).container, UiMessageBus())
         try {
             val at = LocalDate.of(2026, 12, 10).atTime(12, 0).toInstant(ZoneOffset.ofHours(-3)).toEpochMilli()
             val localData = universe.copy(transactions = listOf(
