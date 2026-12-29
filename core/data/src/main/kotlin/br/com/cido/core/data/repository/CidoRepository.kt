@@ -1,5 +1,7 @@
 package br.com.cido.core.data.repository
 
+import kotlinx.coroutines.ensureActive
+
 import br.com.cido.core.data.local.entity.ProductAliasEntity
 import br.com.cido.core.data.local.entity.CatalogProductEntity
 import br.com.cido.core.data.local.entity.ProductPriceObservationEntity
@@ -261,13 +263,18 @@ class CidoRepository(
     suspend fun ingestBatch(
         requests: List<IngestTransactionRequest>,
         nowEpochMs: Long = clockProvider.nowEpochMs(),
+        onProgress: (processed: Int, total: Int) -> Unit = { _, _ -> },
     ): List<IngestResult> {
         if (requests.isEmpty()) return emptyList()
         requests.forEach { require(it.amountCents > 0L) { "amountCents must be positive" } }
         return db.withTransaction {
             val cachedRules = loadEnabledRulesMutable()
-            requests.map { request ->
-                ingestSingleInTransaction(request, cachedRules, nowEpochMs)
+            onProgress(0, requests.size)
+            requests.mapIndexed { index, request ->
+                kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                val result = ingestSingleInTransaction(request, cachedRules, nowEpochMs)
+                onProgress(index + 1, requests.size)
+                result
             }
         }
     }

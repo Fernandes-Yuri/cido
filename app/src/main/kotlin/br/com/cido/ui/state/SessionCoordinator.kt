@@ -287,6 +287,7 @@ class SessionCoordinator(
     }
 
     override fun onCleared() {
+        if (statementImportsDelegate.isInitialized()) statementImports.close()
         authenticationCleanup?.invoke()
         authenticationCleanup = null
         authenticatedAction = null
@@ -426,126 +427,23 @@ class SessionCoordinator(
         id
     }
 
-    private suspend fun activeAccountLinkProfiles(): List<AccountLinkProfile> =
-        container.database.accountDao().listActive().map { acc ->
-            AccountLinkProfile(
-                id = acc.id,
-                name = acc.name,
-                accountType = runCatching { AccountType.valueOf(acc.accountType) }.getOrDefault(AccountType.CHECKING),
-                bankId = acc.bankId,
-                bankCode = acc.bankCode,
-                externalAccountRef = acc.externalAccountRef,
-                lastFour = acc.lastFour,
-                parentAccountId = acc.parentAccountId,
-                isArchived = acc.isArchived,
-            )
+    private val statementImportService by lazy { StatementImportService(container) }
+    private val statementImportsDelegate = lazy { StatementImportController(container.applicationContext,
+        statementImportService, savedStateHandle, messageBus, viewModelScope) }
+    val statementImports: StatementImportController by statementImportsDelegate
+
+    suspend fun previewOfxFromUri(uri: Uri): PendingOfxImport? = statementImportService.previewOfx(uri)
+    suspend fun previewCsvFromUri(uri: Uri): PendingCsvImport? = statementImportService.previewCsv(uri)
+
+    suspend fun commitOfxImport(preview: PendingOfxImport, selectedAccountId: String): ImportSummary =
+        statementImportService.commit(statementImportService.prepareOfx(preview, selectedAccountId)).also {
+            showMessage("OFX: ${it.inserted} novos, ${it.discardedExact} duplicados, ${it.skippedInvalid} rejeitados, ${it.probableDuplicates} para revisar.")
         }
 
-    suspend fun previewOfxFromUri(uri: Uri): PendingOfxImport? = withDatabaseAccess(container) {
-        val bytes = container.applicationContext.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-            ?: return@withDatabaseAccess null
-        val parsed = OfxParser.parse(OfxParser.decodeBytes(bytes))
-        val match = AccountMatcher.matchFromOfx(
-            accounts = activeAccountLinkProfiles(),
-            bankCode = parsed.bankId,
-            accountRef = parsed.accountId,
-        )
-        val suggested = (match as? AccountMatchResult.Matched)?.accountId
-        PendingOfxImport(parsed = parsed, matchResult = match, suggestedAccountId = suggested)
-    }
-
-    suspend fun commitOfxImport(
-        preview: PendingOfxImport,
-        selectedAccountId: String,
-    ): ImportSummary = withDatabaseAccess(container) {
-        var inserted = 0
-        var discarded = 0
-        var probables = 0
-        val now = container.clockProvider.nowEpochMs()
-        val requests = preview.parsed.rows.map { row ->
-            IngestTransactionRequest(
-                accountId = selectedAccountId,
-                amountCents = row.amountCents,
-                direction = row.direction,
-                occurredAtEpochMs = row.occurredAtEpochMs,
-                zoneOffsetMinutes = row.zoneOffsetMinutes,
-                counterpartyRaw = row.counterpartyRaw,
-                sourceType = SourceType.OFX,
-                externalId = row.externalId,
-                payloadHash = row.payloadHash,
-                rawMetadataJson = row.rawMetadata,
-            )
+    suspend fun commitCsvImport(preview: PendingCsvImport, mapping: CsvImportMapping, fallbackAccountId: String): ImportSummary =
+        statementImportService.commit(statementImportService.prepareCsv(preview, mapping, fallbackAccountId)).also {
+            showMessage("CSV: ${it.inserted} novos, ${it.discardedExact} duplicados, ${it.skippedInvalid} rejeitados, ${it.probableDuplicates} para revisar.")
         }
-        val results = container.repository.ingestBatch(requests, nowEpochMs = now)
-        for (result in results) {
-            when (result) {
-                is IngestResult.Inserted -> {
-                    inserted++
-                    probables += result.duplicateCandidatesCreated
-                }
-                is IngestResult.DiscardedExactDuplicate -> discarded++
-            }
-        }
-        val summary = ImportSummary(inserted, discarded, probables, preview.parsed.skippedRows)
-        messageBus.showMessage("OFX importado: $inserted novos, $discarded já existentes, $probables para revisar.")
-        if (inserted > 0) CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
-        summary
-    }
-
-    suspend fun previewCsvFromUri(uri: Uri): PendingCsvImport? = withDatabaseAccess(container) {
-        val text = container.applicationContext.contentResolver.openInputStream(uri)?.use {
-            it.readBytes().toString(Charsets.UTF_8)
-        } ?: return@withDatabaseAccess null
-        PendingCsvImport(rawContent = text, inspection = CsvParser.inspect(text))
-    }
-
-    suspend fun commitCsvImport(
-        preview: PendingCsvImport,
-        mapping: CsvImportMapping,
-        fallbackAccountId: String,
-    ): ImportSummary = withDatabaseAccess(container) {
-        val parsed = CsvParser.parse(preview.rawContent, mapping)
-        val profiles = activeAccountLinkProfiles()
-        var inserted = 0
-        var discarded = 0
-        var probables = 0
-        var pendingReviewCount = 0
-        val now = container.clockProvider.nowEpochMs()
-
-        val requests = parsed.rows.map { row ->
-            val match = AccountMatcher.matchFromCsvIdentifier(profiles, row.accountIdentifier)
-            val resolvedAccountId = (match as? AccountMatchResult.Matched)?.accountId ?: fallbackAccountId
-            val needsAccountReview = row.accountIdentifier != null && match is AccountMatchResult.Ambiguous
-            if (needsAccountReview) pendingReviewCount++
-            IngestTransactionRequest(
-                accountId = resolvedAccountId,
-                amountCents = row.amountCents,
-                direction = row.direction,
-                occurredAtEpochMs = row.occurredAtEpochMs,
-                zoneOffsetMinutes = row.zoneOffsetMinutes,
-                counterpartyRaw = row.counterpartyRaw,
-                notes = if (needsAccountReview) "Identificador de conta ambíguo no CSV — revise a conta." else null,
-                sourceType = SourceType.CSV,
-                externalId = row.externalId,
-                payloadHash = row.payloadHash,
-                initialStatus = if (needsAccountReview) TransactionStatus.PENDING_REVIEW else TransactionStatus.CONFIRMED,
-            )
-        }
-        val results = container.repository.ingestBatch(requests, nowEpochMs = now)
-        for (result in results) {
-            when (result) {
-                is IngestResult.Inserted -> {
-                    inserted++
-                    probables += result.duplicateCandidatesCreated
-                }
-                is IngestResult.DiscardedExactDuplicate -> discarded++
-            }
-        }
-        val summary = ImportSummary(inserted, discarded, probables + pendingReviewCount, parsed.skippedRows)
-        messageBus.showMessage("CSV importado: $inserted novos, $discarded já existentes, ${summary.probableDuplicates} para revisar.")
-        if (inserted > 0) CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
-        summary
-    }
 
     suspend fun importReceiptFromUri(uri: Uri): Boolean = withDatabaseAccess(container) {
         val extracted = runCatching { OfflineReceiptExtractor.extract(container.applicationContext, uri) }

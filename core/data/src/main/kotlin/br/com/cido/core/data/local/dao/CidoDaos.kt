@@ -313,8 +313,24 @@ interface TransactionDao {
     suspend fun deleteById(id: String)
 }
 
+data class ImportDuplicateSource(
+    val accountId: String,
+    val sourceType: String,
+    val externalId: String?,
+    val payloadHash: String,
+)
+
 @Dao
 interface TransactionSourceDao {
+    @Query("""
+        SELECT t.account_id AS accountId, s.source_type AS sourceType,
+            s.external_id AS externalId, s.payload_hash AS payloadHash
+        FROM transaction_sources s INNER JOIN transactions t ON t.id = s.transaction_id
+        WHERE (s.source_type = :sourceType AND s.external_id IN (:externalIds))
+           OR (t.account_id IN (:accountIds) AND s.payload_hash IN (:payloadHashes))
+    """)
+    suspend fun importDuplicateSources(sourceType: String, externalIds: List<String>, accountIds: List<String>, payloadHashes: List<String>): List<ImportDuplicateSource>
+
     @Query("SELECT * FROM transaction_sources WHERE transaction_id = :transactionId ORDER BY ingested_at ASC")
     suspend fun listForTransaction(transactionId: String): List<TransactionSourceEntity>
 
