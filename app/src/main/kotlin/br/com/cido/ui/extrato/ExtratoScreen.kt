@@ -28,6 +28,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -471,7 +473,7 @@ internal fun TransactionDetailDialog(
         return
     }
     val draft = state.draft
-    val editor.update(draft.copy(accountId = acc.id))ounts.firstOrNull { it.id == draft.accountId && !it.isArchived }
+    val selectedAccount = accounts.firstOrNull { it.id == draft.accountId && !it.isArchived }
     val amountText = draft.amountText
     val counterpartyText = draft.counterparty
     val notesText = draft.notes
