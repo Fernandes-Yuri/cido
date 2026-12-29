@@ -29,12 +29,14 @@ grep -qF 'OK (1 test)' build/upgrade-audit/seed-18.txt
 adb shell am force-stop br.com.cido
 adb install -r "$CIDO_UPGRADE_CANDIDATE_APK"
 adb shell am instrument -w -e class br.com.cido.UpgradeFrom18DeviceTest -e cidoUpgradeStage verify -e cidoUpgradeVersion "$CIDO_UPGRADE_VERSION" br.com.cido.test/androidx.test.runner.AndroidJUnitRunner | tee build/upgrade-audit/verify-upgrade.txt
-grep -qF 'CIDO_UPGRADE_VERIFIED' build/upgrade-audit/verify-upgrade.txt
+adb exec-out run-as br.com.cido cat no_backup/cido-upgrade-verified | tee build/upgrade-audit/upgrade-proof.txt
+grep -qF 'CIDO_UPGRADE_VERIFIED' build/upgrade-audit/upgrade-proof.txt
 grep -qF 'OK (1 test)' build/upgrade-audit/verify-upgrade.txt
 
 adb shell am instrument -w -e class br.com.cido.DraftProcessDeathDeviceTest -e cidoDraftStage seed br.com.cido.test/androidx.test.runner.AndroidJUnitRunner | tee build/upgrade-audit/seed-drafts.txt
 grep -qF 'OK (1 test)' build/upgrade-audit/seed-drafts.txt
 adb shell am force-stop br.com.cido
 adb shell am instrument -w -e class br.com.cido.DraftProcessDeathDeviceTest -e cidoDraftStage verify br.com.cido.test/androidx.test.runner.AndroidJUnitRunner | tee build/upgrade-audit/verify-process.txt
-grep -qF 'CIDO_PROCESS_RECOVERY_VERIFIED' build/upgrade-audit/verify-process.txt
+adb exec-out run-as br.com.cido cat no_backup/cido-draft-process-verified | tee build/upgrade-audit/process-proof.txt
+grep -qF 'CIDO_PROCESS_RECOVERY_VERIFIED' build/upgrade-audit/process-proof.txt
 grep -qF 'OK (1 test)' build/upgrade-audit/verify-process.txt

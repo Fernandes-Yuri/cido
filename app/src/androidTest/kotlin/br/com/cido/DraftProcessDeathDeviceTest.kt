@@ -61,6 +61,7 @@ class DraftProcessDeathDeviceTest {
                     }
                     manual.state.first { it.completed }
                     assertEquals(3, container.database.transactionDao().listAll().size)
+                    File(context.noBackupFilesDir, "cido-draft-process-verified").writeText("CIDO_PROCESS_RECOVERY_VERIFIED manual=true edit=true market=true repeatedSave=once\n")
                     println("CIDO_PROCESS_RECOVERY_VERIFIED manual=true edit=true market=true repeatedSave=once")
                 }
             } finally {

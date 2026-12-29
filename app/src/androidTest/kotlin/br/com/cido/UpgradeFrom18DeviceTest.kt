@@ -77,6 +77,7 @@ class UpgradeFrom18DeviceTest {
                 assertEquals("cido-upgrade-item", item.id)
                 assertEquals(1_000_000L, item.massMg)
                 assertEquals(2, db.transactionDao().listAll().size)
+                File(context.noBackupFilesDir, "cido-upgrade-verified").writeText("CIDO_UPGRADE_VERIFIED from=1.8 to=${installed.versionName} transactions=2 items=1\n")
                 println("CIDO_UPGRADE_VERIFIED from=1.8 to=${installed.versionName} transactions=2 items=1")
             }
         }
