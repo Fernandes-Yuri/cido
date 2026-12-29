@@ -119,6 +119,7 @@ object ProductPriceHistoryMatcher {
         val grouped = sortedDesc
             .filter { it.canonicalProductKey.isNotBlank() }
             .groupBy { Triple(it.canonicalProductKey, it.tier, it.minQtyMilli) }
+        val referenceGroups = summaryReferenceGroups(sortedDesc, identities, checkCancellation)
 
         // LinkedHashMap preserves the newest-first order. Build only the visible summaries;
         // calculating every distinct product and discarding all but 20 was quadratic.
@@ -127,15 +128,15 @@ object ProductPriceHistoryMatcher {
                 checkCancellation()
                 val canonicalKey = key.first
                 val latest = items.first()
-                val earlier = items.drop(1) + sortedDesc.filter { it.canonicalProductKey != canonicalKey }
                 val latestIdentity = identities.parse(latest)
+                val references = summaryReferences(referenceGroups, latest, latestIdentity, window, aliases, checkCancellation)
                 val comparison = compare(
                     current = latestIdentity,
                     tier = latest.tier,
                     minQtyMilli = latest.minQtyMilli,
                     currentPriceCents = latest.unitPriceCents,
                     currentTimestampMs = latest.recordedAtEpochMs,
-                    history = earlier,
+                    history = references,
                     window = window,
                     aliases = aliases,
                     knownUserBrands = knownUserBrands,
@@ -157,6 +158,66 @@ object ProductPriceHistoryMatcher {
             }
             .sortedByDescending { it.latestRecordedAtEpochMs }
             .take(limit)
+    }
+
+    private data class SummaryReferenceKey(
+        val canonicalKey: String,
+        val tier: PricingTier,
+        val minimum: Long,
+        val measure: ProductMeasureSignature,
+        val identity: ParsedProductIdentity,
+    )
+
+    private data class SummaryReference(val row: HistoricalProductPrice, val order: Int)
+
+    private fun summaryReferenceGroups(
+        sorted: List<HistoricalProductPrice>,
+        identities: ProductIdentityLookup,
+        checkCancellation: () -> Unit,
+    ): Map<SummaryReferenceKey, List<SummaryReference>> {
+        val groups = linkedMapOf<SummaryReferenceKey, MutableList<SummaryReference>>()
+        sorted.forEachIndexed { order, row ->
+            checkCancellation()
+            if (row.unitPriceCents <= 0L || (!row.measureSignature.isPerKg && !row.measureSignature.hasExplicitMeasure)) return@forEachIndexed
+            val key = SummaryReferenceKey(row.canonicalProductKey, row.tier, row.minQtyMilli,
+                row.measureSignature, identities.parse(row))
+            groups.getOrPut(key) { mutableListOf() }.add(SummaryReference(row, order))
+        }
+        return groups
+    }
+
+    /** Match once per identity/condition, then retain its best reference for the selected window. */
+    private fun summaryReferences(
+        groups: Map<SummaryReferenceKey, List<SummaryReference>>,
+        latest: HistoricalProductPrice,
+        current: ParsedProductIdentity,
+        window: PriceComparisonWindow,
+        aliases: List<ProductAliasRule>,
+        checkCancellation: () -> Unit,
+    ): List<HistoricalProductPrice> {
+        val references = mutableListOf<SummaryReference>()
+        for ((key, rows) in groups) {
+            checkCancellation()
+            if (key.tier != latest.tier || (latest.tier == PricingTier.WHOLESALE && key.minimum != latest.minQtyMilli)) continue
+            // The original summary excludes other quantities of its own stored canonical key.
+            if (key.canonicalKey == latest.canonicalProductKey && key.minimum != latest.minQtyMilli) continue
+            if (!current.measureSignature.isStrictlyComparableWith(key.measure) || current.criticalQualifiers != key.identity.criticalQualifiers) continue
+            if (hasAliasRelation(current.canonicalProductKey, key.canonicalKey, ProductAliasRelation.NOT_SAME, aliases)) continue
+            if (classifyMatch(current, rows.first().row, key.identity, aliases) == null) continue
+            var best: SummaryReference? = null
+            for (reference in rows) {
+                checkCancellation()
+                if (reference.row.recordedAtEpochMs >= latest.recordedAtEpochMs) continue
+                val previous = best
+                if (previous == null || reference.row.unitPriceCents < previous.row.unitPriceCents) best = reference
+                // Rows are newest-first. Equal prices keep the most recent row and stable ties.
+                if (window != PriceComparisonWindow.LOWEST_EVER) break
+            }
+            best?.let(references::add)
+        }
+        // Preserve the original own-key-first order for equal price/date references.
+        references.sortWith(compareBy<SummaryReference> { it.row.canonicalProductKey != latest.canonicalProductKey }.thenBy { it.order })
+        return references.map { it.row }
     }
 
     /**
@@ -254,7 +315,7 @@ object ProductPriceHistoryMatcher {
 
     private fun diceCoefficientMilli(a: Set<String>, b: Set<String>): Long {
         if (a.isEmpty() || b.isEmpty()) return 0L
-        val intersection = a.intersect(b).size.toLong()
+        val intersection = a.count { it in b }.toLong()
         return (2_000L * intersection) / (a.size.toLong() + b.size.toLong())
     }
 

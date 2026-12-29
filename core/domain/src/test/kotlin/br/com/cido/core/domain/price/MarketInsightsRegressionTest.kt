@@ -78,4 +78,71 @@ class MarketInsightsRegressionTest {
             assertTrue(ProductPriceHistoryMatcher.buildRecentSummaries(rows, window, limit = 0).isEmpty())
         }
     }
+
+    @Test
+    fun groupedReferencesKeepFullHistoryResultsAcrossWindowsTiesAliasesConditionsAndInvalidRows() {
+        val brands = setOf("Marca A", "Marca B")
+        val labels = listOf("Arroz integral 1kg", "Arroz tipo 1 1000g", "Leite integral 1L",
+            "Leite zero lactose 1L", "Arroz 500g", "Arroz integral 1kg")
+        val base = ProductIdentityParser.parse(labels.first(), "Marca A", knownUserBrands = brands)
+        val aliases = listOf(ProductAliasRule(base.canonicalProductKey, "legacy-1", ProductAliasRelation.SAME_PRODUCT),
+            ProductAliasRule(base.canonicalProductKey, "rejected-0", ProductAliasRelation.NOT_SAME))
+        val rows = (0 until 96).map { i ->
+            val brand = if (i % 3 == 0) "Marca B" else "Marca A"
+            val identity = ProductIdentityParser.parse(labels[i % labels.size], brand, knownUserBrands = brands)
+            val key = when (i % 5) {
+                0 -> identity.canonicalProductKey
+                1 -> "legacy-${i % 6}"
+                2 -> "rejected-${i % 6}"
+                3 -> ""
+                else -> "fuzzy-${i % 6}"
+            }
+            price(i, key, "Loja ${i % 3}", (i % 31).toLong() * 86_400_000L).copy(
+                label = labels[i % labels.size], brandRaw = brand, brandNorm = identity.brandNorm,
+                measureSignature = when {
+                    i % 11 == 0 -> ProductMeasureSignature()
+                    i % 13 == 0 -> ProductMeasureSignature(isPerKg = true)
+                    else -> identity.measureSignature
+                },
+                unitPriceCents = if (i % 17 == 0) 0L else 500L + (i % 3) * 11,
+                tier = PricingTier.entries[i % PricingTier.entries.size],
+                minQtyMilli = if (i % 7 == 0) 2000 else 1000,
+            )
+        }
+        repeat(4) { seed ->
+            val history = rows.shuffled(Random(seed))
+            for (window in PriceComparisonWindow.entries) {
+                val expected = fullHistorySummariesForRegression(history, window, aliases, brands, limit = 40)
+                assertTrue(expected.any { it.comparison.referencePriceCents != null })
+                assertEquals("seed=$seed window=$window", expected,
+                    ProductPriceHistoryMatcher.buildRecentSummaries(history, window, aliases, brands, limit = 40))
+            }
+        }
+    }
+}
+
+/** Previous full-history algorithm retained as an independent oracle for reference aggregation. */
+internal fun fullHistorySummariesForRegression(
+    history: List<HistoricalProductPrice>,
+    window: PriceComparisonWindow,
+    aliases: List<ProductAliasRule> = emptyList(),
+    brands: Set<String> = emptySet(),
+    limit: Int = 20,
+): List<ProductPriceSummary> {
+    val sorted = history.sortedByDescending { it.recordedAtEpochMs }
+    val identities = ProductIdentityCache(brands)
+    return sorted.filter { it.canonicalProductKey.isNotBlank() }
+        .groupBy { Triple(it.canonicalProductKey, it.tier, it.minQtyMilli) }.entries.take(limit).map { (key, items) ->
+            val latest = items.first()
+            val earlier = items.drop(1) + sorted.filter { it.canonicalProductKey != key.first }
+            ProductPriceSummary(
+                canonicalProductKey = key.first, displayLabel = latest.label, brandRaw = latest.brandRaw,
+                measureSummary = latest.measureSignature.formatCompactPtBr(), storeName = latest.storeName,
+                latestPriceCents = latest.unitPriceCents, latestRecordedAtEpochMs = latest.recordedAtEpochMs,
+                modality = latest.tierLabel, purchased = latest.wasPurchased,
+                comparison = ProductPriceHistoryMatcher.compare(identities.parse(latest), latest.unitPriceCents,
+                    latest.recordedAtEpochMs, earlier, window, aliases, brands, latest.tier, latest.minQtyMilli,
+                    identities = identities),
+            )
+        }.sortedByDescending { it.latestRecordedAtEpochMs }.take(limit)
 }

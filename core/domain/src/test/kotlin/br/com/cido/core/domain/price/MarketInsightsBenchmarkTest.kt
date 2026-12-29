@@ -18,17 +18,24 @@ class MarketInsightsBenchmarkTest {
                 }
                 var summaries = 0
                 var rankings = 0
+                var actual = emptyList<ProductPriceSummary>()
                 val fullNanos = measureNanoTime {
                     val identities = ProductIdentityCache()
-                    summaries = ProductPriceHistoryMatcher.buildRecentSummaries(rows, PriceComparisonWindow.LAST_PURCHASE,
-                        identities = identities).size
+                    actual = ProductPriceHistoryMatcher.buildRecentSummaries(rows, PriceComparisonWindow.LAST_PURCHASE,
+                        identities = identities)
+                    summaries = actual.size
                     val stores = MarketIntelligenceEngine.compareStoresByProduct(rows, identities = identities)
                     rankings = stores.size
                     MarketIntelligenceEngine.buildStoreLeaderboard(stores)
                     MarketIntelligenceEngine.computePersonalInflationRadar(rows, identities = identities)
                 }
+                var expected = emptyList<ProductPriceSummary>()
+                val referenceNanos = measureNanoTime {
+                    expected = fullHistorySummariesForRegression(rows, PriceComparisonWindow.LAST_PURCHASE)
+                }
+                assertEquals(expected, actual)
                 assertEquals(20, summaries)
-                println("CIDO_MARKET_FULL_BENCH rows=$size distinct=$distinct full_pipeline_ms=${fullNanos / 1_000_000} summaries=$summaries rankings=$rankings")
+                println("CIDO_MARKET_FULL_BENCH rows=$size distinct=$distinct previous_summary_ms=${referenceNanos / 1_000_000} full_pipeline_ms=${fullNanos / 1_000_000} summaries=$summaries rankings=$rankings")
             }
         }
     }

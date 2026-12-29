@@ -74,6 +74,7 @@ data class PersonalInflationReport(
 object MarketIntelligenceEngine {
     const val STABLE_THRESHOLD_BPS: Long = 200L
     private const val DAY_MS: Long = 86_400_000L
+    private val STORE_WHITESPACE = Regex("\\s+")
 
     fun compareStoresByProduct(
         history: List<HistoricalProductPrice>,
@@ -100,9 +101,13 @@ object MarketIntelligenceEngine {
             checkCancellation = checkCancellation,
         )
 
+        val storeNames = mutableMapOf<String, String>()
         return groups.mapNotNull { cluster ->
             checkCancellation()
-            val byStore = cluster.groupBy { normalizeStore(it.storeName!!) }
+            val byStore = cluster.groupBy { row ->
+                val name = row.storeName!!
+                storeNames.getOrPut(name) { normalizeStore(name) }
+            }
             if (byStore.size < 2) return@mapNotNull null
 
             val storePoints = byStore.entries.map { (storeNorm, rows) ->
@@ -323,14 +328,16 @@ object MarketIntelligenceEngine {
             val bucket = ClusterBucket(item.canonicalProductKey, item.tier, item.minQtyMilli, measure,
                 identity.criticalQualifiers, if (requireSameBrand) item.brandNorm?.trim()?.lowercase().orEmpty() else null)
             // No explicit physical measure means no comparison, even for an identical canonical key.
-            val candidates = if (!measure.isPerKg && !measure.hasExplicitMeasure) emptyList() else {
+            val comparable = measure.isPerKg || measure.hasExplicitMeasure
+            val target = if (aliases.isEmpty()) {
+                if (comparable) index[bucket] else null
+            } else if (!comparable) null else {
                 val keys = same[item.canonicalProductKey].orEmpty() + item.canonicalProductKey
                 keys.mapNotNull { key ->
                     checkCancellation()
                     if ((item.canonicalProductKey to key) in rejected) null else index[bucket.copy(canonicalKey = key)]
-                }
+                }.minByOrNull { it.order }
             }
-            val target = candidates.minByOrNull { it.order }
             if (target != null) target.rows.add(item) else {
                 val rows = mutableListOf(item)
                 val cluster = IndexedCluster(clusters.size, rows)
@@ -342,7 +349,7 @@ object MarketIntelligenceEngine {
     }
 
     private fun normalizeStore(name: String): String =
-        name.trim().lowercase().replace(Regex("\\s+"), " ")
+        name.trim().lowercase().replace(STORE_WHITESPACE, " ")
 
     internal fun percentBps(deltaCents: Long, baselineCents: Long): Long {
         if (baselineCents <= 0L) return 0L
