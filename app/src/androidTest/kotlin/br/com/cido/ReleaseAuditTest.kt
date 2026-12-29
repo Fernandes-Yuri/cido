@@ -112,8 +112,10 @@ class ReleaseAuditTest {
         try {
             val at = LocalDate.of(2026, 12, 10).atTime(12, 0).toInstant(ZoneOffset.ofHours(-3)).toEpochMilli()
             val localData = universe.copy(transactions = listOf(
-                AssistantTxRef("local-income", 10_000L, TransactionDirection.INCOME, TransactionStatus.CONFIRMED, at),
-                AssistantTxRef("local-expense", 2_500L, TransactionDirection.EXPENSE, TransactionStatus.CONFIRMED, at),
+                AssistantTxRef("local-income", 10_000L, TransactionDirection.INCOME, TransactionStatus.CONFIRMED, at,
+                    categoryId = "cat_renda", counterpartyRaw = "Renda fictícia", counterpartyNorm = "renda ficticia"),
+                AssistantTxRef("local-expense", 2_500L, TransactionDirection.EXPENSE, TransactionStatus.CONFIRMED, at,
+                    categoryId = DefaultPfCategories.ALIMENTACAO.id, counterpartyRaw = "Loja fictícia", counterpartyNorm = "loja ficticia"),
             ))
             val reply = vm.answerAssistantQuery("Qual meu saldo do mês?", localData, AssistantConversationContext())
             assertTrue(reply is AssistantReply.Answer)
