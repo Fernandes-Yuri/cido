@@ -162,6 +162,7 @@ nav a[aria-current], nav a:hover, .source:hover { text-decoration: underline; }
 .band { background: var(--wash); }
 .band .split { border: 0; }
 .statement { font-size: clamp(1.85rem, 2.7vw, 2.5rem); line-height: 1.17; letter-spacing: -.028em; margin-bottom: 1.7rem; }
+.split .actions { margin-block: 1.8rem; }
 .more { display: inline-block; margin-top: 1.8rem; }
 .more span { margin-left: .4rem; }
 details { border-bottom: 1px solid var(--rule); }

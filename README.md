@@ -2,7 +2,7 @@
 
 Aplicativo Android nativo de **Finanças Pessoais com dados locais (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, conta própria ou backend financeiro do desenvolvedor.
 
-> **Status:** em validação na versão `1.9`. Candidata ao primeiro teste aberto; a versão distribuída permanece `1.8`, no teste interno, até confirmação da nova disponibilidade.
+> **Status:** em validação na versão `1.9`. Publicada em **teste aberto na Google Play** (Brasil, 13+): [página na loja](https://play.google.com/store/apps/details?id=br.com.cido) · [adesão pela web](https://play.google.com/apps/testing/br.com.cido).
 
 ## Princípios
 
@@ -27,9 +27,9 @@ O arquivo enviado é exatamente o mesmo snapshot `.vault` v2 cifrado em streamin
 
 ## Participar dos testes e relatar problemas
 
-A primeira versão para **teste aberto está em preparação**. O link de adesão será divulgado após a confirmação da disponibilidade na Google Play. Antes de mudar de faixa, exporte e confira um backup `.vault` e guarde a senha-mestre fora do celular.
+O **Cido 1.9** está disponível em **teste aberto na Google Play** (Brasil, 13+): [abrir página na Google Play](https://play.google.com/store/apps/details?id=br.com.cido) ou [entrar no teste pela web](https://play.google.com/apps/testing/br.com.cido). Antes de mudar de faixa, exporte e confira um backup `.vault` e guarde a senha-mestre fora do celular.
 
-Se você já participa do teste interno, aguarde o link confirmado, use a mesma conta Google, saia do interno e entre no aberto. **Mantenha o app instalado e espere a atualização da Play; não limpe o armazenamento nem reinstale para trocar de teste.** Ao sair de um teste, pode ser necessário aguardar outra versão compatível; não há promessa de retorno a uma versão anterior. [Orientação oficial da Play](https://support.google.com/googleplay/android-developer/answer/9845334?hl=pt-BR).
+Se você já participa do teste interno, use a mesma conta Google, saia do interno e entre no aberto. **Mantenha o app instalado e espere a atualização da Play; não limpe o armazenamento nem reinstale para trocar de teste.** Ao sair de um teste, pode ser necessário aguardar outra versão compatível; não há promessa de retorno a uma versão anterior. [Orientação oficial da Play](https://support.google.com/googleplay/android-developer/answer/9845334?hl=pt-BR).
 
 Relate falhas e sugestões nos [formulários públicos](https://github.com/Fernandes-Yuri/cido/issues/new/choose), com versão, Android, modelo e passos usando dados fictícios. **Não envie extratos, backups, senhas, chaves, CPF, notificações reais ou capturas com dados pessoais.** O app não envia relatos automaticamente. Quando disponível, a página do app na Play também oferece feedback privado ao desenvolvedor.
 
