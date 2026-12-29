@@ -10,6 +10,10 @@ on:
         description: 'Build matching APKs for manual gcloud runs without consuming FTL quota'
         type: boolean
         default: false
+      market_benchmark:
+        description: 'Measure full 1k/10k/50k history calculations on the selected devices (manual pre-release only)'
+        type: boolean
+        default: false
       virtual_device:
         description: 'FTL virtual device model'
         required: false
@@ -105,6 +109,7 @@ jobs:
           PHYSICAL_MODEL: ${{ inputs.physical_device || '' }}
           PHYSICAL_API: ${{ inputs.physical_api || '36' }}
           RETRY_VISIBLE: ${{ inputs.retry_visible_physical || false }}
+          MARKET_BENCHMARK: ${{ inputs.market_benchmark || false }}
           PROJECT_ID: ${{ steps.gcp_auth.outputs.project_id }}
         run: |
           set -euo pipefail
@@ -118,6 +123,11 @@ jobs:
           done
 
           PROTECTED_ARGS=("${DEVICE_ARGS[@]}")
+          BENCHMARK_ARGS=()
+          if [[ "$MARKET_BENCHMARK" == "true" ]]; then
+            BENCHMARK_ARGS=(--environment-variables cidoMarketBenchmark=true
+              --directories-to-pull /sdcard/Android/data/br.com.cido/files/market-benchmark)
+          fi
           if [[ "$RETRY_VISIBLE" == "true" ]]; then
             echo "Physical retry covers capture only. Check prior protected physical matrix before merging."
             PROTECTED_ARGS=(--device "${DEVICES[0]}")
@@ -129,6 +139,7 @@ jobs:
             --app app/build/outputs/apk/debug/app-debug.apk \
             --test app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk \
             "${PROTECTED_ARGS[@]}" \
+            "${BENCHMARK_ARGS[@]}" \
             --timeout 10m
 
           echo "=== Run 2: Visible UX/UI (FLAG_SECURE OFF, ftlCapture) — Instrumentation ==="

@@ -7,6 +7,8 @@ on:
       - 'core/domain/src/main/kotlin/br/com/cido/core/domain/price/MarketIntelligenceEngine.kt'
       - 'core/domain/src/main/kotlin/br/com/cido/core/domain/price/ProductPriceHistoryMatcher.kt'
       - 'core/domain/src/main/kotlin/br/com/cido/core/domain/price/ProductIdentityLookup.kt'
+      - 'core/domain/src/main/kotlin/br/com/cido/core/domain/price/ProductIdentityParser.kt'
+      - 'core/domain/src/main/kotlin/br/com/cido/core/domain/price/BrazilianBrandLexicon.kt'
       - 'app/src/main/kotlin/br/com/cido/ui/state/MarketInsightsState.kt'
       - 'core/domain/src/test/kotlin/br/com/cido/core/domain/price/MarketInsightsBenchmarkTest.kt'
       - '.github/workflows/ci-market-benchmark.yml'

@@ -38,6 +38,27 @@ class ProductIdentityCacheTest {
         }
     }
 
+    @Test fun preparedBrandDictionaryKeepsLongestMatchStableTiePriorityAndAmbiguousContext() {
+        val learned = linkedSetOf("abcde", "MÁRCA Z")
+        val prepared = BrazilianBrandLexicon.prepareBrands(learned)
+        val cases = mapOf(
+            "arroz abcde camil 1kg" to "camil",
+            "arroz marca z camil 1kg" to "marca z",
+            "azeite extra virgem 1l" to null,
+            "pao do dia" to null,
+            "cerveja original 600ml" to "original",
+            "arroz marca extra 1kg" to "extra",
+            "refrigerante coca cola 1l" to "coca cola",
+        )
+        for ((text, expected) in cases) {
+            assertEquals(expected, BrazilianBrandLexicon.findBrandInNormalizedText(text, prepared)?.normalizedBrand)
+            assertEquals(BrazilianBrandLexicon.findBrandInNormalizedText(text, learned),
+                BrazilianBrandLexicon.findBrandInNormalizedText(text, prepared))
+        }
+        learned.add("arroz marca")
+        assertEquals("marca z", BrazilianBrandLexicon.findBrandInNormalizedText("arroz marca z 1kg", prepared)?.normalizedBrand)
+    }
+
     @Test fun boundedCacheDoesNotConfuseLabelsBrandOrWeightAndSnapshotsTheBrandDictionary() {
         val brands = mutableSetOf("Marca A")
         val cache = ProductIdentityCache(brands, maximumEntries = 2)

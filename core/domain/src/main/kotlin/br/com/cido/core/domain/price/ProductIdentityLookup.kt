@@ -11,6 +11,7 @@ class ProductIdentityCache(
 ) : ProductIdentityLookup {
     init { require(maximumEntries in 1..50_000) }
     private val brands = knownUserBrands.toSet()
+    private val preparedBrands = BrazilianBrandLexicon.prepareBrands(brands)
     private data class Key(val label: String, val brand: String?, val perKg: Boolean)
     private val values = object : LinkedHashMap<Key, ParsedProductIdentity>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, ParsedProductIdentity>?): Boolean = size > maximumEntries
@@ -19,6 +20,6 @@ class ProductIdentityCache(
     override fun parse(entry: HistoricalProductPrice): ParsedProductIdentity =
         values.getOrPut(Key(entry.label, entry.brandRaw, entry.measureSignature.isPerKg)) {
             ProductIdentityParser.parse(entry.label, entry.brandRaw, knownUserBrands = brands,
-                isPerKgHint = entry.measureSignature.isPerKg)
+                isPerKgHint = entry.measureSignature.isPerKg, preparedBrands = preparedBrands)
         }
 }

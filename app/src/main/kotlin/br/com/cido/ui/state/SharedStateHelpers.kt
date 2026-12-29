@@ -66,6 +66,9 @@ object PriceHistoryLoader {
             }.getOrNull()
         }
         val job = currentCoroutineContext()
+        val preparedBrands by lazy(LazyThreadSafetyMode.NONE) {
+            br.com.cido.core.domain.price.BrazilianBrandLexicon.prepareBrands(brands)
+        }
         val history = rows.map { row ->
             job.ensureActive()
             val dosageUnit = row.dosageUnit?.let { raw -> runCatching { DosageUnit.valueOf(raw) }.getOrNull() }
@@ -77,25 +80,14 @@ object PriceHistoryLoader {
                 packCount = row.packCount,
                 isPerKg = row.isPerKg,
             )
-            // Backfill legacy v2 rows dynamically if canonical key was empty.
-            val effectiveKey = row.canonicalProductKey.ifBlank {
-                ProductIdentityParser.parse(
-                    rawLabel = row.label,
-                    explicitBrand = row.brandRaw,
-                    knownUserBrands = brands,
-                    isPerKgHint = row.isPerKg,
-                ).canonicalProductKey
-            }
-            val effectiveSig = if (row.canonicalProductKey.isNotBlank() || sig.hasExplicitMeasure || sig.isPerKg) {
-                sig
-            } else {
-                ProductIdentityParser.parse(
-                    rawLabel = row.label,
-                    explicitBrand = row.brandRaw,
-                    knownUserBrands = brands,
-                    isPerKgHint = row.isPerKg,
-                ).measureSignature
-            }
+            // Backfill legacy v2 rows once; keep persisted measures when they are already explicit.
+            val legacyIdentity = if (row.canonicalProductKey.isBlank()) ProductIdentityParser.parse(
+                rawLabel = row.label, explicitBrand = row.brandRaw, knownUserBrands = brands,
+                isPerKgHint = row.isPerKg, preparedBrands = preparedBrands,
+            ) else null
+            val effectiveKey = row.canonicalProductKey.ifBlank { requireNotNull(legacyIdentity).canonicalProductKey }
+            val effectiveSig = if (row.canonicalProductKey.isNotBlank() || sig.hasExplicitMeasure || sig.isPerKg) sig
+                else requireNotNull(legacyIdentity).measureSignature
             HistoricalProductPrice(
                 itemId = row.itemId,
                 sessionId = row.sessionId,
