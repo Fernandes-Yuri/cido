@@ -20,7 +20,8 @@ import kotlinx.serialization.encodeToString
 data class PurchaseItemDraft(
     val title: String = "", val brand: String = "", val quantity: String = "1,000",
     val price: String = "", val kind: String = "REGULAR", val perKg: Boolean = false,
-    val program: String = "", val minimum: String = "2,000",+) {
+    val program: String = "", val minimum: String = "2,000",
+) {
     companion object {
         fun from(item: ShoppingSessionItemEntity?) = if (item == null) PurchaseItemDraft() else PurchaseItemDraft(
             item.label, item.brandRaw.orEmpty(), decimal(item.quantityMilli, 3), decimal(item.unitPriceCents, 2),
