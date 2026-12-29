@@ -13,9 +13,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
 import androidx.core.content.ContextCompat
-import br.com.cido.assistant.ByokKeyStore
-import br.com.cido.assistant.ByokOutcome
-import br.com.cido.assistant.GeminiByokClient
 import br.com.cido.assistant.LocalVoiceController
 import br.com.cido.core.designsystem.components.CidoSurfaceCard
 import androidx.compose.foundation.background
@@ -40,8 +37,6 @@ import br.com.cido.core.domain.assistant.AssistantMutationCommandParser
 import br.com.cido.core.domain.assistant.AssistantMutationCoordinator
 import br.com.cido.core.domain.assistant.AssistantReply
 import br.com.cido.core.domain.assistant.AssistantTxRef
-import br.com.cido.core.domain.assistant.LocalFinancialAssistant
-import br.com.cido.core.domain.assistant.OutboundConsentState
 import br.com.cido.core.domain.assistant.PendingAssistantMutation
 import br.com.cido.core.domain.model.AdaptiveMetrics
 import br.com.cido.core.domain.model.CategoryTotal
@@ -138,7 +133,6 @@ fun ConsultorScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val voiceController = remember(context) { LocalVoiceController(context) }
-    val geminiClient = remember { GeminiByokClient() }
     val mutationCoordinator = remember { AssistantMutationCoordinator() }
     var isListeningVoice by remember { mutableStateOf(false) }
     val voiceLifecycle = LocalLifecycleOwner.current.lifecycle
@@ -414,39 +408,9 @@ fun ConsultorScreen(
                             pendingRecurringCents = pendingRecurringCents,
                             pendingInstallmentsCents = pendingInstallmentsCents,
                         )
-                        val byokEnabled = ByokKeyStore.isEnabled(context)
-                        val byokConsented = ByokKeyStore.hasConsent(context)
-                        val byokHasKey = ByokKeyStore.hasKey(context)
-                        val botMsg = if (byokEnabled && byokConsented && byokHasKey) {
-                            val apiKey = ByokKeyStore.readKey(context)
-                            val outcome = geminiClient.askOrFallback(
-                                userQuery = query,
-                                universe = queryUniverse,
-                                context = assistantContext,
-                                consent = OutboundConsentState(
-                                    integrationEnabled = true,
-                                    userConsentedToSendSummaries = true,
-                                ),
-                                apiKey = apiKey,
-                            )
-                            when (outcome) {
-                                is ByokOutcome.RemoteAnswer -> AssistantChatMessage(
-                                    id = "a-${System.nanoTime()}",
-                                    fromUser = false,
-                                    title = "IA opcional (BYOK)",
-                                    text = outcome.text,
-                                    footer = "Enviado apenas resumo estruturado autorizado · Sua chave Gemini",
-                                )
-                                is ByokOutcome.FallbackToLocal -> {
-                                    assistantContext = outcome.reply.updatedContext
-                                    outcome.reply.toChatMessage(footerOverride = outcome.noticePtBr)
-                                }
-                            }
-                        } else {
-                            val reply = LocalFinancialAssistant.respond(query, queryUniverse, assistantContext)
-                            assistantContext = reply.updatedContext
-                            reply.toChatMessage()
-                        }
+                        val reply = viewModel.answerAssistantQuery(query, queryUniverse, assistantContext)
+                        assistantContext = reply.updatedContext
+                        val botMsg = reply.toChatMessage()
                         assistantMessages = assistantMessages + botMsg
                         isAssistantBusy = false
                     }

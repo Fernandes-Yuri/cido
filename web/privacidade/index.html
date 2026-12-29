@@ -31,7 +31,7 @@
       <p class="label">Cido &nbsp; / &nbsp; <code>br.com.cido</code> &nbsp; / &nbsp; Apache-2.0</p>
       <h1>Política de Privacidade</h1>
       <p class="intro">O Cido não coleta, vende nem compartilha dados pessoais ou financeiros. O aplicativo não tem servidores próprios. Este site não usa cookies nem rastreadores.</p>
-      <p class="date">Atualizado em <time datetime="2026-12-28">28 de dezembro de 2026</time></p>
+      <p class="date">Atualizado em <time datetime="2026-12-28">29 de dezembro de 2026</time></p>
     </header>
     <div class="split">
       <nav class="contents" aria-label="Nesta página">
@@ -47,8 +47,8 @@
       <article class="legal" aria-label="Política de Privacidade">
         <h2 id="secao-1">Princípios de Privacidade</h2>
         <ul>
-          <li><strong>Sem servidores próprios.</strong> Não há backend financeiro nem conta própria. Drive e Gemini são serviços opcionais.</li>
-          <li><strong>Dados locais sob seu controle.</strong> Seu banco fica cifrado no aparelho. Você pode exportar cópias e autorizar envios ao Drive ou Gemini.</li>
+          <li><strong>Sem servidores próprios.</strong> Não há backend financeiro nem conta própria. O Drive é opcional e, na versão 1.9, o consultor responde no aparelho sem chave de API.</li>
+          <li><strong>Dados locais sob seu controle.</strong> Seu banco fica cifrado no aparelho. Você pode exportar cópias e autorizar backup cifrado no Drive. O consultor 1.9 não envia perguntas ou resumos financeiros a IA externa.</li>
           <li><strong>Sem anúncios ou analytics próprios.</strong> Os SDKs Google declaram diagnósticos técnicos, descritos abaixo.</li>
           <li><strong>Criptografia em repouso.</strong> O banco de dados local usa <strong>SQLCipher (AES-256)</strong> com chave envelopada pelo <strong>Android Keystore</strong>.</li>
           <li><strong>Backup automático desativado.</strong> O aplicativo declara <code>android:allowBackup="false"</code> e <code>android:fullBackupContent="false"</code>.</li>
@@ -87,8 +87,8 @@
               <tr>
                 <th scope="row"><code>INTERNET</code></th>
                 <td data-field="Tipo">Normal</td>
-                <td data-field="Finalidade">Backups opcionais no Drive (<code>drive.appdata</code>), Gemini BYOK e comunicações técnicas dos SDKs Google.</td>
-                <td data-field="Sai do aparelho?">Drive recebe o <code>.vault</code> cifrado. Gemini recebe resumos numéricos autorizados e a chave para autenticar a chamada. Os diagnósticos dos SDKs são descritos abaixo.</td>
+                <td data-field="Finalidade">Backups opcionais no Drive (<code>drive.appdata</code>) e comunicações técnicas dos SDKs Google.</td>
+                <td data-field="Sai do aparelho?">Drive recebe o <code>.vault</code> cifrado. O consultor 1.9 é local. Os diagnósticos dos SDKs são descritos abaixo.</td>
               </tr>
               <tr>
                 <th scope="row">Widget na tela inicial (opcional)</th>
@@ -107,7 +107,7 @@
         </div>
 
         <p>O Google ML Kit processa imagens e texto no aparelho. O fornecedor declara métricas técnicas, informações do app/aparelho e identificadores por instalação para diagnóstico e análise de uso. Consulte os <a href="https://developers.google.com/ml-kit/android-data-disclosure">dados tratados pelo SDK</a> e os <a href="https://developers.google.com/ml-kit/terms#privacy">termos de privacidade</a>.</p>
-        <p>O Gemini BYOK exige ativação e consentimento para resumos numéricos/códigos; perguntas em texto livre, nomes e credenciais bancárias ficam fora do envio. A chave de API é enviada por HTTPS para autenticar com o provedor e guardada cifrada fora do backup. O tratamento remoto segue os termos e a modalidade da sua conta.</p>
+        <p>A integração Gemini foi retirada da versão 1.9. O consultor responde localmente, sem conta nem chave. Uma chave cifrada de versão anterior não é lida nem utilizada e pode ser removida em Segurança. Versões 1.5–1.8 tinham integração opcional com envio autorizado de resumos numéricos/códigos e da chave por HTTPS, sem perguntas livres, nomes ou credenciais bancárias; quem ainda usa essas versões deve considerar esse fluxo e os termos do provedor. A chave fica fora do backup.</p>
         <p>O Cido exige suporte local do Android para ditado e voz sem rede para leitura; sem suporte, o resultado continua em texto. Não grava áudio. No Consultor, leitura e escuta são encerradas quando a tela perde atividade.</p>
 
         <h2 id="secao-3">Backup <code>.vault</code> e Google Drive Opcional</h2>
@@ -156,11 +156,11 @@
             <li><code>CAMERA</code> (runtime opt-in) performs on-device ML Kit scanning for shelf labels (simultaneous <code>EAN-13</code>/<code>EAN-8</code>/<code>UPC-A</code> + price OCR), multi-photo receipts (<code>001..N</code>), and NFC-e QR codes. Images stay in memory and are discarded.</li>
             <li><code>BIND_NOTIFICATION_LISTENER_SERVICE</code> is strictly opt-in and processed entirely on-device.</li>
             <li><code>RECORD_AUDIO</code> (runtime opt-in): Tap <strong>Ditar</strong> in Mercado (with live partial transcript) or <strong>Falar</strong> in the assistant to start on-device dictation. Mercado supports successive phrases while visible. You can stop at any time or type instead. Cido does not save or send audio.</li>
-            <li><code>INTERNET</code> supports SDK diagnostics and explicit user opt-in to (a) zero-knowledge Google Drive <code>drive.appdata</code> backups (client-side <code>.vault</code> v2 streaming Argon2id + AES-256-GCM with <code>v1</code> backward restore compatibility, OAuth token in memory only) or (b) optional <strong>BYOK</strong> AI integration using the user's own Gemini API key stored encrypted in Android Keystore outside <code>.vault</code> backups, sending only minimal aggregated summaries after explicit consent.</li>
+            <li><code>INTERNET</code> supports Google SDK diagnostics and optional encrypted Drive <code>drive.appdata</code> backups. Starting with 1.9, the assistant is local, without an account or API key. Gemini was removed; old encrypted credentials are not read or used and can be explicitly deleted. Versions 1.5–1.8 offered opt-in Gemini requests with numerical/code summaries and an API key over HTTPS; this legacy flow remains relevant to users of those versions. API keys are excluded from backups.</li>
             <li>The offline read-only barcode index (<code>br_ean_seed.bin</code>) is derived from Open Food Facts, Open Beauty Facts, and Open Products Facts under the <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener noreferrer">ODbL 1.0</a> license and queried locally with zero network requests (copy-on-use).</li>
             <li>The optional Home Screen Widget displays local monthly balance masked whenever hide-balance or biometric lock is enabled, with zero network usage.</li>
             <li>Uninstalling the app or clearing app storage permanently deletes all local data.</li>
-            <li>Contact us at <a href="https://github.com/Fernandes-Yuri/cido/issues" target="_blank" rel="noopener noreferrer">github.com/Fernandes-Yuri/cido/issues</a>.</li>
+            <li>Contact us at <a href="mailto:workfjsyuri@gmail.com">workfjsyuri@gmail.com</a> or <a href="https://github.com/Fernandes-Yuri/cido/issues" target="_blank" rel="noopener noreferrer">github.com/Fernandes-Yuri/cido/issues</a>.</li>
           </ul>
         </div>
       </article>

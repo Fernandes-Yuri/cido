@@ -8,7 +8,7 @@ Aplicativo Android nativo de **Finanças Pessoais com dados locais (local-first)
 
 - **Local-first & zero-knowledge:** dados em Room + SQLCipher no dispositivo e backup opcional `.vault` (Argon2id + AES-256-GCM).
 - **Zero perda em atualização:** proibido `fallbackToDestructiveMigration()`; migrações explícitas e testadas desde o primeiro commit.
-- **Privacidade:** sem anúncios ou backend financeiro próprio. O ML Kit declara diagnósticos técnicos; Drive e Gemini são opcionais. Consulte a política para os dados de cada integração.
+- **Privacidade:** sem anúncios ou backend financeiro próprio. O consultor responde no aparelho; o Drive é opcional e o ML Kit declara diagnósticos técnicos. Consulte a política para os dados de cada serviço.
 
 ## Backup opcional no Google Drive (`drive.appdata`)
 

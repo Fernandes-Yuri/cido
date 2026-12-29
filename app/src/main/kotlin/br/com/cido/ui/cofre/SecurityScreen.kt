@@ -18,18 +18,17 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,11 +39,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import br.com.cido.BuildConfig
 import br.com.cido.security.LocalSensitiveActionAuthenticator
-import br.com.cido.assistant.ByokKeyStore
+import br.com.cido.assistant.LegacyAssistantCredentials
 import br.com.cido.core.data.local.entity.LocalProfileEntity
 import br.com.cido.core.designsystem.components.CidoBrandMark
 import br.com.cido.core.designsystem.theme.CidoShapes
@@ -55,6 +53,9 @@ import br.com.cido.core.domain.model.OcrPricePreference
 import br.com.cido.core.domain.price.PriceComparisonWindow
 import br.com.cido.ui.state.CofreViewModel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import br.com.cido.core.designsystem.components.CidoSurfaceCard
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -67,10 +68,13 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
     val semantics = CidoTheme.semantics
     var showTestingHelp by rememberSaveable { mutableStateOf(false) }
     var showPrivacySheet by remember { mutableStateOf(false) }
-    var byokEnabled by remember { mutableStateOf(ByokKeyStore.isEnabled(context)) }
-    var byokConsented by remember { mutableStateOf(ByokKeyStore.hasConsent(context)) }
-    var byokHasKey by remember { mutableStateOf(ByokKeyStore.hasKey(context)) }
-    var byokKeyInput by remember { mutableStateOf("") }
+    var hasLegacyAssistantMaterial by remember { mutableStateOf(false) }
+    var removingLegacyAssistantMaterial by remember { mutableStateOf(false) }
+    LaunchedEffect(context) {
+        hasLegacyAssistantMaterial = withContext(Dispatchers.IO) {
+            runCatching { LegacyAssistantCredentials.hasStoredMaterial(context) }.getOrDefault(false)
+        }
+    }
     val currentOcrPref = remember(profile.ocrPricePreference) {
         runCatching { OcrPricePreference.valueOf(profile.ocrPricePreference) }.getOrDefault(OcrPricePreference.ASK)
     }
@@ -202,102 +206,39 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
                 ) {
-                    Text("Assistente & IA opcional (BYOK)", style = CidoTextStyles.title, color = neutrals.textPrimary)
+                    Text("Consultor local", style = CidoTextStyles.title, color = neutrals.textPrimary)
                     Text(
-                        "O Cido funciona 100% offline. Se quiser usar sua própria chave Gemini, ela fica protegida no Android Keystore fora do backup .vault e só envia resumos agregados após seu consentimento.",
+                        "As consultas são respondidas no aparelho. Não exigem conta nem chave de API e não enviam suas perguntas ou resumos financeiros para uma IA externa.",
                         style = CidoTextStyles.label,
                         color = neutrals.textSecondary,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Ativar IA opcional", style = CidoTextStyles.body, color = neutrals.textPrimary)
-                            Text(
-                                if (byokHasKey) "Chave salva localmente no Keystore." else "Nenhuma chave configurada.",
-                                style = CidoTextStyles.label,
-                                color = neutrals.textSecondary,
-                            )
-                        }
-                        Switch(
-                            checked = byokEnabled,
-                            onCheckedChange = { enabled ->
-                                byokEnabled = enabled
-                                if (!enabled) byokConsented = false
-                                ByokKeyStore.setFlags(context, enabled = byokEnabled, consented = byokConsented)
-                            },
+                    if (hasLegacyAssistantMaterial) {
+                        Text(
+                            "Há uma chave ou configuração de IA de uma versão anterior. Ela não é utilizada nesta versão. Você pode removê-la deste aparelho sem alterar seus registros ou backups.",
+                            style = CidoTextStyles.label,
+                            color = neutrals.textSecondary,
                         )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Consentimento de envio", style = CidoTextStyles.body, color = neutrals.textPrimary)
-                            Text(
-                                "Autorizo enviar apenas totais e categorias agregadas quando eu perguntar.",
-                                style = CidoTextStyles.label,
-                                color = neutrals.textSecondary,
-                            )
-                        }
-                        Switch(
-                            checked = byokConsented,
-                            enabled = byokEnabled,
-                            onCheckedChange = { consented ->
-                                byokConsented = consented
-                                ByokKeyStore.setFlags(context, enabled = byokEnabled, consented = byokConsented)
-                            },
-                        )
-                    }
-                    OutlinedTextField(
-                        value = byokKeyInput,
-                        onValueChange = { byokKeyInput = it },
-                        label = { Text("Chave de API Gemini (opcional)") },
-                        placeholder = { Text(if (byokHasKey) "•••••••••• (já salva)" else "Cole sua chave") },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
-                    ) {
-                        Button(
-                            enabled = byokKeyInput.trim().length >= 10,
+                        OutlinedButton(
+                            enabled = !removingLegacyAssistantMaterial,
                             onClick = {
-                                runCatching {
-                                    ByokKeyStore.saveKey(context, byokKeyInput)
-                                    byokKeyInput = ""
-                                    byokHasKey = true
-                                    viewModel.showMessage("Chave salva com segurança no Android Keystore (fora do .vault).")
-                                }.onFailure { err ->
-                                    viewModel.showMessage(err.message ?: "Não foi possível salvar a chave.")
+                                removingLegacyAssistantMaterial = true
+                                scope.launch {
+                                    try {
+                                        withContext(Dispatchers.IO) { LegacyAssistantCredentials.remove(context) }
+                                        hasLegacyAssistantMaterial = false
+                                        viewModel.showMessage("Configuração antiga de IA removida deste aparelho.")
+                                    } catch (error: CancellationException) {
+                                        throw error
+                                    } catch (_: Exception) {
+                                        viewModel.showMessage("Não foi possível concluir a remoção. Tente novamente.")
+                                    } finally {
+                                        removingLegacyAssistantMaterial = false
+                                    }
                                 }
                             },
                             shape = CidoShapes.control,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = CidoSpacing.minTouchTarget),
-                        ) { Text("Salvar chave") }
-                        if (byokHasKey) {
-                            OutlinedButton(
-                                onClick = {
-                                    ByokKeyStore.deleteKey(context)
-                                    byokHasKey = false
-                                    byokEnabled = false
-                                    byokConsented = false
-                                    byokKeyInput = ""
-                                    viewModel.showMessage("Chave e consentimento BYOK removidos.")
-                                },
-                                shape = CidoShapes.control,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = CidoSpacing.minTouchTarget),
-                            ) { Text("Remover") }
-                        }
+                            modifier = Modifier.heightIn(min = CidoSpacing.minTouchTarget),
+                        ) { Text(if (removingLegacyAssistantMaterial) "Removendo…" else "Remover chave antiga") }
                     }
                 }
             }
@@ -400,7 +341,7 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                     Text("Privacidade no Cido", style = CidoTextStyles.title, color = neutrals.textPrimary)
                 }
                 Text(
-                    "Seu banco financeiro fica protegido no aparelho. O Cido não tem backend financeiro próprio nem anúncios. Drive e Gemini são opcionais; os SDKs Google declaram diagnósticos técnicos.",
+                    "Seu banco financeiro fica protegido no aparelho. O Cido não tem backend financeiro próprio nem anúncios. O Drive é opcional; os SDKs Google declaram diagnósticos técnicos.",
                     style = CidoTextStyles.body,
                     color = neutrals.textPrimary,
                 )
@@ -421,7 +362,7 @@ internal fun SecurityScreen(viewModel: CofreViewModel, profile: LocalProfileEnti
                     color = neutrals.textSecondary,
                 )
                 Text(
-                    "• Rede: Drive recebe backups cifrados; Gemini recebe resumos numéricos autorizados e sua chave para autenticar a chamada. O ML Kit declara métricas de uso/desempenho e informações técnicas do app/aparelho. A política detalha cada serviço.",
+                    "• Rede: o Drive recebe backups cifrados quando autorizado. O consultor responde localmente. O ML Kit declara métricas de uso/desempenho e informações técnicas do app/aparelho. A política detalha cada serviço.",
                     style = CidoTextStyles.body,
                     color = neutrals.textSecondary,
                 )

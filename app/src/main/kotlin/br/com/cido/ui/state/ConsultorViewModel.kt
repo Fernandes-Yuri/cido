@@ -14,6 +14,8 @@ import br.com.cido.core.data.local.entity.TransactionEntity
 import br.com.cido.core.domain.assistant.AssistantCategoryRef
 import br.com.cido.core.domain.assistant.AssistantConversationContext
 import br.com.cido.core.domain.assistant.AssistantDataUniverse
+import br.com.cido.core.domain.assistant.AssistantReply
+import br.com.cido.core.domain.assistant.LocalFinancialAssistant
 import br.com.cido.core.domain.assistant.AssistantGoalRef
 import br.com.cido.core.domain.assistant.AssistantTxRef
 import br.com.cido.core.domain.assistant.PtBrAssistantNlu
@@ -36,6 +38,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
@@ -122,6 +125,14 @@ class ConsultorViewModel(
         FinancialReportService.observeYearDeductibleTotalCents(container, year)
 
     fun showMessage(message: String) = messageBus.showMessage(message)
+
+    suspend fun answerAssistantQuery(
+        query: String,
+        universe: AssistantDataUniverse,
+        context: AssistantConversationContext,
+    ): AssistantReply = withContext(computationDispatcher) {
+        LocalFinancialAssistant.respond(query, universe, context)
+    }
 
     suspend fun loadPriceHistoryContext(sinceEpochMs: Long = 0L): PriceHistoryContext =
         withDatabaseAccess(container) { PriceHistoryLoader.load(container.database, sinceEpochMs, computationDispatcher) }
