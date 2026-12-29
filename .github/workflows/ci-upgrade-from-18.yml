@@ -1,0 +1,73 @@
+name: CI - Upgrade from Cido 1.8 and recover after process death
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'gradle/libs.versions.toml'
+      - 'app/src/androidTest/kotlin/br/com/cido/UpgradeFrom18DeviceTest.kt'
+      - 'app/src/androidTest/kotlin/br/com/cido/DraftProcessDeathDeviceTest.kt'
+      - '.github/workflows/ci-upgrade-from-18.yml'
+      - '.github/scripts/test_upgrade_from_18.sh'
+  push:
+    branches: [main]
+    paths:
+      - 'gradle/libs.versions.toml'
+      - '.github/workflows/ci-upgrade-from-18.yml'
+      - '.github/scripts/test_upgrade_from_18.sh'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cido-upgrade-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  upgrade:
+    name: Install over 1.8 and force-stop recovery (API 34)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build candidate and matching test APK
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --stacktrace
+
+      - name: Build the published 1.8 source with the same runner debug keystore
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin ccaed7b94a60bc237cef6087f6c69bf9b89e18a3
+          git worktree add --detach "$RUNNER_TEMP/cido-upgrade-18" FETCH_HEAD
+          "$RUNNER_TEMP/cido-upgrade-18/gradlew" -p "$RUNNER_TEMP/cido-upgrade-18" :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Install without clearing app storage and verify fresh processes
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: default
+          ram-size: 4096M
+          heap-size: 512M
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          disable-animations: true
+          script: bash .github/scripts/test_upgrade_from_18.sh
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: cido-upgrade-audit
+          path: build/upgrade-audit/
+          retention-days: 14
