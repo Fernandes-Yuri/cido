@@ -30,6 +30,7 @@ class MarketInsightsDeviceBenchmarkTest {
             val directory = File(requireNotNull(context.getExternalFilesDir(null)), "market-benchmark").apply { mkdirs() }
             val report = File(directory, "results.jsonl").apply { writeText("") }
             val processor = MarketInsightsProcessor(Dispatchers.Default)
+            val failures = mutableListOf<String>()
             for (size in listOf(1_000, 10_000, 50_000)) {
                 for (distinct in listOf(true, false)) {
                     val rows = (0 until size).map { index ->
@@ -69,12 +70,13 @@ class MarketInsightsDeviceBenchmarkTest {
                     }
                     report.appendText(measurement.toString() + "\n")
                     println("CIDO_MARKET_DEVICE_BENCH $measurement")
-                    assertNull(result.errorMessage)
-                    assertEquals(20, result.priceSummaries.size)
-                    assertTrue("Main Looper indisponível: $measurement", mainResponsive)
-                    assertTrue("Orçamento do cálculo excedido: $measurement", elapsedMs <= budgetMs)
+                    if (result.errorMessage != null) failures.add("Erro de cálculo: $measurement")
+                    if (result.priceSummaries.size != 20) failures.add("Resumos incompletos: $measurement")
+                    if (!mainResponsive) failures.add("Main Looper indisponível: $measurement")
+                    if (elapsedMs > budgetMs) failures.add("Orçamento do cálculo excedido: $measurement")
                 }
             }
+            assertTrue(failures.joinToString("\n"), failures.isEmpty())
         }
     }
 }
