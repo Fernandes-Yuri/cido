@@ -224,9 +224,10 @@ class CidoDatabaseMigrationSmokeTest {
                 assertEquals(2000L, restored.budgetCents)
                 assertEquals(1798L, restored.totalCents)
                 assertNull(restored.transactionId)
-                assertNotNull(finish())
+                val completedId = finish()
+                assertNotNull(completedId)
                 assertTrue(dao.offersFor("a").single().wasPurchased)
-                assertNull(finish())
+                assertEquals(completedId, finish())
                 assertTrue(runCatching { editor.undo(removed) }.isFailure)
             } finally {
                 db.close()

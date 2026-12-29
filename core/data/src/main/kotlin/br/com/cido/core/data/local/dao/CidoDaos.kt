@@ -133,6 +133,18 @@ interface GoalDao {
 
 @Dao
 interface TransactionDao {
+    @Query("""
+        SELECT t.* FROM transactions t
+        WHERE t.account_id = :accountId AND t.amount_cents = :amount AND t.direction = :direction
+          AND t.status IN ('CONFIRMED', 'PENDING_REVIEW')
+          AND t.occurred_at_epoch_ms BETWEEN :start AND :end
+          AND (:excludeId IS NULL OR t.id != :excludeId)
+          AND NOT EXISTS (SELECT 1 FROM shopping_sessions p WHERE p.transaction_id = t.id AND p.status = 'COMPLETED')
+          AND EXISTS (SELECT 1 FROM transaction_sources s WHERE s.transaction_id = t.id AND s.source_type IN ('NOTIFICATION', 'OFX', 'CSV'))
+        ORDER BY t.occurred_at_epoch_ms DESC LIMIT 20
+    """)
+    suspend fun paymentCandidates(accountId: String, amount: Long, direction: String, start: Long, end: Long, excludeId: String?): List<TransactionEntity>
+
     @Query("SELECT * FROM transactions WHERE status != 'MERGED' ORDER BY occurred_at_epoch_ms DESC LIMIT :limit")
     fun observeRecent(limit: Int = 50): Flow<List<TransactionEntity>>
 
@@ -363,6 +375,13 @@ interface TransactionSourceDao {
 
 @Dao
 interface DuplicateCandidateDao {
+    @Query("""
+        UPDATE duplicate_candidates SET status = 'MERGED', resolved_at = :now
+        WHERE status = 'OPEN' AND ((primary_tx_id = :first AND candidate_tx_id = :second)
+            OR (primary_tx_id = :second AND candidate_tx_id = :first))
+    """)
+    suspend fun resolveForPair(first: String, second: String, now: Long)
+
     @Query("SELECT * FROM duplicate_candidates WHERE status = 'OPEN' ORDER BY score_milli DESC, created_at DESC")
     fun observeOpen(): Flow<List<DuplicateCandidateEntity>>
 

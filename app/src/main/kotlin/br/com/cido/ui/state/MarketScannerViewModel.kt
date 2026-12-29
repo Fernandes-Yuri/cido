@@ -2,6 +2,7 @@ package br.com.cido.ui.state
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import br.com.cido.core.data.local.CidoInitialSeeder
 import br.com.cido.core.data.local.entity.CatalogProductEntity
@@ -16,6 +17,7 @@ import br.com.cido.core.data.repository.CidoRepository
 import br.com.cido.core.data.repository.IngestResult
 import br.com.cido.core.data.repository.IngestTransactionRequest
 import br.com.cido.core.data.repository.Purchase
+import br.com.cido.core.data.repository.PaymentLedger
 import br.com.cido.core.data.repository.PurchaseEdit
 import br.com.cido.core.data.repository.PurchaseEditor
 import br.com.cido.core.data.repository.RemovedItem
@@ -54,6 +56,7 @@ class MarketScannerViewModel(
     private val messageBus: UiMessageBus,
 ) : ViewModel() {
     private val dbGen = container.databaseGeneration
+    val paymentReview by lazy { PaymentReviewController(container, viewModelScope) }
 
     val marketPageName: StateFlow<String> = savedStateHandle.getStateFlow(
         KEY_MARKET_PAGE,
@@ -444,24 +447,43 @@ class MarketScannerViewModel(
         }
     }
 
-    suspend fun finalizeShoppingSession(
-        sessionId: String,
-        categoryId: String,
-        subcategoryId: String?,
-    ): String? = withDatabaseAccess(container) {
-        val txId = container.repository.finalizeShoppingSession(
-            sessionId = sessionId,
-            accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
-            categoryId = categoryId,
-            subcategoryId = subcategoryId,
-        )
-        if (txId != null) {
-            messageBus.showMessage("Compra registrada no extrato.")
-            CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
-        } else {
-            messageBus.showMessage("Adicione ao menos um item antes de finalizar.")
+    fun reviewShoppingPayment(sessionId: String, storeName: String, categoryId: String, subcategoryId: String?) {
+        paymentReview.prepare {
+            val total = withDatabaseAccess(container) {
+                container.database.shoppingSessionDao().listItems(sessionId).sumOf { it.lineTotalCents }
+            }
+            require(total > 0L) { "Adicione ao menos um item antes de finalizar." }
+            PaymentReviewRequest("Conferir pagamento da compra", total, TransactionDirection.EXPENSE,
+                container.clockProvider.nowEpochMs()) { account, linked ->
+                withDatabaseAccess(container) {
+                    container.database.withTransaction {
+                        container.database.shoppingSessionDao().updateStoreName(sessionId, storeName.trim())
+                        requireNotNull(container.repository.finalizeShoppingSession(sessionId, account, categoryId, subcategoryId,
+                            linkedTransactionId = linked)) { "A compra não está mais disponível para finalizar." }
+                    }
+                }
+                setCheckoutOpen(false)
+                runCatching { CidoBalanceWidgetProvider.requestUpdate(container.applicationContext) }
+                "Compra registrada no extrato." + if (linked == null) "" else " Pagamento vinculado sem somar outra despesa."
+            }
         }
-        txId
+    }
+
+    fun reviewFullReceiptPayment(
+        storeName: String, items: List<ParsedReceiptLineItem>, totalCents: Long, categoryId: String,
+        subcategoryId: String?, receipt: ParsedFullReceipt?, nfceAccessKey: String?, occurredAtEpochMs: Long?,
+    ) {
+        paymentReview.prepare {
+            PaymentReviewRequest("Conferir pagamento do cupom", totalCents, TransactionDirection.EXPENSE,
+                occurredAtEpochMs ?: container.clockProvider.nowEpochMs()) { account, linked ->
+                check(importFullReceiptItems(storeName, items, totalCents, categoryId, subcategoryId,
+                    receipt, nfceAccessKey, occurredAtEpochMs, account, linked)) {
+                    "O cupom não foi gravado novamente. Confira se ele já está no extrato."
+                }
+                "Cupom importado: ${items.size} itens adicionados ao histórico." +
+                    if (linked == null) "" else " Pagamento vinculado sem somar outra despesa."
+            }
+        }
     }
 
     suspend fun importFullReceiptItems(
@@ -473,6 +495,8 @@ class MarketScannerViewModel(
         receipt: ParsedFullReceipt? = null,
         nfceAccessKey: String? = null,
         occurredAtEpochMs: Long? = null,
+        accountId: String,
+        linkedTransactionId: String? = null,
     ): Boolean = withDatabaseAccess(container) {
         if (items.isEmpty() || totalCents <= 0L) {
             messageBus.showMessage("Nenhum item válido para importar.")
@@ -496,9 +520,9 @@ class MarketScannerViewModel(
                 }
             }
 
-            val ingestResult = container.repository.ingestTransaction(
+            val ingestResult = PaymentLedger(container.database, container.repository).record(
                 IngestTransactionRequest(
-                    accountId = CidoInitialSeeder.DEFAULT_ACCOUNT_ID,
+                    accountId = accountId,
                     amountCents = totalCents,
                     direction = TransactionDirection.EXPENSE,
                     occurredAtEpochMs = effectiveTime,
@@ -511,7 +535,8 @@ class MarketScannerViewModel(
                     manualCategoryId = categoryId,
                     manualSubcategoryId = subcategoryId,
                 ),
-                nowEpochMs = now,
+                linkedTransactionId = linkedTransactionId,
+                now = now,
             )
 
             if (ingestResult is IngestResult.DiscardedExactDuplicate) {
@@ -543,7 +568,7 @@ class MarketScannerViewModel(
         }
         if (!imported) return@withDatabaseAccess false
         messageBus.showMessage("Cupom importado: ${items.size} itens adicionados ao histórico.")
-        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+        runCatching { CidoBalanceWidgetProvider.requestUpdate(container.applicationContext) }
         true
     }
 

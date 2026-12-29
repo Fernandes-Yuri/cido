@@ -447,11 +447,7 @@ internal fun MarketScreen(
             onDismiss = { viewModel.setCheckoutOpen(false) },
             onFinalize = { store, category, sub ->
                 viewModel.setCheckoutOpen(false)
-                change {
-                    viewModel.updateShoppingSessionStoreName(session.id, store)
-                    if (viewModel.finalizeShoppingSession(session.id, category, sub) != null) leave()
-                    else feedback = "Não foi possível finalizar a compra."
-                }
+                viewModel.reviewShoppingPayment(session.id, store, category, sub)
             })
     }
 }

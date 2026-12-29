@@ -2,6 +2,7 @@ package br.com.cido.ui.state
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import br.com.cido.core.data.local.dao.ExtratoCountsRow
 import br.com.cido.core.data.local.entity.AccountEntity
 import br.com.cido.core.data.local.entity.CategoryEntity
@@ -12,6 +13,7 @@ import br.com.cido.core.data.local.entity.TransactionEntity
 import br.com.cido.core.data.local.entity.TransactionSourceEntity
 import br.com.cido.core.data.repository.CidoRepository
 import br.com.cido.core.data.repository.Purchase
+import br.com.cido.core.data.repository.PaymentLedger
 import br.com.cido.core.data.repository.PurchaseEdit
 import br.com.cido.core.data.repository.PurchaseEditor
 import br.com.cido.core.domain.model.DuplicateStatus
@@ -40,6 +42,26 @@ class ExtratoViewModel(
     private val messageBus: UiMessageBus,
 ) : ViewModel() {
     private val dbGen = container.databaseGeneration
+    val paymentReview by lazy { PaymentReviewController(container, viewModelScope) }
+
+    fun reviewPurchasePayment(transactionId: String) {
+        paymentReview.prepare {
+            val tx = withDatabaseAccess(container) {
+                requireNotNull(container.database.transactionDao().getById(transactionId)) { "Compra não encontrada." }
+            }
+            PaymentReviewRequest("Conciliar pagamento", tx.amountCents, TransactionDirection.valueOf(tx.direction),
+                tx.occurredAtEpochMs, fixedAccountId = tx.accountId, excludeTransactionId = tx.id, requireLink = true) { _, linked ->
+                val canonical = withDatabaseAccess(container) {
+                    PaymentLedger(container.database, container.repository).reconcilePurchase(tx.id, requireNotNull(linked),
+                        container.clockProvider.nowEpochMs())
+                }
+                setDetailTargetTxId(canonical)
+                runCatching { CidoBalanceWidgetProvider.requestUpdate(container.applicationContext) }
+                "Pagamento conciliado. Itens e origens preservados; apenas uma despesa permanece no saldo."
+            }
+        }
+    }
+
 
     val selectedFilterName: StateFlow<String> = savedStateHandle.getStateFlow(
         KEY_SELECTED_FILTER,

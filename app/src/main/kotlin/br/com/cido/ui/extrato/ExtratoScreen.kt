@@ -402,6 +402,8 @@ fun ExtratoScreen(
         }
     }
 
+    br.com.cido.ui.contas.PaymentReviewDialog(viewModel.paymentReview, hideBalances)
+
     detailTargetTxId?.let { txId ->
         var loaded by remember(txId) { mutableStateOf(false) }
         var tx by remember(txId) { mutableStateOf<TransactionEntity?>(filteredTxs.firstOrNull { it.id == txId }) }
@@ -421,6 +423,7 @@ fun ExtratoScreen(
                 onReloadPurchase = viewModel::loadPurchase,
                 close = { viewModel.setDetailTargetTxId(null) },
                 onSyncReceipt = onSyncReceipt,
+                onReconcilePayment = viewModel::reviewPurchasePayment,
             )
         } else if (loaded && currentTx != null) {
             TransactionDetailDialog(
