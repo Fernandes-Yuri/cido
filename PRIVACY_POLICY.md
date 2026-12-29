@@ -1,12 +1,12 @@
 # Política de Privacidade — Cido
 
-- **Última atualização:** 28 de dezembro de 2026
+- **Última atualização:** 29 de dezembro de 2026
 - **Aplicativo:** Cido (`br.com.cido`)
 - **Site oficial:** https://cido.web.app
 - **Versão web desta política:** https://cido.web.app/privacidade
 - **Termos de Uso:** https://cido.web.app/termos
 - **Licença do código-fonte:** Apache License 2.0
-- **Contato oficial:** [GitHub Issues — Fernandes-Yuri/cido](https://github.com/Fernandes-Yuri/cido/issues)
+- **Contato oficial:** [workfjsyuri@gmail.com](mailto:workfjsyuri@gmail.com) · [GitHub Issues — Fernandes-Yuri/cido](https://github.com/Fernandes-Yuri/cido/issues)
 
 ---
 
@@ -16,8 +16,8 @@
 
 O **Cido** é um aplicativo Android de finanças pessoais com **banco de dados local (local-first)** e gratuito.
 
-- **Sem backend financeiro do desenvolvedor:** o Cido não exige conta própria. Seus registros são guardados no aparelho; Drive e Gemini são integrações opcionais.
-- **Dados financeiros sob seu controle:** não recebemos seus registros em servidores próprios. Você pode exportar cópias e, por opção, enviar backup cifrado ao Drive ou resumos numéricos ao Gemini.
+- **Sem backend financeiro do desenvolvedor:** o Cido não exige conta própria. Seus registros são guardados no aparelho; o backup no Drive é opcional. Na versão 1.9, o consultor responde localmente, sem conta nem chave de API.
+- **Dados financeiros sob seu controle:** não recebemos seus registros em servidores próprios. Você pode exportar cópias e, por opção, enviar backup cifrado ao Drive. O consultor da versão 1.9 não envia perguntas ou resumos financeiros para IA externa.
 - **Sem anúncios ou analytics próprios:** os diagnósticos técnicos declarados pelos SDKs Google são descritos abaixo; processamento local de imagens não significa ausência de toda comunicação de rede.
 - **Criptografia em repouso:** seu banco de dados local é protegido por **SQLCipher** (AES-256) com chave encapsulada pelo **Android Keystore**.
 - **Sem backup automático do sistema:** o manifesto declara `android:allowBackup="false"`, `android:fullBackupContent="false"` e `data_extraction_rules` restritivas para impedir cópias automáticas em texto claro para nuvem.
@@ -29,14 +29,14 @@ O **Cido** é um aplicativo Android de finanças pessoais com **banco de dados l
 | `CAMERA` | Em tempo de execução (opt-in) | Leitura offline de etiquetas (preço e código de barras `EAN-13`/`EAN-8`/`UPC-A`), cupons fiscais (inclusive costura multi-trecho `001..N`) e QR Code NFC-e via ML Kit local | O reconhecimento de imagem/texto ocorre no aparelho. O ML Kit também declara diagnósticos técnicos, descritos abaixo. |
 | `BIND_NOTIFICATION_LISTENER_SERVICE` | Especial (estritamente opt-in) | Leitura local de notificações apenas dos apps bancários explicitamente autorizados por você no Cofre | O Cido não envia texto bruto de notificações. Dados reconhecidos ficam no banco cifrado; o diagnóstico local tem regras próprias abaixo. |
 | `RECORD_AUDIO` | Em tempo de execução (opt-in) | O ditado começa ao tocar em **Ditar** no Mercado (com transcrição parcial ao vivo) ou **Falar** no Consultor. O Mercado também permite ditar em sequência enquanto a tela está aberta. O reconhecimento exige suporte local do Android. | O Cido não salva nem envia o áudio. Você pode parar a escuta ou digitar a qualquer momento. |
-| `INTERNET` | Normal | Backups opcionais no Google Drive (`drive.appdata`), IA opcional **BYOK** e comunicações técnicas dos SDKs Google | Drive recebe o `.vault` cifrado. Gemini recebe resumos agregados autorizados e a chave de API para autenticar a chamada. SDKs Google têm o tratamento técnico descrito abaixo. |
+| `INTERNET` | Normal | Backups opcionais no Google Drive (`drive.appdata`) e comunicações técnicas dos SDKs Google | Drive recebe o `.vault` cifrado. O consultor 1.9 é local. SDKs Google têm o tratamento técnico descrito abaixo. |
 | Widget na tela inicial (opcional) | Sistema (`AppWidget`) | Exibe o saldo local do mês e atalhos rápidos de 1 toque (OCR / lançamento manual) | **Não.** Sem uso de rede; mascara automaticamente o saldo quando a ocultação de valores ou o bloqueio biométrico estiver ativo. |
 | Biometria (`BiometricPrompt`) | Sistema | Desbloqueio, alterações sensíveis e autorização opcional de backup manual; substituição de dados pede nova confirmação | **Não.** Autenticação gerenciada integralmente pelo Android. |
 
 O Google ML Kit processa imagens e texto no aparelho. O fornecedor declara métricas técnicas, informações do app/aparelho e identificadores por instalação para diagnóstico e análise de uso. Consulte [dados tratados pelo SDK](https://developers.google.com/ml-kit/android-data-disclosure) e [termos de privacidade](https://developers.google.com/ml-kit/terms#privacy).
 
 - **Drive e autorização:** o Google administra a conta e o consentimento de acesso à pasta do app. O Cido solicita somente `drive.appdata`, sem pedir leitura dos demais arquivos do Drive.
-- **Gemini BYOK:** fica desativado até você habilitar a integração e autorizar o envio de resumos estruturados. Os resumos incluem códigos de consulta e valores agregados em centavos, sem perguntas em texto livre, nomes, CPF, notas ou credenciais bancárias. A chave Gemini é enviada ao próprio provedor por HTTPS para autenticação, e guardada cifrada no aparelho, fora do `.vault`. O tratamento pelo provedor segue seus termos e a modalidade da sua conta.
+- **Consultor local e versões anteriores:** a integração Gemini foi retirada da versão 1.9. Uma chave cifrada de versão anterior não é lida nem utilizada e pode ser removida em Segurança. Versões 1.5–1.8 tinham integração opcional com envio autorizado de resumos numéricos/códigos e da chave de API por HTTPS ao Gemini, sem perguntas livres, nomes, CPF ou credenciais bancárias. Quem ainda usa essas versões deve considerar esse fluxo e os termos do provedor. A chave fica fora do `.vault`.
 - **Voz:** ditado exige reconhecimento local disponível no Android. A leitura seleciona voz que não requer rede; sem voz local, o resultado permanece em texto. O Cido não grava áudio. No Consultor, leitura e escuta são encerradas quando a tela perde atividade.
 
 ### 3. Backup Criptografado (`.vault`) e Google Drive Opcional
@@ -82,7 +82,7 @@ O código-fonte do Cido é auditável sob a licença **Apache License 2.0**. Rel
 - ML Kit processes images/text on-device and declares technical diagnostics, app/device information and installation identifiers sent to Google. See [SDK disclosures](https://developers.google.com/ml-kit/android-data-disclosure) and [privacy terms](https://developers.google.com/ml-kit/terms#privacy).
 - Optional Drive backup uploads password-encrypted `.vault` v2 files, supports legacy v1 restore and requests only `drive.appdata`. Access tokens are held in Cido memory; Google services manage account authorization.
 - Optional manual biometric convenience and unattended scheduling store separately authorized encrypted password copies on this device, outside `.vault`. Keep the master password elsewhere for recovery on another phone or after reinstalling. Revoking either local convenience does not invalidate exported backups.
-- Optional Gemini BYOK sends explicitly authorized numerical/code summaries and the API key needed to authenticate with the provider, using HTTPS. Free-text questions, personal names and financial credentials are excluded. The API key is encrypted locally and excluded from backups.
+- Starting with 1.9, the assistant responds locally without an account or API key. The Gemini integration was removed; old encrypted credentials are not read or used and can be explicitly deleted in Security. Versions 1.5–1.8 offered opt-in Gemini requests with numerical/code summaries and an API key over HTTPS, excluding free-text questions, personal names and financial credentials. This legacy flow remains relevant to users of those versions; its key is excluded from backups.
 - Dictation and spoken reading require local Android support; Cido does not record audio. Bank notification processing is local and opt-in; its encrypted diagnostic log defaults to minimal content, with time-limited optional details.
 - New manual-entry drafts are encrypted locally, outside saved-state Bundles/backups; reopening removes drafts older than seven days. Exported files and third-party service records have separate deletion controls.
 - GitHub reports are public. Use synthetic examples and never include financial data, backups or credentials. There is no automatic report upload.

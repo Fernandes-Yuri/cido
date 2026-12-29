@@ -46,6 +46,8 @@ import br.com.cido.core.vault.provider.DirectoryBackupProvider
 import br.com.cido.di.AppContainer
 import br.com.cido.reporting.OfflinePdfReportRenderer
 import br.com.cido.ui.consultor.buildReportData
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.cancelAndJoin
 import androidx.lifecycle.SavedStateHandle
 import br.com.cido.ui.state.ConsultorViewModel
 import br.com.cido.ui.state.ExtratoViewModel
@@ -102,38 +104,32 @@ class ReleaseAuditTest {
         assertEquals(1_724_434L, simplified(12_000_000L).taxDueCents)
     }
 
-    private class Recorder : ByokHttpTransport {
-        val bodies = mutableListOf<String>()
-        var status = 429
-        override suspend fun postJson(request: ByokHttpRequest): ByokHttpResponse {
-            bodies.add(request.jsonBody)
-            return ByokHttpResponse(status, "{}")
+    @Test fun localAssistantNeedsNoAccountOrKeyEvenWithLegacyConsent() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("cido-byok-prefs", android.content.Context.MODE_PRIVATE)
+        prefs.edit().putBoolean("byok_enabled", true).putBoolean("byok_consented", true).commit()
+        val vm = ConsultorViewModel((context.applicationContext as CidoApplication).container, UiMessageBus())
+        try {
+            val at = LocalDate.of(2026, 12, 10).atTime(12, 0).toInstant(ZoneOffset.ofHours(-3)).toEpochMilli()
+            val localData = universe.copy(transactions = listOf(
+                AssistantTxRef("local-income", 10_000L, TransactionDirection.INCOME, TransactionStatus.CONFIRMED, at,
+                    categoryId = "cat_renda", counterpartyRaw = "Renda fictícia", counterpartyNorm = "renda ficticia"),
+                AssistantTxRef("local-expense", 2_500L, TransactionDirection.EXPENSE, TransactionStatus.CONFIRMED, at,
+                    categoryId = DefaultPfCategories.ALIMENTACAO.id, counterpartyRaw = "Loja fictícia", counterpartyNorm = "loja ficticia"),
+            ))
+            val reply = vm.answerAssistantQuery("Qual meu saldo do mês?", localData, AssistantConversationContext())
+            assertTrue(reply is AssistantReply.Answer)
+            reply as AssistantReply.Answer
+            assertEquals(7_500L, requireNotNull(reply.headlineCents))
+            assertEquals(AssistantReply.DEFAULT_FOOTER, reply.footer)
+        } finally {
+            prefs.edit().clear().commit()
+            vm.viewModelScope.coroutineContext[kotlinx.coroutines.Job]!!.cancelAndJoin()
         }
     }
 
-    private suspend fun query(recorder: Recorder, enabled: Boolean, consent: Boolean, key: String?) =
-        GeminiByokClient(recorder).askOrFallback(
-            "Quanto gastei com CLINICA_FICTICIA_473?",
-            universe, AssistantConversationContext(), OutboundConsentState(enabled, consent), key,
-        )
-
-    @Test fun consentAndFallback() = runBlocking {
-        val recorder = Recorder()
-        query(recorder, false, true, "fixture")
-        query(recorder, true, false, "fixture")
-        query(recorder, true, true, null)
-        assertTrue(recorder.bodies.isEmpty())
-        for (status in listOf(401, 429, 500, 200)) {
-            recorder.status = status
-            assertTrue(query(recorder, true, true, "fixture") is ByokOutcome.FallbackToLocal)
-        }
-        assertEquals(4, recorder.bodies.size)
-    }
-
-    @Test fun summariesOnly() = runBlocking {
-        val recorder = Recorder()
-        query(recorder, true, true, "fixture")
-        assertFalse("Free text in outbound body", recorder.bodies.single().contains("CLINICA_FICTICIA_473"))
+    @Test fun retiredRemoteAssistantClientIsAbsent() {
+        assertTrue(runCatching { Class.forName("br.com.cido.assistant.GeminiByokClient") }.exceptionOrNull() is ClassNotFoundException)
     }
 
     @Test fun singleConfirmation() {

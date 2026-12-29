@@ -5,7 +5,7 @@
     <!-- Optional local voice dictation in Consultor (requested on demand only). -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <!-- Used exclusively after explicit user opt-in for zero-knowledge Google Drive (drive.appdata) backup. -->
+    <!-- Optional encrypted Drive backup and technical communications disclosed by Google SDKs. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature
         android:name="android.hardware.camera"
