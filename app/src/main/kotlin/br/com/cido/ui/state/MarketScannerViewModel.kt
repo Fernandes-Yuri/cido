@@ -57,6 +57,7 @@ class MarketScannerViewModel(
 ) : ViewModel() {
     private val dbGen = container.databaseGeneration
     val paymentReview by lazy { PaymentReviewController(container, viewModelScope) }
+    val marketForm by lazy { MarketDraftController(container, viewModelScope) }
 
     val marketPageName: StateFlow<String> = savedStateHandle.getStateFlow(
         KEY_MARKET_PAGE,
@@ -128,8 +129,8 @@ class MarketScannerViewModel(
         purchaseEditor().undo(removed)
     }
 
-    suspend fun addDraftItem(sessionId: String, edit: PurchaseEdit): String = withDatabaseAccess(container) {
-        purchaseEditor().addDraft(sessionId, edit)
+    suspend fun addDraftItem(sessionId: String, edit: PurchaseEdit, itemId: String? = null): String = withDatabaseAccess(container) {
+        purchaseEditor().addDraft(sessionId, edit, itemId)
     }
 
     suspend fun editDraftItem(item: ShoppingSessionItemEntity, edit: PurchaseEdit) = withDatabaseAccess(container) {
@@ -255,6 +256,7 @@ class MarketScannerViewModel(
         nameEdited: Boolean = false,
         eanGtin: String? = null,
         storeInternalCode: String? = null,
+        itemId: String = EntityId.newUuidV4(),
     ): String = withDatabaseAccess(container) {
         require(unitPriceCents > 0L) { "unitPriceCents must be positive" }
         require(quantityMilli > 0L) { "quantityMilli must be positive" }
@@ -276,7 +278,7 @@ class MarketScannerViewModel(
         val measure = resolvedIdentity.measureSignature
         val now = container.clockProvider.nowEpochMs()
         val item = ShoppingSessionItemEntity(
-            id = EntityId.newUuidV4(),
+            id = itemId,
             sessionId = sessionId,
             label = cleanLabel,
             unitPriceCents = unitPriceCents,
@@ -301,6 +303,11 @@ class MarketScannerViewModel(
         container.database.withTransaction {
             val session = requireNotNull(dao.current())
             check(session.id == sessionId)
+            val existingItem = dao.getItemById(itemId)
+            if (existingItem != null) {
+                require(existingItem.sessionId == sessionId) { "O item já pertence a outra compra." }
+                return@withTransaction
+            }
             val key = item.canonicalProductKey.ifBlank { "manual:" + item.id }
             val catalogDao = container.database.catalogDao()
             val existingByEan = validatedEanGtin?.let { catalogDao.findByEanGtin(it) }

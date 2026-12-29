@@ -421,6 +421,9 @@ data class ShoppingHistoryRow(
 
 @Dao
 interface ShoppingSessionDao {
+    @Query("SELECT * FROM shopping_session_items WHERE id = :id LIMIT 1")
+    suspend fun getItemById(id: String): ShoppingSessionItemEntity?
+
     @Query("SELECT * FROM shopping_sessions WHERE status = 'CANCELLED' ORDER BY finished_at DESC LIMIT 1")
     fun lastCancelled(): Flow<ShoppingSessionEntity?>
 

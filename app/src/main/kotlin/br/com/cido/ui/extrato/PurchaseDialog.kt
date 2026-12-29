@@ -15,6 +15,7 @@ import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.price.FreshProduceCatalog
 import br.com.cido.core.domain.price.ProductIdentityParser
 import br.com.cido.core.domain.price.ProductNameConfidence
+import br.com.cido.ui.state.PurchaseItemDraft
 import br.com.cido.core.domain.receipt.ParsedFullReceipt
 import br.com.cido.core.domain.receipt.StitchWarning
 import java.math.BigDecimal
@@ -235,14 +236,24 @@ internal fun ItemEditor(
     item: ShoppingSessionItemEntity?, busy: Boolean, error: Boolean, reconciled: Boolean, deletable: Boolean,
     close: () -> Unit, change: (PurchaseEdit?) -> Unit,
 ) {
-    var title by remember { mutableStateOf(item?.label.orEmpty()) }
-    var brand by remember { mutableStateOf(item?.brandRaw.orEmpty()) }
-    var qty by remember { mutableStateOf(decimal(item?.quantityMilli ?: 1000L, 3)) }
-    var price by remember { mutableStateOf(item?.let { decimal(it.unitPriceCents, 2) }.orEmpty()) }
-    var kind by remember { mutableStateOf(item?.priceKind?.takeIf { it in modes } ?: "REGULAR") }
-    var kg by remember { mutableStateOf(item?.isPerKg == true) }
-    var program by remember { mutableStateOf(item?.programName.orEmpty()) }
-    var minimum by remember { mutableStateOf(decimal(maxOf(2000L, item?.minQtyMilli ?: 0L), 3)) }
+    var draft by remember(item?.id) { mutableStateOf(PurchaseItemDraft.from(item)) }
+    ControlledItemEditor(item, busy, error, reconciled, deletable, draft, { draft = it }, close, change)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ControlledItemEditor(
+    item: ShoppingSessionItemEntity?, busy: Boolean, error: Boolean, reconciled: Boolean, deletable: Boolean,
+    draft: PurchaseItemDraft, update: (PurchaseItemDraft) -> Unit, close: () -> Unit, change: (PurchaseEdit?) -> Unit,
+) {
+    val title = draft.title
+    val brand = draft.brand
+    val qty = draft.quantity
+    val price = draft.price
+    val kind = draft.kind
+    val kg = draft.perKg
+    val program = draft.program
+    val minimum = draft.minimum
     var deleting by remember { mutableStateOf(false) }
     val amount = PtBrNormalizer.parsePositiveMoneyCents(price)
     val units = milli(qty)
@@ -251,7 +262,11 @@ internal fun ItemEditor(
     AlertDialog(onDismissRequest = ::cancel, title = { Text(if (item == null) "Adicionar item" else "Editar item") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("Produto") })
+                if (busy) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Salvando item...")
+                }
+                OutlinedTextField(title, { update(draft.copy(title = it)) }, label = { Text("Produto") })
                 val produceSuggestions = remember(title) {
                     if (title.length >= 2) {
                         FreshProduceCatalog.suggest(title, limit = 4)
@@ -268,24 +283,23 @@ internal fun ItemEditor(
                         produceSuggestions.forEach { suggestion ->
                             SuggestionChip(
                                 onClick = {
-                                    title = suggestion.displayName
-                                    if (suggestion.defaultPerKg) kg = true
+                                    update(draft.copy(title = suggestion.displayName, perKg = kg || suggestion.defaultPerKg))
                                 },
                                 label = { Text(suggestion.displayName) },
                             )
                         }
                     }
                 }
-                OutlinedTextField(brand, { brand = it }, label = { Text("Marca (opcional)") })
-                OutlinedTextField(qty, { qty = it }, label = { Text(if (kg) "Peso em kg" else "Quantidade") })
-                Row { Checkbox(kg, { kg = it }); Text("Preço por quilo", Modifier.padding(top = 12.dp)) }
-                OutlinedTextField(price, { price = it }, label = { Text(if (kg) "Preço por kg (R$)" else "Preço unitário (R$)") })
+                OutlinedTextField(brand, { update(draft.copy(brand = it)) }, label = { Text("Marca (opcional)") })
+                OutlinedTextField(qty, { update(draft.copy(quantity = it)) }, label = { Text(if (kg) "Peso em kg" else "Quantidade") })
+                Row { Checkbox(kg, { update(draft.copy(perKg = it)) }); Text("Preço por quilo", Modifier.padding(top = 12.dp)) }
+                OutlinedTextField(price, { update(draft.copy(price = it)) }, label = { Text(if (kg) "Preço por kg (R$)" else "Preço unitário (R$)") })
                 modes.forEach { (key, name) ->
-                    FilterChip(kind == key, { kind = key }, { Text(name) })
+                    FilterChip(kind == key, { update(draft.copy(kind = key)) }, { Text(name) })
                 }
-                if (kind == "WHOLESALE") OutlinedTextField(minimum, { minimum = it }, label = { Text("Mínimo") })
+                if (kind == "WHOLESALE") OutlinedTextField(minimum, { update(draft.copy(minimum = it)) }, label = { Text("Mínimo") })
                 if (kind == "CLUB" || kind == "STORE_CARD") {
-                    OutlinedTextField(program, { program = it }, label = { Text("Programa") })
+                    OutlinedTextField(program, { update(draft.copy(program = it)) }, label = { Text("Programa") })
                 }
                 if (reconciled) Text("Ao alterar os itens, confira a nota novamente. O valor será a soma dos itens.")
                 if (item != null && deletable) {

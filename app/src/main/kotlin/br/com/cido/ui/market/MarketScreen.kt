@@ -34,7 +34,8 @@ import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.price.*
 import br.com.cido.ui.cofre.LocalTour
 import br.com.cido.ui.consultor.MarketSubTab
-import br.com.cido.ui.extrato.ItemEditor
+import br.com.cido.ui.extrato.ControlledItemEditor
+import br.com.cido.ui.state.PurchaseItemDraft
 import br.com.cido.ui.ocr.ShoppingCartDialog
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.cido.ui.state.MarketScannerViewModel
@@ -75,15 +76,29 @@ internal fun MarketScreen(
         parseMarketPreferences(profile.marketPreferencesJson)
     }
     val plan = remember(session?.plannedItemsJson) { parsePlan(session?.plannedItemsJson ?: "[]") }
-    var draft by remember { mutableStateOf("") }
+    val form = viewModel.marketForm
+    val formState by form.state.collectAsStateWithLifecycle()
+    val formDraft = formState.draft
+    val draft = if (page == Page.PLAN) formDraft.planText else formDraft.cartText
+    val busy = formState.loading || formState.busy || formState.needsReview || formState.inaccessible
+    val manual = formDraft.editorOpen && formDraft.editorKey == "new"
+    val editor = if (formDraft.editorOpen) cart.firstOrNull { it.id == formDraft.editorKey } else null
+    fun updateDraft(transform: (br.com.cido.ui.state.MarketFormDraft) -> br.com.cido.ui.state.MarketFormDraft) {
+        form.update(transform(form.state.value.draft))
+    }
+    fun write(text: String) { updateDraft { if (page == Page.PLAN) it.copy(planText = text) else it.copy(cartText = text) } }
+    fun openEditor(row: ShoppingSessionItemEntity?) {
+        val key = row?.id ?: "new"
+        updateDraft { it.copy(editorOpen = true, editorKey = key,
+            editor = if (it.editorKey == key) it.editor else PurchaseItemDraft.from(row)) }
+    }
+    fun closeEditor() { updateDraft { it.copy(editorOpen = false) } }
+    fun completeEditor() { updateDraft { it.copy(editorOpen = false, editorKey = null, editor = PurchaseItemDraft()) } }
     var feedback by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
     var question by remember { mutableStateOf<SpokenItem?>(null) }
-    var editor by remember { mutableStateOf<ShoppingSessionItemEntity?>(null) }
-    var manual by remember { mutableStateOf(false) }
     var editError by remember { mutableStateOf(false) }
     var nickname by remember { mutableStateOf<ShoppingSessionItemEntity?>(null) }
-    var budget by remember { mutableStateOf(false) }
+    var budget by rememberSaveable { mutableStateOf(false) }
     var confirmCancel by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(PriceHistoryContext()) }
     var removed by remember { mutableStateOf<RemovedItem?>(null) }
@@ -102,17 +117,13 @@ internal fun MarketScreen(
 
     fun change(action: suspend () -> Unit) {
         if (busy) return
-        busy = true
-        scope.launch {
-            try {
-                action()
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (_: Exception) {
+        form.run {
+            try { action()
+            } catch (cancel: CancellationException) { throw cancel
+            } catch (error: Exception) {
                 editError = true
-                feedback = "Não consegui salvar. Confira a compra e tente novamente."
-            } finally {
-                busy = false
+                feedback = "Não consegui confirmar a operação. Confira a compra."
+                throw error
             }
         }
     }
@@ -123,12 +134,13 @@ internal fun MarketScreen(
     }
     fun savePlan(next: List<Planned>) = change {
         viewModel.planPurchase(session?.id ?: viewModel.getOrCreateOpenShoppingSession(), next.encode())
-        draft = ""
+        write("")
         feedback = "Lista atualizada"
     }
     fun remove(row: ShoppingSessionItemEntity) = change {
         removed = viewModel.removeDraftItem(row)
         added = null
+        write("")
         feedback = "Removido · " + row.label
     }
     fun add(item: SpokenItem) = change {
@@ -139,9 +151,10 @@ internal fun MarketScreen(
             sessionId = session?.id ?: viewModel.getOrCreateOpenShoppingSession(), label = product,
             unitPriceCents = item.cents, quantityMilli = item.quantity, priceKind = item.kind,
             identity = ProductIdentityParser.parse(product, isPerKgHint = item.perKg),
+            itemId = form.state.value.draft.operationId,
         )
         removed = null
-        draft = ""
+        write("")
         feedback = "Anotado no cupom"
         if (prefs.vibrate) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         if (prefs.sound) view.playSoundEffect(SoundEffectConstants.CLICK)
@@ -175,6 +188,7 @@ internal fun MarketScreen(
                     viewModel.editDraftItem(row, PurchaseEdit(row.label, row.brandRaw,
                         cmd.quantity ?: row.quantityMilli, cmd.price ?: row.unitPriceCents, row.priceKind,
                         row.programName, row.isPerKg, row.minQtyMilli))
+                    write("")
                     feedback = row.label + " atualizado"
                 }
             }
@@ -191,7 +205,7 @@ internal fun MarketScreen(
             }
             null -> return reject("Informe um produto e o preço. Para várias unidades, diga “cada” ou “no total”.")
         }
-        if (cmd !is MarketCommand.Add) draft = ""
+        if (cmd == MarketCommand.Subtotal || cmd is MarketCommand.Remaining) write("")
         return true
     }
 
@@ -212,7 +226,12 @@ internal fun MarketScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TextButton({ leave() }) { Text("‹ Voltar") }
                 Text("Mercado", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton({ budget = true }) { Text("Limite") }
+                TextButton({
+                    if (form.state.value.draft.budgetText.isEmpty() && limit != null) updateDraft {
+                        it.copy(budgetText = BigDecimal.valueOf(limit, 2).toPlainString().replace('.', ','))
+                    }
+                    budget = true
+                }, enabled = !busy) { Text("Limite") }
             }
             Column(Modifier.fillMaxWidth().background(Brush.linearGradient(style.heroColors), RoundedCornerShape(20.dp))
                 .padding(horizontal = 18.dp, vertical = 12.dp)) {
@@ -232,9 +251,19 @@ internal fun MarketScreen(
                         tour.advance("")
                         scope.launch { list.scrollToItem(0) }
                         viewModel.setMarketPageName(tab.name)
-                        draft = ""
                         feedback = ""
                     }, label = { Text(tab.label) })
+                }
+            }
+            if (formState.loading || formState.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (formState.busy) Text("Salvando alteração na compra...", style = MaterialTheme.typography.labelSmall)
+            else if (!formState.loading) Text(if (formState.persisted) "Entrada protegida neste aparelho por até 7 dias." else "Protegendo entrada neste aparelho...",
+                style = MaterialTheme.typography.labelSmall)
+            formState.message?.let { Text(it, style = MaterialTheme.typography.labelMedium) }
+            if (formState.needsReview || formState.inaccessible) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (formState.needsReview) TextButton(onClick = form::acknowledge) { Text("Conferi a compra") }
+                    TextButton(onClick = form::discard) { Text("Descartar entrada") }
                 }
             }
             LazyColumn(Modifier.weight(1f).testTag("market-list"), state = list, verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -242,7 +271,7 @@ internal fun MarketScreen(
                 if (page != Page.MORE) {
                     item(key = "input-" + page.name) {
                         MarketInput(planning, blocked || list.firstVisibleItemIndex != 0, busy, draft,
-                            { draft = it }, ::submit, { feedback = it }, { manual = true; editError = false })
+                            { write(it) }, ::submit, { feedback = it }, { openEditor(null); editError = false })
                     }
                 }
                 if (feedback.isNotEmpty() || (page == Page.CART && (added != null || removed != null))) item {
@@ -281,7 +310,7 @@ internal fun MarketScreen(
                                             "Sigla nova neste mercado — toque para nomear para próximas compras",
                                             style = MaterialTheme.typography.labelMedium,
                                             color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.clickable { editor = row; editError = false },
+                                            modifier = Modifier.clickable { openEditor(row); editError = false },
                                         )
                                     }
                                     Text(formatQuantity(row.quantityMilli, row.isPerKg) + " × " + money(row.unitPriceCents) +
@@ -295,7 +324,7 @@ internal fun MarketScreen(
                                     Text(listOfNotNull(kind, row.brandRaw, row.programName).joinToString(" · "),
                                         style = MaterialTheme.typography.labelMedium)
                                     FlowRow {
-                                        TextButton({ editor = row; editError = false }) { Text("Editar") }
+                                        TextButton({ openEditor(row); editError = false }) { Text("Editar") }
                                         TextButton({ nickname = row }) { Text("Apelido") }
                                         TextButton({ remove(row) }, enabled = !busy) { Text("Remover") }
                                     }
@@ -370,10 +399,10 @@ internal fun MarketScreen(
             dismissButton = { TextButton({ question = null; add(pending.resolved(PriceBasis.LOT)) }) { Text("Total do lote") } })
     }
     if (budget) {
-        var amount by remember { mutableStateOf(limit?.let { BigDecimal.valueOf(it, 2).toPlainString().replace('.', ',') }.orEmpty()) }
+        val amount = formDraft.budgetText
         val parsed = MarketSpeech.money(amount)
         AlertDialog(onDismissRequest = { budget = false }, title = { Text("Limite da compra") },
-            text = { OutlinedTextField(amount, { amount = it }, label = { Text("Quanto quer gastar (R$)?") }) },
+            text = { OutlinedTextField(amount, { next -> updateDraft { it.copy(budgetText = next) } }, label = { Text("Quanto quer gastar (R$)?") }) },
             confirmButton = { TextButton({
                 change {
                     viewModel.setPurchaseBudget(session?.id ?: viewModel.getOrCreateOpenShoppingSession(), parsed)
@@ -385,27 +414,34 @@ internal fun MarketScreen(
                 budget = false
             }) { Text(if (limit != null) "Remover limite" else "Voltar") } })
     }
-    if (manual) {
-        ItemEditor(null, busy, editError, false, false, { manual = false }) { edit ->
+    if (manual && !formState.needsReview && !formState.inaccessible) {
+        ControlledItemEditor(null, busy, editError, false, false, formDraft.editor,
+            { next -> updateDraft { it.copy(editor = next) } }, ::closeEditor) { edit ->
             if (edit != null) change {
-                added = viewModel.addDraftItem(session?.id ?: viewModel.getOrCreateOpenShoppingSession(), edit)
-                manual = false
-                draft = ""
+                added = viewModel.addDraftItem(session?.id ?: viewModel.getOrCreateOpenShoppingSession(), edit,
+                    itemId = form.state.value.draft.operationId)
+                completeEditor()
+                write("")
                 removed = null
                 feedback = "Anotado no cupom"
-                list.scrollToItem(0)
             }
         }
     }
-    editor?.let { row ->
-        ItemEditor(row, busy, editError, false, false, { editor = null }) { edit ->
+    editor?.takeUnless { formState.needsReview || formState.inaccessible }?.let { row ->
+        ControlledItemEditor(row, busy, editError, false, false, formDraft.editor,
+            { next -> updateDraft { it.copy(editor = next) } }, ::closeEditor) { edit ->
             if (edit != null) change {
                 viewModel.editDraftItem(row, edit)
-                editor = null
+                completeEditor()
                 feedback = "Item atualizado"
                 added = null
             }
         }
+    }
+    if (formDraft.editorOpen && formDraft.editorKey != "new" && editor == null && !formState.loading && !formState.needsReview && !formState.inaccessible) {
+        AlertDialog(onDismissRequest = ::closeEditor, title = { Text("Confira o item") },
+            text = { Text("Este item não está disponível na compra atual. O texto do rascunho foi mantido neste aparelho.") },
+            confirmButton = { TextButton(onClick = ::closeEditor) { Text("Voltar à compra") } })
     }
     nickname?.let { row ->
         val previous = prefs.aliases.entries.firstOrNull { it.value == row.label }?.key.orEmpty()
@@ -433,7 +469,6 @@ internal fun MarketScreen(
                     viewModel.cancelShoppingSession(session.id)
                     confirmCancel = false
                     viewModel.setMarketPageName(Page.CART.name)
-                    list.scrollToItem(0)
                     removed = null
                     added = null
                     feedback = ""

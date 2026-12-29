@@ -198,8 +198,14 @@ class PurchaseEditor(
         dao.updateTotal(session.id, sum(session.id))
     }
 
-    suspend fun addDraft(id: String, edit: PurchaseEdit): String = db.withTransaction {
-        val row = save(draft(id), null, edit)
+    suspend fun addDraft(id: String, edit: PurchaseEdit, itemId: String? = null): String = db.withTransaction {
+        val session = draft(id)
+        val existing = itemId?.let { dao.getItemById(it) }
+        if (existing != null) {
+            require(existing.sessionId == id) { "O item já pertence a outra compra." }
+            return@withTransaction existing.id
+        }
+        val row = save(session, null, edit, requestedItemId = itemId)
         dao.updateTotal(id, sum(id))
         row.id
     }
@@ -416,12 +422,13 @@ class PurchaseEditor(
 
     private suspend fun save(
         session: ShoppingSessionEntity, old: ShoppingSessionItemEntity?, edit: PurchaseEdit, fromReceipt: Boolean = false,
+        requestedItemId: String? = null,
     ): ShoppingSessionItemEntity {
         require(edit.title.isNotBlank() && edit.price > 0L && edit.quantity > 0L)
         val now = System.currentTimeMillis()
         val identity = ProductIdentityParser.parse(edit.title, edit.brand, isPerKgHint = edit.perKg)
         val m = identity.measureSignature
-        val id = old?.id ?: EntityId.newUuidV4()
+        val id = old?.id ?: requestedItemId ?: EntityId.newUuidV4()
         val key = identity.canonicalProductKey.ifBlank { "manual:$id" }
         val verified = !fromReceipt && (old == null || old.label != edit.title || old.brandRaw != edit.brand)
         val effectiveEan = edit.eanGtin ?: old?.eanGtin
