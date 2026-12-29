@@ -2,7 +2,7 @@
 
 Aplicativo Android nativo de **Finanças Pessoais com dados locais (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, conta própria ou backend financeiro do desenvolvedor.
 
-> **Status:** `Cido 1.9` publicado em **teste aberto na Google Play** (Brasil, 13+): [página na loja](https://play.google.com/store/apps/details?id=br.com.cido) · [adesão pela web](https://play.google.com/apps/testing/br.com.cido).
+> **Status:** em validação na versão `1.9`. Publicada em **teste aberto na Google Play** (Brasil, 13+): [página na loja](https://play.google.com/store/apps/details?id=br.com.cido) · [adesão pela web](https://play.google.com/apps/testing/br.com.cido).
 
 ## Princípios
 
