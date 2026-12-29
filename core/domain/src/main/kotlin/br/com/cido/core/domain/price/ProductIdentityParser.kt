@@ -11,6 +11,8 @@ import java.util.Locale
  * Uses exact integer scaling (`mcg`, `mg`, `µL`, `UI`) with zero floating-point math.
  */
 object ProductIdentityParser {
+    private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9\\s]")
+    private val WHITESPACE_REGEX = Regex("\\s+")
     private val PHARMA_CONTEXT_REGEX = Regex(
         "\\b(?:dipirona|paracetamol|ibuprofeno|amoxicilina|azitromicina|losartana|omeprazol|pantoprazol|" +
             "loratadina|cetirizina|nimesulida|cefalexina|metformina|sinvastatina|atenolol|vitamina|" +
@@ -122,6 +124,7 @@ object ProductIdentityParser {
         explicitBrand: String? = null,
         knownUserBrands: Set<String> = emptySet(),
         isPerKgHint: Boolean = false,
+        preparedBrands: BrazilianBrandLexicon.PreparedBrands? = null,
     ): ParsedProductIdentity {
         val trimmedLabel = rawLabel.trim()
         val normalizedRaw = PtBrNormalizer.stripAccents(trimmedLabel)
@@ -241,13 +244,13 @@ object ProductIdentityParser {
         // 7. Extract multi-word critical qualifiers BEFORE stripping brand/stopwords
         val qualifiers = linkedSetOf<String>()
         var qualifierSource = working
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(NON_ALPHANUMERIC_REGEX, " ")
+            .replace(WHITESPACE_REGEX, " ")
             .trim()
         for ((regex, canonicalQualifier) in MULTI_WORD_QUALIFIERS) {
             if (regex.containsMatchIn(qualifierSource)) {
                 qualifiers.add(canonicalQualifier)
-                qualifierSource = regex.replace(qualifierSource, " ").replace(Regex("\\s+"), " ").trim()
+                qualifierSource = regex.replace(qualifierSource, " ").replace(WHITESPACE_REGEX, " ").trim()
             }
         }
 
@@ -263,7 +266,8 @@ object ProductIdentityParser {
             brandNorm = normalizedExplicitBrand
             qualifierSource = removeWholePhrase(qualifierSource, normalizedExplicitBrand)
         } else {
-            val found = BrazilianBrandLexicon.findBrandInNormalizedText(qualifierSource, knownUserBrands)
+            val found = if (preparedBrands == null) BrazilianBrandLexicon.findBrandInNormalizedText(qualifierSource, knownUserBrands)
+                else BrazilianBrandLexicon.findBrandInNormalizedText(qualifierSource, preparedBrands)
             if (found != null) {
                 brandNorm = found.normalizedBrand
                 brandRaw = found.rawSpan.split(' ')
@@ -354,7 +358,7 @@ object ProductIdentityParser {
         if (text.isBlank() || phrase.isBlank()) return text
         val escaped = Regex.escape(phrase)
         return text.replace(Regex("(?<![a-z0-9])$escaped(?![a-z0-9])"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(WHITESPACE_REGEX, " ")
             .trim()
     }
 }

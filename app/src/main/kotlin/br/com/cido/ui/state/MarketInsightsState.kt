@@ -4,6 +4,7 @@ import br.com.cido.core.domain.normalize.PtBrNormalizer
 import br.com.cido.core.domain.price.MarketIntelligenceEngine
 import br.com.cido.core.domain.price.PersonalInflationReport
 import br.com.cido.core.domain.price.PriceComparisonWindow
+import br.com.cido.core.domain.price.ProductIdentityCache
 import br.com.cido.core.domain.price.ProductPriceHistoryMatcher
 import br.com.cido.core.domain.price.ProductPriceSummary
 import br.com.cido.core.domain.price.ProductStoreRanking
@@ -70,15 +71,16 @@ class MarketInsightsProcessor(private val dispatcher: CoroutineDispatcher) {
         withContext(dispatcher) {
             val job = currentCoroutineContext()
             val check = { job.ensureActive() }
+            val identities = ProductIdentityCache(history.knownUserBrands)
             val summaries = ProductPriceHistoryMatcher.buildRecentSummaries(history.history, filters.priceWindow,
-                history.aliases, history.knownUserBrands, checkCancellation = check)
+                history.aliases, history.knownUserBrands, identities = identities, checkCancellation = check)
             val rankings = MarketIntelligenceEngine.compareStoresByProduct(history.history, history.aliases,
                 history.knownUserBrands, sinceEpochMs = filters.storeWindowDays?.cutoff(nowEpochMs) ?: 0L,
-                nowEpochMs = nowEpochMs, checkCancellation = check)
+                nowEpochMs = nowEpochMs, identities = identities, checkCancellation = check)
             val leaderboard = MarketIntelligenceEngine.buildStoreLeaderboard(rankings, check)
             val inflation = MarketIntelligenceEngine.computePersonalInflationRadar(history.history, history.aliases,
                 windowDays = filters.inflationWindowDays, nowEpochMs = nowEpochMs,
-                knownUserBrands = history.knownUserBrands, checkCancellation = check)
+                knownUserBrands = history.knownUserBrands, identities = identities, checkCancellation = check)
             check()
             MarketInsightsState(filters = filters, priceSummaries = summaries, storeRankings = rankings,
                 leaderboard = leaderboard, inflation = inflation)

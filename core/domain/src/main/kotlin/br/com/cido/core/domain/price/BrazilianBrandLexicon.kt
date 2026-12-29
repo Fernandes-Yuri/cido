@@ -10,6 +10,8 @@ import java.util.Locale
  * learned from the user's own SQLCipher database.
  */
 object BrazilianBrandLexicon {
+    private val NON_ALPHANUMERIC_REGEX = Regex("[^a-z0-9\\s]")
+    private val WHITESPACE_REGEX = Regex("\\s+")
     private val BUILT_IN_BRANDS: Set<String> = setOf(
         // Multi-word brands
         "tio joao", "tres coracoes", "neo quimica", "coca cola", "oral b", "sao braz",
@@ -112,8 +114,8 @@ object BrazilianBrandLexicon {
     fun normalizeBrand(raw: String): String {
         val cleaned = PtBrNormalizer.stripAccents(raw)
             .lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9\\s]"), " ")
-            .replace(Regex("\\s+"), " ")
+            .replace(NON_ALPHANUMERIC_REGEX, " ")
+            .replace(WHITESPACE_REGEX, " ")
             .trim()
         return cleaned
     }
@@ -125,25 +127,27 @@ object BrazilianBrandLexicon {
      * brand/product context so phrases like `"pao do dia"` or `"azeite extra virgem"` never
      * produce false-positive brand matches.
      */
+    class PreparedBrands internal constructor(internal val candidates: List<String>)
+
+    private val normalizedBuiltIns: Set<String> by lazy {
+        BUILT_IN_BRANDS.asSequence().map(::normalizeBrand).filter { it.length >= 2 }.toSet()
+    }
+    private val defaultBrands: PreparedBrands by lazy { prepareBrands(emptySet()) }
+
+    fun prepareBrands(knownUserBrands: Set<String>): PreparedBrands {
+        val learned = knownUserBrands.asSequence().map(::normalizeBrand).filter { it.length >= 2 }.toSet()
+        return PreparedBrands((normalizedBuiltIns + learned).sortedByDescending { it.length })
+    }
+
     fun findBrandInNormalizedText(
         normalizedText: String,
         knownUserBrands: Set<String> = emptySet(),
-    ): BrandMatch? {
+    ): BrandMatch? = findBrandInNormalizedText(normalizedText,
+        if (knownUserBrands.isEmpty()) defaultBrands else prepareBrands(knownUserBrands))
+
+    fun findBrandInNormalizedText(normalizedText: String, brands: PreparedBrands): BrandMatch? {
         if (normalizedText.isBlank()) return null
-
-        val normalizedUserBrands = knownUserBrands
-            .asSequence()
-            .map(::normalizeBrand)
-            .filter { it.length >= 2 }
-            .toSet()
-
-        val candidates = (BUILT_IN_BRANDS + normalizedUserBrands)
-            .asSequence()
-            .map(::normalizeBrand)
-            .filter { it.length >= 2 }
-            .distinct()
-            .sortedByDescending { it.length }
-
+        val candidates = brands.candidates
         val tokens = normalizedText.split(' ').filter { it.isNotEmpty() }
 
         for (brand in candidates) {

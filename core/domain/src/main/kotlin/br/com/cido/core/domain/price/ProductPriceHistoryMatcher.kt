@@ -27,6 +27,7 @@ object ProductPriceHistoryMatcher {
         knownUserBrands: Set<String> = emptySet(),
         tier: PricingTier = PricingTier.RETAIL,
         minQtyMilli: Long = 1000L,
+        identities: ProductIdentityLookup = ProductIdentityCache(knownUserBrands),
         checkCancellation: () -> Unit = {},
     ): PriceComparisonResult {
         if (currentPriceCents <= 0L || history.isEmpty()) {
@@ -50,13 +51,8 @@ object ProductPriceHistoryMatcher {
                 continue
             }
 
-            // Re-parse historical label so critical qualifiers and tokens are always checked strictly.
-            val historicalIdentity = ProductIdentityParser.parse(
-                rawLabel = entry.label,
-                explicitBrand = entry.brandRaw,
-                knownUserBrands = knownUserBrands,
-                isPerKgHint = entry.measureSignature.isPerKg,
-            )
+            // Resolve by label/brand/weight so critical qualifiers and tokens remain strict, even for an equal canonical key.
+            val historicalIdentity = identities.parse(entry)
 
             // Hard Gate 3: critical qualifiers must match exactly (e.g., integral != desnatado, zero_lactose != regular).
             if (current.criticalQualifiers != historicalIdentity.criticalQualifiers) {
@@ -114,6 +110,7 @@ object ProductPriceHistoryMatcher {
         aliases: List<ProductAliasRule> = emptyList(),
         knownUserBrands: Set<String> = emptySet(),
         limit: Int = 20,
+        identities: ProductIdentityLookup = ProductIdentityCache(knownUserBrands),
         checkCancellation: () -> Unit = {},
     ): List<ProductPriceSummary> {
         if (history.isEmpty() || limit <= 0) return emptyList()
@@ -131,12 +128,7 @@ object ProductPriceHistoryMatcher {
                 val canonicalKey = key.first
                 val latest = items.first()
                 val earlier = items.drop(1) + sortedDesc.filter { it.canonicalProductKey != canonicalKey }
-                val latestIdentity = ProductIdentityParser.parse(
-                    rawLabel = latest.label,
-                    explicitBrand = latest.brandRaw,
-                    knownUserBrands = knownUserBrands,
-                    isPerKgHint = latest.measureSignature.isPerKg,
-                )
+                val latestIdentity = identities.parse(latest)
                 val comparison = compare(
                     current = latestIdentity,
                     tier = latest.tier,
@@ -147,6 +139,7 @@ object ProductPriceHistoryMatcher {
                     window = window,
                     aliases = aliases,
                     knownUserBrands = knownUserBrands,
+                    identities = identities,
                     checkCancellation = checkCancellation,
                 )
                 ProductPriceSummary(
