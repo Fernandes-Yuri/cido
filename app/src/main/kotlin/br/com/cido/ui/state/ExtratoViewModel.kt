@@ -1,5 +1,6 @@
 package br.com.cido.ui.state
 
+import androidx.room.withTransaction
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -60,6 +61,20 @@ class ExtratoViewModel(
                 "Pagamento conciliado. Itens e origens preservados; apenas uma despesa permanece no saldo."
             }
         }
+    }
+
+    private var editorEntry: Pair<String, ManualEntryController>? = null
+    fun transactionEditor(id: String): ManualEntryController {
+        editorEntry?.takeIf { it.first == id && !it.second.state.value.completed }?.let { return it.second }
+        editorEntry?.second?.close()
+        return ManualEntryController(container, messageBus, viewModelScope, editingId = id,
+            updateExisting = { current, draft ->
+                updateTransaction(current, requireNotNull(PtBrNormalizer.parsePositiveMoneyCents(draft.amountText)),
+                    TransactionDirection.valueOf(draft.direction), draft.occurredAtMs, draft.counterparty,
+                    requireNotNull(draft.categoryId), draft.subcategoryId, draft.notes, draft.createRule,
+                    requireNotNull(draft.accountId), TaxDeductibleKind.fromStored(draft.taxKind), draft.taxIdText, draft.beneficiaryText)
+            }, deleteExisting = { deleteTransaction(it) }).also { editorEntry = id to it }
+
     }
 
 
@@ -215,32 +230,35 @@ class ExtratoViewModel(
         val removedDeductionByDirection =
             transaction.taxDeductibleKind != null && direction != TransactionDirection.EXPENSE
         val cleanTaxId = BrazilianTaxIdValidator.sanitizeIfValid(providerTaxId)
-        container.database.transactionDao().updateDetails(
-            id = transaction.id,
-            accountId = accountId,
-            amountCents = amountCents,
-            direction = direction.name,
-            occurredAtEpochMs = occurredAtEpochMs,
-            counterpartyRaw = cleanCounterparty,
-            counterpartyNorm = counterpartyNorm,
-            categoryId = categoryId,
-            subcategoryId = subcategoryId,
-            notes = notes?.trim()?.takeIf { it.isNotEmpty() },
-            explanationJson = explanationJson,
-            updatedAt = now,
-            taxDeductibleKind = effectiveTaxKind?.name,
-            providerTaxId = cleanTaxId,
-            taxBeneficiaryName = effectiveBeneficiary,
-        )
-        if (createLearnedRule && counterpartyNorm.isNotBlank()) {
-            container.repository.recordLearnedRule(
-                pattern = counterpartyNorm,
+        container.database.withTransaction {
+            require(container.database.accountDao().getById(accountId)?.isArchived == false) { "Esta conta não está ativa. Escolha outra conta ou cartão." }
+            container.database.transactionDao().updateDetails(
+                id = transaction.id,
+                accountId = accountId,
+                amountCents = amountCents,
+                direction = direction.name,
+                occurredAtEpochMs = occurredAtEpochMs,
+                counterpartyRaw = cleanCounterparty,
+                counterpartyNorm = counterpartyNorm,
                 categoryId = categoryId,
                 subcategoryId = subcategoryId,
-                source = RuleSource.USER,
-                priority = 100,
-                nowEpochMs = now,
+                notes = notes?.trim()?.takeIf { it.isNotEmpty() },
+                explanationJson = explanationJson,
+                updatedAt = now,
+                taxDeductibleKind = effectiveTaxKind?.name,
+                providerTaxId = cleanTaxId,
+                taxBeneficiaryName = effectiveBeneficiary,
             )
+            if (createLearnedRule && counterpartyNorm.isNotBlank()) {
+                container.repository.recordLearnedRule(
+                    pattern = counterpartyNorm,
+                    categoryId = categoryId,
+                    subcategoryId = subcategoryId,
+                    source = RuleSource.USER,
+                    priority = 100,
+                    nowEpochMs = now,
+                )
+            }
         }
         messageBus.showMessage(
             when {
@@ -254,13 +272,13 @@ class ExtratoViewModel(
                     "Lançamento atualizado."
             },
         )
-        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+        runCatching { CidoBalanceWidgetProvider.requestUpdate(container.applicationContext) }
     }
 
     suspend fun deleteTransaction(transactionId: String) = withDatabaseAccess(container) {
         container.database.transactionDao().deleteById(transactionId)
         messageBus.showMessage("Lançamento excluído.")
-        CidoBalanceWidgetProvider.requestUpdate(container.applicationContext)
+        runCatching { CidoBalanceWidgetProvider.requestUpdate(container.applicationContext) }
     }
 
     suspend fun reclassifyTransaction(

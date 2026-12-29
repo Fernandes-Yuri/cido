@@ -433,19 +433,6 @@ fun ExtratoScreen(
                 categories = categories,
                 hideBalances = hideBalances,
                 onDismiss = { viewModel.setDetailTargetTxId(null) },
-                onSave = { amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId, taxKind, taxId, beneficiary ->
-                    scope.launch {
-                        viewModel.updateTransaction(
-                            currentTx, amountCents, direction, occurredAtEpochMs, counterpartyRaw, catId, subId, notes, saveRule, accId,
-                            taxKind, taxId, beneficiary,
-                        )
-                    }
-                    viewModel.setDetailTargetTxId(null)
-                },
-                onDelete = {
-                    scope.launch { viewModel.deleteTransaction(currentTx.id) }
-                    viewModel.setDetailTargetTxId(null)
-                },
             )
         } else if (loaded && currentTx == null) {
             LaunchedEffect(txId) { viewModel.setDetailTargetTxId(null) }
@@ -464,42 +451,40 @@ fun ExtratoScreen(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-private fun TransactionDetailDialog(
+internal fun TransactionDetailDialog(
     viewModel: ExtratoViewModel,
     transaction: TransactionEntity,
     accounts: List<AccountEntity>,
     categories: List<CategoryEntity>,
     hideBalances: Boolean,
     onDismiss: () -> Unit,
-    onSave: (Long, TransactionDirection, Long, String, String, String?, String?, Boolean, String, TaxDeductibleKind?, String?, String?) -> Unit,
-    onDelete: () -> Unit,
 ) {
     val parentCategories = remember(categories) { categories.filter { it.parentId == null } }
     var sources by remember { mutableStateOf<List<TransactionSourceEntity>>(emptyList()) }
     var expanded by remember { mutableStateOf(false) }
     var accountExpanded by remember { mutableStateOf(false) }
-    var selectedAccount by remember(transaction.id, accounts) {
-        mutableStateOf(accounts.firstOrNull { it.id == transaction.accountId })
+    val editor = remember(transaction.id) { viewModel.transactionEditor(transaction.id).also { it.open() } }
+    val state by editor.state.collectAsStateWithLifecycle()
+    LaunchedEffect(state.completed) { if (state.completed) onDismiss() }
+    if (state.loading) {
+        AlertDialog(onDismissRequest = {}, title = { Text("Abrindo edição") }, text = { CircularProgressIndicator() }, confirmButton = {})
+        return
     }
-    var amountText by remember(transaction.id) {
-        mutableStateOf(PtBrNormalizer.formatMoneyCents(transaction.amountCents, includeSymbol = false))
-    }
-    var counterpartyText by remember(transaction.id) { mutableStateOf(transaction.counterpartyRaw) }
-    var notesText by remember(transaction.id) { mutableStateOf(transaction.notes.orEmpty()) }
-    var direction by remember(transaction.id) {
-        mutableStateOf(runCatching { TransactionDirection.valueOf(transaction.direction) }.getOrDefault(TransactionDirection.EXPENSE))
-    }
-    var occurredAtMs by remember(transaction.id) { mutableLongStateOf(transaction.occurredAtEpochMs) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    var selectedCategory by remember(transaction.id) {
-        mutableStateOf(parentCategories.firstOrNull { it.id == transaction.categoryId } ?: parentCategories.firstOrNull())
-    }
-    var createRule by remember(transaction.id) { mutableStateOf(false) }
-    var taxKind by remember(transaction.id) { mutableStateOf(TaxDeductibleKind.fromStored(transaction.taxDeductibleKind)) }
-    var taxIdText by remember(transaction.id) { mutableStateOf(transaction.providerTaxId?.let(BrazilianTaxIdValidator::format).orEmpty()) }
-    var beneficiaryText by remember(transaction.id) { mutableStateOf(transaction.taxBeneficiaryName.orEmpty()) }
-    var showTaxSection by remember(transaction.id) { mutableStateOf(transaction.taxDeductibleKind != null || !transaction.providerTaxId.isNullOrBlank()) }
+    val draft = state.draft
+    val editor.update(draft.copy(accountId = acc.id))ounts.firstOrNull { it.id == draft.accountId && !it.isArchived }
+    val amountText = draft.amountText
+    val counterpartyText = draft.counterparty
+    val notesText = draft.notes
+    val direction = TransactionDirection.valueOf(draft.direction)
+    val occurredAtMs = draft.occurredAtMs
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showDeleteConfirm by rememberSaveable { mutableStateOf(false) }
+    val selectedCategory = parentCategories.firstOrNull { it.id == draft.categoryId }
+    val createRule = draft.createRule
+    val taxKind = TaxDeductibleKind.fromStored(draft.taxKind)
+    val taxIdText = draft.taxIdText
+    val beneficiaryText = draft.beneficiaryText
+    val showTaxSection = draft.showTaxSection
     val explanation = remember(transaction.explanationJson) {
         transaction.explanationJson?.let(CidoUiFormatters::decodeReasonText)
     }
@@ -509,16 +494,21 @@ private fun TransactionDetailDialog(
     }
 
     val parsedAmountCents = PtBrNormalizer.parsePositiveMoneyCents(amountText)
-    val canSave = parsedAmountCents != null && counterpartyText.isNotBlank() && selectedCategory != null
+    val canSave = !state.saving && !state.inaccessible && parsedAmountCents != null && counterpartyText.isNotBlank() && selectedCategory != null && selectedAccount != null
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!state.saving) onDismiss() },
         title = { Text("Editar lançamento") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(CidoSpacing.sm),
             ) {
+                if (state.saving) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(if (state.saving) "Salvando alterações..." else if (state.persisted) "Rascunho protegido neste aparelho por até 7 dias. Fechar mantém o rascunho." else "Protegendo rascunho neste aparelho...")
+                state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                TextButton(onClick = editor::discard, enabled = !state.saving) { Text("Descartar rascunho") }
+                if (selectedAccount == null) Text("Selecione uma conta ativa antes de salvar.")
                 MoneyText(transaction.amountCents, hideBalances, style = CidoTextStyles.title)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(CidoSpacing.xs),
@@ -532,12 +522,10 @@ private fun TransactionDetailDialog(
                         FilterChip(
                             selected = direction == dir,
                             onClick = {
-                                direction = dir
-                                if (dir != TransactionDirection.EXPENSE) {
-                                    showTaxSection = false
-                                    taxKind = null
-                                    beneficiaryText = ""
-                                }
+                                editor.update(draft.copy(direction = dir.name,
+                                    showTaxSection = if (dir == TransactionDirection.EXPENSE) showTaxSection else false,
+                                    taxKind = if (dir == TransactionDirection.EXPENSE) draft.taxKind else null,
+                                    beneficiaryText = if (dir == TransactionDirection.EXPENSE) beneficiaryText else ""))
                             },
                             label = { Text(label) },
                         )
@@ -545,7 +533,7 @@ private fun TransactionDetailDialog(
                 }
                 OutlinedTextField(
                     value = amountText,
-                    onValueChange = { amountText = it },
+                    onValueChange = { editor.update(draft.copy(amountText = it)) },
                     label = { Text("Valor (ex.: 45,90)") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -553,7 +541,7 @@ private fun TransactionDetailDialog(
                 )
                 OutlinedTextField(
                     value = counterpartyText,
-                    onValueChange = { counterpartyText = it },
+                    onValueChange = { editor.update(draft.copy(counterparty = it)) },
                     label = { Text("Descrição / estabelecimento") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -571,7 +559,7 @@ private fun TransactionDetailDialog(
                         onExpandedChange = { accountExpanded = it },
                     ) {
                         OutlinedTextField(
-                            value = selectedAccount?.let(::formatAccountLabel) ?: "Conta Principal",
+                            value = selectedAccount?.let(::formatAccountLabel) ?: "Selecione conta ativa",
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Conta / cartão") },
@@ -584,11 +572,11 @@ private fun TransactionDetailDialog(
                             expanded = accountExpanded,
                             onDismissRequest = { accountExpanded = false },
                         ) {
-                            accounts.filter { !it.isArchived || it.id == transaction.accountId }.forEach { acc ->
+                            accounts.filterNot { it.isArchived }.forEach { acc ->
                                 DropdownMenuItem(
                                     text = { Text(formatAccountLabel(acc)) },
                                     onClick = {
-                                        selectedAccount = acc
+                                        editor.update(draft.copy(accountId = acc.id))
                                         accountExpanded = false
                                     },
                                 )
@@ -613,7 +601,7 @@ private fun TransactionDetailDialog(
                                 DropdownMenuItem(
                                     text = { Text(cat.name) },
                                     onClick = {
-                                        selectedCategory = cat
+                                        editor.update(draft.copy(categoryId = cat.id, subcategoryId = null))
                                         expanded = false
                                     },
                                 )
@@ -623,23 +611,23 @@ private fun TransactionDetailDialog(
                 }
                 OutlinedTextField(
                     value = notesText,
-                    onValueChange = { notesText = it },
+                    onValueChange = { editor.update(draft.copy(notes = it)) },
                     label = { Text("Nota opcional") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 if (direction == TransactionDirection.EXPENSE) {
-                    TextButton(onClick = { showTaxSection = !showTaxSection }) {
+                    TextButton(onClick = { editor.update(draft.copy(showTaxSection = !showTaxSection)) }) {
                         Text(if (showTaxSection) "Ocultar Imposto de Renda" else "Imposto de Renda (dedutível)")
                     }
                     if (showTaxSection) {
                         TaxDeductibleFields(
                             selectedKind = taxKind,
-                            onSelectKind = { taxKind = it },
+                            onSelectKind = { editor.update(draft.copy(taxKind = it?.name)) },
                             providerTaxId = taxIdText,
-                            onProviderTaxIdChange = { taxIdText = it },
+                            onProviderTaxIdChange = { editor.update(draft.copy(taxIdText = it)) },
                             beneficiary = beneficiaryText,
-                            onBeneficiaryChange = { beneficiaryText = it },
+                            onBeneficiaryChange = { editor.update(draft.copy(beneficiaryText = it)) },
                         )
                     }
                 } else if (transaction.taxDeductibleKind != null) {
@@ -664,11 +652,12 @@ private fun TransactionDetailDialog(
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = createRule, onCheckedChange = { createRule = it })
+                    Checkbox(checked = createRule, onCheckedChange = { editor.update(draft.copy(createRule = it)) })
                     Text("Lembrar para lançamentos iguais", style = CidoTextStyles.body)
                 }
                 TextButton(
                     onClick = { showDeleteConfirm = true },
+                    enabled = !state.saving && !state.inaccessible,
                     modifier = Modifier.align(Alignment.Start),
                 ) {
                     Text("Excluir lançamento", color = CidoTheme.semantics.expense)
@@ -679,28 +668,13 @@ private fun TransactionDetailDialog(
             TextButton(
                 enabled = canSave,
                 onClick = {
-                    val cents = parsedAmountCents ?: return@TextButton
+                    val account = selectedAccount ?: return@TextButton
                     val cat = selectedCategory ?: return@TextButton
-                    val effectiveTaxKind = if (direction == TransactionDirection.EXPENSE) taxKind else null
-                    val effectiveBeneficiary = if (effectiveTaxKind != null) beneficiaryText.takeIf { it.isNotBlank() } else null
-                    onSave(
-                        cents,
-                        direction,
-                        occurredAtMs,
-                        counterpartyText.trim(),
-                        cat.id,
-                        null,
-                        notesText.takeIf { it.isNotBlank() },
-                        createRule,
-                        selectedAccount?.id ?: transaction.accountId,
-                        effectiveTaxKind,
-                        taxIdText.takeIf { it.isNotBlank() },
-                        effectiveBeneficiary,
-                    )
+                    editor.save(account.id, cat.id)
                 },
             ) { Text("Salvar") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Fechar") } },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !state.saving) { Text("Fechar e manter rascunho") } },
     )
 
     if (showDatePicker) {
@@ -708,7 +682,7 @@ private fun TransactionDetailDialog(
             initialEpochMs = occurredAtMs,
             onDismiss = { showDatePicker = false },
             onConfirm = { pickedMs ->
-                occurredAtMs = pickedMs
+                editor.update(draft.copy(occurredAtMs = pickedMs))
                 showDatePicker = false
             },
         )
@@ -725,7 +699,7 @@ private fun TransactionDetailDialog(
                 TextButton(
                     onClick = {
                         showDeleteConfirm = false
-                        onDelete()
+                        editor.delete()
                     },
                 ) { Text("Excluir", color = CidoTheme.semantics.expense) }
             },

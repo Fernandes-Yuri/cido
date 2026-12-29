@@ -1,5 +1,9 @@
 package br.com.cido.ui.state
 
+import androidx.room.withTransaction
+import br.com.cido.core.data.local.entity.TransactionEntity
+import br.com.cido.core.data.local.entity.TransactionSourceEntity
+import br.com.cido.core.data.repository.CidoRepository
 import br.com.cido.core.domain.json.CidoJson
 import br.com.cido.core.domain.model.EntityId
 import br.com.cido.core.domain.model.TransactionDirection
@@ -27,6 +31,8 @@ data class TransactionDraft(
     val occurredAtMs: Long = System.currentTimeMillis(),
     val accountId: String? = null,
     val categoryId: String? = null,
+    val subcategoryId: String? = null,
+    val createRule: Boolean = false,
     val taxKind: String? = null,
     val taxIdText: String = "",
     val beneficiaryText: String = "",
@@ -34,7 +40,7 @@ data class TransactionDraft(
 )
 
 @Serializable
-private data class StoredTransactionDraft(val updatedAtMs: Long, val draft: TransactionDraft)
+private data class StoredTransactionDraft(val updatedAtMs: Long, val draft: TransactionDraft, val baseFingerprint: String? = null)
 
 data class ManualEntryState(
     val draft: TransactionDraft = TransactionDraft(),
@@ -51,6 +57,9 @@ class ManualEntryController(
     private val container: AppContainer,
     private val messages: UiMessageBus,
     private val scope: CoroutineScope,
+    private val editingId: String? = null,
+    private val updateExisting: (suspend (TransactionEntity, TransactionDraft) -> Unit)? = null,
+    private val deleteExisting: (suspend (String) -> Unit)? = null,
 ) {
     private val store = EncryptedDraftStore(container.applicationContext)
     private val _state = MutableStateFlow(ManualEntryState())
@@ -59,6 +68,9 @@ class ManualEntryController(
     private val persistence = Mutex()
     @Volatile private var revision = 0L
     private val changes = Channel<Long>(Channel.CONFLATED)
+    private val draftId = editingId?.let { "transaction-edit-" + CidoRepository.sha256Hex(it).take(40) } ?: ID
+    private var baseFingerprint: String? = null
+    private fun proof(draft: TransactionDraft) = CidoRepository.sha256Hex("${if (editingId == null) "MANUAL" else "EDIT"}-DRAFT|${draft.operationId}")
 
     init {
         scope.launch(Dispatchers.IO) {
@@ -87,26 +99,38 @@ class ManualEntryController(
         scope.launch {
             try {
                 val stored = withContext(Dispatchers.IO) {
-                    persistence.withLock { store.read(ID)?.let { CidoJson.decodeFromString<StoredTransactionDraft>(it) } }
+                    persistence.withLock { store.read(draftId)?.let { CidoJson.decodeFromString<StoredTransactionDraft>(it) } }
                 }
                 val now = container.clockProvider.nowEpochMs()
-                val valid = stored?.takeIf { it.updatedAtMs <= now && now - it.updatedAtMs <= RETENTION_MS }
-                if (stored != null && valid == null) withContext(Dispatchers.IO) { persistence.withLock { store.delete(ID) } }
+                val valid = stored?.takeIf { it.updatedAtMs > now || now - it.updatedAtMs <= RETENTION_MS }
+                if (stored != null && valid == null) withContext(Dispatchers.IO) { persistence.withLock { store.delete(draftId) } }
                 if (valid != null) {
                     val alreadySaved = withDatabaseAccess(container) {
                         container.database.transactionSourceDao().listByPayloadHash(
-                            br.com.cido.core.data.repository.CidoRepository.sha256Hex("MANUAL-DRAFT|${valid.draft.operationId}")
+                            proof(valid.draft)
                         ).isNotEmpty()
                     }
                     if (alreadySaved) {
-                        withContext(Dispatchers.IO) { persistence.withLock { runCatching { store.delete(ID) } } }
+                        withContext(Dispatchers.IO) { persistence.withLock { runCatching { store.delete(draftId) } } }
                         messages.showMessage("Este lançamento já foi salvo. Confira o extrato.")
                         _state.value = ManualEntryState(loading = false, completed = true)
                         return@launch
                     }
                 }
-                _state.value = ManualEntryState(draft = valid?.draft ?: TransactionDraft(occurredAtMs = now),
-                    loading = false, persisted = valid != null)
+                val current = editingId?.let { id -> withDatabaseAccess(container) { container.database.transactionDao().getById(id) } }
+                if (editingId != null && current == null) {
+                    withContext(Dispatchers.IO) { persistence.withLock { runCatching { store.delete(draftId) } } }
+                    messages.showMessage("O lançamento não está mais disponível. Confira o extrato.")
+                    _state.value = ManualEntryState(loading = false, completed = true)
+                    return@launch
+                }
+                baseFingerprint = current?.let(::fingerprint)
+                val stale = valid != null && current != null && valid.baseFingerprint != baseFingerprint
+                _state.value = ManualEntryState(draft = valid?.draft ?: current?.let(::fromTransaction) ?: TransactionDraft(occurredAtMs = now),
+                    loading = false, persisted = valid != null, inaccessible = stale,
+                    errorMessage = when { stale -> "O lançamento mudou desde o rascunho. Descarte o rascunho para carregar os dados atuais antes de editar."
+                        valid != null && valid.updatedAtMs > now -> "O relógio do aparelho mudou. Seu rascunho foi preservado; confira a data antes de salvar."
+                        else -> null })
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) {
                 _state.update { it.copy(loading = false, inaccessible = true,
@@ -132,8 +156,11 @@ class ManualEntryController(
         _state.update { it.copy(loading = true) }
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { persistence.withLock { store.delete(ID) } }
-                _state.value = ManualEntryState(draft = TransactionDraft(occurredAtMs = container.clockProvider.nowEpochMs()), loading = false)
+                withContext(Dispatchers.IO) { persistence.withLock { store.delete(draftId) } }
+                val current = editingId?.let { id -> withDatabaseAccess(container) { container.database.transactionDao().getById(id) } }
+                baseFingerprint = current?.let(::fingerprint)
+                _state.value = ManualEntryState(draft = current?.let(::fromTransaction) ?: TransactionDraft(occurredAtMs = container.clockProvider.nowEpochMs()),
+                    loading = false, completed = editingId != null && current == null)
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { _state.update { it.copy(loading = false, errorMessage = "Não foi possível descartar o rascunho.") } }
         }
@@ -155,17 +182,34 @@ class ManualEntryController(
                 // deduplicates even if Room committed but draft deletion never ran.
                 withContext(Dispatchers.IO) { persistence.withLock { persist(draft) } }
                 withDatabaseAccess(container) {
-                    val account = container.database.accountDao().getById(selectedAccountId)
-                    require(account != null && !account.isArchived) { "Esta conta não está ativa. Escolha outra conta ou cartão." }
-                    TransactionQuickActions.recordManualTransaction(container, messages, cents,
-                        TransactionDirection.valueOf(draft.direction), draft.counterparty.trim(), draft.categoryId,
-                        null, draft.notes, draft.occurredAtMs, selectedAccountId,
-                        TaxDeductibleKind.fromStored(draft.taxKind), draft.taxIdText, draft.beneficiaryText,
-                        operationId = draft.operationId)
+                    container.database.withTransaction {
+                        val account = container.database.accountDao().getById(selectedAccountId)
+                        require(account != null && !account.isArchived) { "Esta conta não está ativa. Escolha outra conta ou cartão." }
+                        if (editingId == null) {
+                            TransactionQuickActions.recordManualTransaction(container, messages, cents,
+                                TransactionDirection.valueOf(draft.direction), draft.counterparty.trim(), draft.categoryId,
+                                draft.subcategoryId, draft.notes, draft.occurredAtMs, selectedAccountId,
+                                TaxDeductibleKind.fromStored(draft.taxKind), draft.taxIdText, draft.beneficiaryText,
+                                operationId = draft.operationId)
+                        } else {
+                            val previousProof = container.database.transactionSourceDao().listByPayloadHash(proof(draft))
+                            if (previousProof.isEmpty()) {
+                                val current = requireNotNull(container.database.transactionDao().getById(editingId)) { "Lançamento não encontrado." }
+                                require(fingerprint(current) == baseFingerprint && current.status != "MERGED") {
+                                    "O lançamento mudou. Feche e reabra a edição; confira o extrato antes de tentar novamente."
+                                }
+                                requireNotNull(updateExisting).invoke(current, draft)
+                                container.database.transactionSourceDao().insert(TransactionSourceEntity(
+                                    id = EntityId.newUuidV4(), transactionId = editingId, sourceType = "MANUAL",
+                                    payloadHash = proof(draft), ingestedAt = container.clockProvider.nowEpochMs(),
+                                ))
+                            }
+                        }
+                    }
                 }
                 withContext(NonCancellable + Dispatchers.IO) {
                     persistence.withLock {
-                        runCatching { store.delete(ID) }.onFailure {
+                        runCatching { store.delete(draftId) }.onFailure {
                             messages.showMessage("Lançamento salvo. A limpeza do rascunho será repetida ao abrir o formulário.")
                         }
                         _state.update { it.copy(saving = false, completed = true, persisted = false) }
@@ -178,9 +222,42 @@ class ManualEntryController(
         }
     }
 
+    fun delete() {
+        val id = editingId ?: return
+        val snapshot = _state.value
+        if (snapshot.loading || snapshot.saving || snapshot.completed || snapshot.inaccessible) return
+        _state.value = snapshot.copy(saving = true, errorMessage = null)
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            try {
+                withDatabaseAccess(container) {
+                    container.database.withTransaction {
+                        val current = container.database.transactionDao().getById(id)
+                        require(current == null || fingerprint(current) == baseFingerprint) { "O lançamento mudou. Confira os dados antes de excluir." }
+                        if (current != null) requireNotNull(deleteExisting).invoke(id)
+                    }
+                }
+                withContext(NonCancellable + Dispatchers.IO) {
+                    persistence.withLock { runCatching { store.delete(draftId) } }
+                    _state.update { it.copy(saving = false, completed = true, persisted = false) }
+                }
+            } catch (cancel: CancellationException) { throw cancel
+            } catch (error: Exception) { _state.update { it.copy(saving = false, errorMessage = error.message ?: "Não foi possível excluir. Confira o extrato.") } }
+        }
+    }
+
+    fun close() { changes.close() }
+    private fun fingerprint(transaction: TransactionEntity) = CidoRepository.sha256Hex(transaction.toString())
+    private fun fromTransaction(tx: TransactionEntity) = TransactionDraft(
+        amountText = PtBrNormalizer.formatMoneyCents(tx.amountCents, includeSymbol = false), counterparty = tx.counterpartyRaw,
+        notes = tx.notes.orEmpty(), direction = tx.direction, occurredAtMs = tx.occurredAtEpochMs, accountId = tx.accountId,
+        categoryId = tx.categoryId, subcategoryId = tx.subcategoryId, taxKind = tx.taxDeductibleKind,
+        taxIdText = tx.providerTaxId?.let(br.com.cido.core.domain.tax.BrazilianTaxIdValidator::format).orEmpty(),
+        beneficiaryText = tx.taxBeneficiaryName.orEmpty(), showTaxSection = tx.taxDeductibleKind != null || tx.providerTaxId != null,
+    )
+
     fun consumeCompletion() { revision++; opened = false; _state.value = ManualEntryState() }
     private fun persist(draft: TransactionDraft) {
-        store.write(ID, CidoJson.encodeToString(StoredTransactionDraft(container.clockProvider.nowEpochMs(), draft)))
+        store.write(draftId, CidoJson.encodeToString(StoredTransactionDraft(container.clockProvider.nowEpochMs(), draft, baseFingerprint)))
     }
     companion object {
         private const val ID = "manual-transaction"
