@@ -2,7 +2,7 @@
 
 Aplicativo Android nativo de **Finanças Pessoais com dados locais (local-first)** e gratuito — sem paywalls, assinaturas, anúncios, conta própria ou backend financeiro do desenvolvedor.
 
-> **Status:** em validação na versão `1.8`.
+> **Status:** em validação na versão `1.9`. Candidata ao primeiro teste aberto; a versão distribuída permanece `1.8`, no teste interno, até confirmação da nova disponibilidade.
 
 ## Princípios
 
