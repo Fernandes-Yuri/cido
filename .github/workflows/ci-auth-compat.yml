@@ -11,6 +11,7 @@ on:
       - 'app/src/main/kotlin/br/com/cido/ui/navigation/CidoAppRoot.kt'
       - 'app/src/androidTest/kotlin/br/com/cido/DeviceAuthenticationDeviceTest.kt'
       - '.github/workflows/ci-auth-compat.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
