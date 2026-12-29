@@ -165,6 +165,13 @@ class GeminiByokClient(
                 val local = LocalFinancialAssistant.respond(userQuery, universe, context)
                 ByokOutcome.FallbackToLocal(local, "Cota da sua chave esgotada (429). Respondido localmente.")
             }
+            404, 410 -> {
+                val local = LocalFinancialAssistant.respond(userQuery, universe, context)
+                ByokOutcome.FallbackToLocal(
+                    local,
+                    "Modelo Gemini indisponível para esta chave. Confira a disponibilidade no provedor ou atualize o app. Respondido localmente.",
+                )
+            }
             else -> {
                 val local = LocalFinancialAssistant.respond(userQuery, universe, context)
                 ByokOutcome.FallbackToLocal(local, "Provedor indisponível (HTTP ${response.statusCode}). Respondido localmente.")
@@ -175,7 +182,7 @@ class GeminiByokClient(
     companion object {
         // Key is sent strictly via header x-goog-api-key, never appended as query string.
         const val GEMINI_ENDPOINT_URL =
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent"
+            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent"
 
         internal fun extractGeminiText(body: String): String? {
             if (body.isBlank()) return null

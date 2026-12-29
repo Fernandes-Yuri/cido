@@ -185,6 +185,29 @@ class GeminiByokClientTest {
     }
 
     @Test
+    fun `unavailable or retired model explains local fallback without retrying or exposing provider errors`() = runBlocking {
+        val secretKey = "FAKE_BYOK_MODEL_KEY"
+        val consent = OutboundConsentState(integrationEnabled = true, userConsentedToSendSummaries = true)
+        val localOnlyClient = GeminiByokClient(RecordingTransport())
+        val local = localOnlyClient.askOrFallback(
+            "Resumo?", universe, AssistantConversationContext(), OutboundConsentState(), null,
+        ) as ByokOutcome.FallbackToLocal
+        for (status in listOf(404, 410)) {
+            val transport = RecordingTransport { ByokHttpResponse(status, "provider-detail-$secretKey") }
+            val outcome = GeminiByokClient(transport).askOrFallback(
+                "Resumo?", universe, AssistantConversationContext(), consent, secretKey,
+            ) as ByokOutcome.FallbackToLocal
+            assertEquals(local.reply, outcome.reply)
+            assertEquals(1, transport.requests.size)
+            assertTrue(outcome.noticePtBr.contains("Modelo Gemini indisponível"))
+            assertTrue(outcome.noticePtBr.contains("Respondido localmente"))
+            assertFalse(outcome.noticePtBr.contains("Chave de API inválida"))
+            assertFalse(outcome.noticePtBr.contains(secretKey))
+            assertFalse(outcome.noticePtBr.contains("provider-detail"))
+        }
+    }
+
+    @Test
     fun `decodes unicode escapes quotes and multipart candidate text accurately`() {
         val raw = """
             {
